@@ -91,7 +91,7 @@ class Deck(ctx: Context, val index: Int, private val engine: DjEngine) {
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING) }
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_READY) duration = this@apply.duration.coerceAtLeast(0)
+                    if (state == Player.STATE_READY) this@Deck.duration = this@apply.duration.coerceAtLeast(0)
                     if (state == Player.STATE_ENDED) { playing = false; pause() }
                 }
             })

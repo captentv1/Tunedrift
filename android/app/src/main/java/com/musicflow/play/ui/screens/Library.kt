@@ -112,7 +112,7 @@ fun LibraryScreen(m: AppModel) {
                 }
                 else -> {
                     val favs = tab == "favorites"
-                    val list = remember(lib, sort, favs) { sortSongs(if (favs) lib.favorites else lib.songs, sort) }
+                    val list = sortSongs(if (favs) lib.favorites else lib.songs, sort)
                     item {
                         Head("Library", if (favs) "Favorites" else "Songs", "${plural(list.size, "song")} · ${fmtTotal(list.sumOf { it.durationMs })}")
                         PlayBar(list, m, sort = true)

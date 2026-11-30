@@ -109,6 +109,7 @@ fun DjScreen(engine: DjEngine, onClose: () -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF05060C))) {
         val compact = maxHeight < 400.dp
+        val wide = maxWidth > 820.dp
         DjBackdrop(engine, colorA, colorB, frame)
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             TopBar(engine, vinyl, { vinyl = it }, onClose, frame)
@@ -119,7 +120,7 @@ fun DjScreen(engine: DjEngine, onClose: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DeckPanel(engine, engine.a, colorA, false, vinyl, compact, frame, Modifier.weight(1f)) { loadTo = 0 }
-                Mixer(engine, colorA, colorB, compact, frame, Modifier.width(if (maxWidth > 820.dp) 300.dp else 232.dp).fillMaxHeight())
+                Mixer(engine, colorA, colorB, compact, frame, Modifier.width(if (wide) 300.dp else 232.dp).fillMaxHeight())
                 DeckPanel(engine, engine.b, colorB, true, vinyl, compact, frame, Modifier.weight(1f)) { loadTo = 1 }
             }
         }
@@ -277,7 +278,7 @@ private fun Overview(deck: Deck, color: Color, frame: androidx.compose.runtime.S
     Canvas(modifier.pointerInput(deck) {
         detectTapGestures { o -> if (dur.value > 0) deck.seek((o.x / size.width * dur.value).toLong()) }
     }.pointerInput(deck) {
-        detectHorizontalDragGestures { ch, _ -> ch.consume(); if (dur.value > 0) deck.seek((ch.position.x.coerceIn(0f, size.width) / size.width * dur.value).toLong()) }
+        detectHorizontalDragGestures { ch, _ -> ch.consume(); if (dur.value > 0) deck.seek((ch.position.x.coerceIn(0f, size.width.toFloat()) / size.width * dur.value).toLong()) }
     }) {
         frame.value
         val w = size.width; val h = size.height; val mid = h / 2

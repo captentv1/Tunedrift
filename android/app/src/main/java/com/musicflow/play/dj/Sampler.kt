@@ -64,7 +64,7 @@ class Sampler {
         val t = i.toDouble() / rate
         // The pitch falls from 155 Hz to 45 Hz: the phase is the integral of that frequency.
         val ph = 2 * PI * (45 * t + 110 / 28.0 * (1 - exp(-t * 28)))
-        val click = if (t < 0.004) noise() * 0.4 else 0f
+        val click = if (t < 0.004) noise() * 0.4f else 0f
         (sin(ph) * exp(-t * 7) * 1.1 + click).toFloat()
     }
 
