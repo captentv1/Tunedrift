@@ -1,0 +1,291 @@
+package com.musicflow.play.online
+
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.musicflow.play.Td
+import com.musicflow.play.WorkService
+import com.musicflow.play.data.Library
+import com.musicflow.play.media.LyricsStore
+import com.musicflow.play.media.TagEdit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.images.ArtworkFactory
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+/** A song found online (YouTube Music), or a line of an imported playlist. */
+data class OnlineSong(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val durationSec: Int = 0,
+    val cover: String = "",
+    val url: String = "",
+)
+
+data class DlItem(
+    val key: Long,
+    val song: OnlineSong,
+    val state: String = "queued",
+    val pct: Int = 0,
+    val msg: String = "",
+    val playlistId: Long? = null,
+    val uri: String = "",
+)
+
+/**
+ * Search and download, 100 % in Kotlin (NewPipe Extractor reads YouTube Music; no Python, no yt-dlp).
+ * GitHub version only: Google Play does not allow downloading from YouTube, the Play version hides all of it.
+ */
+object Online {
+    val supported: Boolean get() = !Td.isPlay
+
+    val http: OkHttpClient by lazy {
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
+    }
+    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val keys = AtomicLong(1)
+    private val _queue = MutableStateFlow<List<DlItem>>(emptyList())
+    val queue: StateFlow<List<DlItem>> get() = _queue
+    @Volatile private var ready = false
+    private var worker: kotlinx.coroutines.Job? = null
+
+    private fun init() {
+        if (ready) return
+        synchronized(this) {
+            if (ready) return
+            NewPipe.init(object : Downloader() {
+                override fun execute(request: Request): Response {
+                    val b = okhttp3.Request.Builder().url(request.url()).header("User-Agent", UA)
+                    request.headers().forEach { (k, vs) -> b.removeHeader(k); vs.forEach { v -> b.addHeader(k, v) } }
+                    val data = request.dataToSend()
+                    when (request.httpMethod()) {
+                        "POST" -> b.post((data ?: ByteArray(0)).toRequestBody(null))
+                        "HEAD" -> b.head()
+                        else -> b.get()
+                    }
+                    http.newCall(b.build()).execute().use { r ->
+                        return Response(r.code, r.message, r.headers.toMultimap(), r.body?.string(), r.request.url.toString())
+                    }
+                }
+            })
+            ready = true
+        }
+    }
+
+    // ---- Search ----
+
+    suspend fun search(q: String, limit: Int = 25): List<OnlineSong> = withContext(Dispatchers.IO) {
+        init()
+        val yt = ServiceList.YouTube
+        val ex = yt.getSearchExtractor(q, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
+        ex.fetchPage()
+        ex.initialPage.items.filterIsInstance<StreamInfoItem>().take(limit).map { it.toSong() }
+    }
+
+    fun StreamInfoItem.toSong(): OnlineSong = OnlineSong(
+        id = url, title = name, artist = (uploaderName ?: "").removeSuffix(" - Topic"),
+        durationSec = duration.toInt().coerceAtLeast(0),
+        cover = thumbnails.maxByOrNull { it.height }?.url.orEmpty(), url = url,
+    )
+
+    /** The best match online for a line of an imported playlist. */
+    suspend fun find(title: String, artist: String, durationSec: Int): OnlineSong? {
+        val res = try { search("$artist $title", 8) } catch (e: Exception) { return null }
+        val t = Library.fold(LyricsStore.cleanTitle(title))
+        return res.sortedBy { r ->
+            var score = 0
+            if (!Library.fold(r.title).contains(t.take(14))) score += 10
+            if (artist.isNotBlank() && !Library.fold(r.artist).contains(Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist))) score += 6
+            if (durationSec > 0 && r.durationSec > 0) score += (kotlin.math.abs(r.durationSec - durationSec) / 4).coerceAtMost(8)
+            score
+        }.firstOrNull()
+    }
+
+    // ---- Downloads ----
+
+    fun download(songs: List<OnlineSong>, playlistId: Long? = null) {
+        if (!supported || songs.isEmpty()) return
+        _queue.value = _queue.value + songs.map { DlItem(keys.getAndIncrement(), it, playlistId = playlistId) }
+        startWorker()
+    }
+
+    fun control(action: String, key: Long? = null) {
+        _queue.value = when (action) {
+            "retry" -> _queue.value.map { if ((key == null || it.key == key) && it.state in setOf("error", "stopped")) it.copy(state = "queued", msg = "", pct = 0) else it }
+            "stop" -> _queue.value.map { if ((key == null || it.key == key) && it.state == "queued") it.copy(state = "stopped", msg = "Stopped") else it }
+            "clear" -> _queue.value.filter { it.state == "queued" || it.state == "working" }
+            "remove" -> _queue.value.filter { it.key != key || it.state == "working" }
+            else -> _queue.value
+        }
+        if (action == "retry") startWorker()
+    }
+
+    private fun update(key: Long, change: (DlItem) -> DlItem) {
+        synchronized(this) { _queue.value = _queue.value.map { if (it.key == key) change(it) else it } }
+    }
+
+    private fun startWorker() {
+        if (worker?.isActive == true) return
+        worker = scope.launch {
+            val ctx = Td.app
+            val gate = Semaphore(Td.prefs.dlParallel.value.coerceIn(1, 4))
+            val running = mutableListOf<kotlinx.coroutines.Job>()
+            try { WorkService.start(ctx, "Downloading…", 0) } catch (e: Exception) { }
+            while (true) {
+                val next = synchronized(this@Online) {
+                    _queue.value.firstOrNull { it.state == "queued" }?.also { n -> _queue.value = _queue.value.map { if (it.key == n.key) it.copy(state = "working", msg = "Starting") else it } }
+                }
+                if (next == null) {
+                    running.removeAll { !it.isActive }
+                    if (running.isEmpty()) break
+                    delay(500); continue
+                }
+                running.add(launch { gate.withPermit { run(ctx, next) } })
+                val q = _queue.value
+                val done = q.count { it.state !in setOf("queued", "working") }
+                try { WorkService.update(ctx, "Downloading: $done / ${q.size}", if (q.isEmpty()) 0 else done * 100 / q.size) } catch (e: Exception) { }
+            }
+            try { WorkService.stop(ctx) } catch (e: Exception) { }
+            Td.repo.scanNow()
+        }
+    }
+
+    private suspend fun run(ctx: Context, item: DlItem) {
+        val s = item.song
+        try {
+            init()
+            // Already in the library? Then it is only linked.
+            val lib = Td.repo.library.value
+            val have = lib.songs.firstOrNull { Library.fold(it.title) == Library.fold(s.title) && Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) }
+            if (have != null) {
+                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(have.uri)) }
+                update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
+                return
+            }
+            val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url ?: throw Exception("Not found online") }
+            update(item.key) { it.copy(msg = "Reading") }
+            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+            val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
+            val best = streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate }
+                ?: streams.maxByOrNull { it.averageBitrate } ?: throw Exception("No audio for this song")
+            val ext = best.format?.suffix ?: "m4a"
+            val tmp = File(ctx.cacheDir, "dl-${item.key}.$ext")
+            fetch(best.content, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
+            // Song info, cover and lyrics, written into the file.
+            val title = s.title.ifBlank { info.name }
+            val artist = s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") }
+            val lyrics = if (Td.prefs.dlLyrics.value) try {
+                LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, s.album, "", "", 0, 0, (s.durationSec.takeIf { it > 0 } ?: info.duration.toInt()) * 1000L, "", "", 0, 0, false, 0, 0, 0))
+                    .firstOrNull()?.toLrc()
+            } catch (e: Exception) { null } else null
+            val coverUrl = s.cover.ifEmpty { info.thumbnails.maxByOrNull { it.height }?.url.orEmpty() }
+            val cover = try { if (coverUrl.isNotEmpty()) http.newCall(okhttp3.Request.Builder().url(coverUrl).build()).execute().use { it.body?.bytes() } else null } catch (e: Exception) { null }
+            try {
+                val af = AudioFileIO.read(tmp)
+                val tag = af.tagOrCreateAndSetDefault
+                tag.setField(FieldKey.TITLE, title)
+                tag.setField(FieldKey.ARTIST, artist)
+                if (s.album.isNotBlank()) tag.setField(FieldKey.ALBUM, s.album)
+                if (lyrics != null) tag.setField(FieldKey.LYRICS, lyrics)
+                if (cover != null) {
+                    val art = ArtworkFactory.getNew(); art.binaryData = cover; art.mimeType = "image/jpeg"; art.pictureType = 3
+                    tag.setField(art)
+                }
+                af.commit()
+            } catch (e: Throwable) { }
+            val name = safe("$artist - $title") + ".$ext"
+            val uri = save(ctx, tmp, name, if (ext == "m4a") "audio/mp4" else "audio/webm")
+            tmp.delete()
+            if (lyrics != null) try { File(Environment.getExternalStorageDirectory(), Td.prefs.dlFolder.value + "/" + name.substringBeforeLast('.') + ".lrc").writeText(lyrics) } catch (e: Exception) { }
+            item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+            update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
+        } catch (e: Throwable) {
+            update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
+        }
+    }
+
+    private fun safe(s: String) = s.replace(Regex("""[\\/:*?"<>|]"""), " ").replace(Regex("\\s+"), " ").trim().take(150)
+
+    /** Downloads in parts (YouTube slows down one long request). */
+    private fun fetch(url: String, out: File, progress: (Int) -> Unit) {
+        val head = http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=0-0").header("User-Agent", UA).build()).execute()
+        val total = head.use { r -> r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: r.body?.contentLength() ?: -1L }
+        out.outputStream().use { o ->
+            if (total <= 0) {
+                http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", UA).build()).execute().use { r ->
+                    if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
+                    r.body!!.byteStream().copyTo(o)
+                }
+                return
+            }
+            var pos = 0L
+            val chunk = 1_000_000L * 4
+            var last = -1
+            while (pos < total) {
+                val end = minOf(total - 1, pos + chunk - 1)
+                http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", UA).build()).execute().use { r ->
+                    if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
+                    val bytes = r.body!!.bytes()
+                    o.write(bytes)
+                    pos += bytes.size
+                    if (bytes.isEmpty()) throw Exception("Download cut")
+                }
+                val pct = (pos * 100 / total).toInt()
+                if (pct != last) { last = pct; progress(pct) }
+            }
+        }
+    }
+
+    /** Into the music folder of the phone (Music/Tunedrift by default), seen at once by every music app. */
+    private fun save(ctx: Context, file: File, name: String, mime: String): String {
+        val folder = Td.prefs.dlFolder.value.trim('/').ifEmpty { "Music/Tunedrift" }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val cv = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "$folder/")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = ctx.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: throw Exception("Could not save the song")
+            ctx.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
+            ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+            val id = uri.lastPathSegment ?: ""
+            return "content://media/external/audio/media/$id"
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStorageDirectory(), folder).apply { mkdirs() }
+            val f = File(dir, name)
+            file.copyTo(f, overwrite = true)
+            android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf(mime), null)
+            return f.absolutePath
+        }
+    }
+}

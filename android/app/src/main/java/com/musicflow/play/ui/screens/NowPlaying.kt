@@ -1,0 +1,419 @@
+package com.musicflow.play.ui.screens
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import com.musicflow.play.PlaybackService
+import com.musicflow.play.Td
+import com.musicflow.play.data.Song
+import com.musicflow.play.media.Artwork
+import com.musicflow.play.media.Lyrics
+import com.musicflow.play.media.LyricsStore
+import com.musicflow.play.ui.AppModel
+import com.musicflow.play.ui.Art
+import com.musicflow.play.ui.Btn
+import com.musicflow.play.ui.BtnKind
+import com.musicflow.play.ui.Chip
+import com.musicflow.play.ui.Ic
+import com.musicflow.play.ui.Ico
+import com.musicflow.play.ui.IconBtn
+import com.musicflow.play.ui.Kicker
+import com.musicflow.play.ui.MenuContext
+import com.musicflow.play.ui.Route
+import com.musicflow.play.ui.Slide
+import com.musicflow.play.ui.SongRow
+import com.musicflow.play.ui.Txt
+import com.musicflow.play.ui.fmtTime
+import com.musicflow.play.ui.glass
+import com.musicflow.play.ui.press
+import com.musicflow.play.ui.rememberCover
+import com.musicflow.play.ui.theme.Backdrop
+import com.musicflow.play.ui.theme.LocalTd
+import com.musicflow.play.ui.theme.Type
+import com.musicflow.play.ui.theme.rememberPulse
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+fun NowPlaying(m: AppModel) {
+    val look = LocalTd.current
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val song = lib.byUri[ps.uri]
+    val pulse = rememberPulse()
+    val cover = rememberCover(song, 640)
+    val coverBg by Td.prefs.coverBackground.state.collectAsStateWithLifecycle()
+    val tint = remember(song?.uri, cover) {
+        if (cover != null && song != null && coverBg) Color(Artwork.mainColor(song.uri, cover.asAndroidBitmapSafe())) else null
+    }
+    val lyrics = rememberLyrics(song)
+
+    Box(Modifier.fillMaxSize().background(look.p.bg).pointerInput(Unit) { detectTapGestures { } }) {
+        Backdrop(pulse, tint = tint)
+        if (cover != null && coverBg && !look.lite && android.os.Build.VERSION.SDK_INT >= 31) {
+            Image(cover, null, Modifier.fillMaxSize().graphicsLayer { alpha = if (look.dark) .45f else .35f }.blur(70.dp), contentScale = ContentScale.Crop)
+        }
+        if (m.lyricsFull) { FullLyrics(m, song, lyrics); return@Box }
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                IconBtn(Ic.down, { m.nowOpen = false })
+                Kicker("Now playing", Modifier.weight(1f).padding(start = 8.dp))
+                IconBtn(Ic.expand, { m.lyricsFull = true })
+                IconBtn(Ic.eq, { m.soundOpen = true })
+                IconBtn(Ic.more, { song?.let { m.menu(it) } })
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val landscape = maxWidth > maxHeight && maxWidth > 600.dp
+                if (landscape) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                        Column(Modifier.weight(.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                            CoverArt(song, ps.playing, Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally))
+                            Spacer(Modifier.height(10.dp))
+                            Controls(m, song, ps)
+                        }
+                        Column(Modifier.weight(1.1f).fillMaxHeight()) {
+                            PaneTabs(m)
+                            Box(Modifier.weight(1f)) { Pane(m, song, lyrics, if (m.nowPane == "cover") "lyrics" else m.nowPane) }
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            AnimatedContent(m.nowPane, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "pane") { pane ->
+                                if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(song, ps.playing, Modifier.widthIn(max = 420.dp)) }
+                                else Pane(m, song, lyrics, pane)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Controls(m, song, ps)
+                        Spacer(Modifier.height(10.dp))
+                        PaneTabs(m)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+    }
+    KeepScreenOn(m.lyricsFull && Td.prefs.keepScreenOnLyrics.value)
+}
+
+private fun androidx.compose.ui.graphics.ImageBitmap.asAndroidBitmapSafe(): android.graphics.Bitmap = this.asAndroidBitmap()
+
+@Composable
+fun KeepScreenOn(on: Boolean) {
+    val ctx = LocalContext.current
+    DisposableEffect(on) {
+        val w = (ctx as? Activity)?.window
+        if (on) w?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+}
+
+/** The cover; swipe left/right for next/previous, double tap for the lyrics. It breathes with the music. */
+@Composable
+private fun CoverArt(song: Song?, playing: Boolean, modifier: Modifier) {
+    val look = LocalTd.current
+    val pulse = rememberPulse()
+    var dx by remember { mutableFloatStateOf(0f) }
+    val scale by animateFloatAsState(if (playing) 1f else .94f, tween(300), label = "cover")
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        modifier.fillMaxWidth().aspectRatio(1f)
+            .graphicsLayer { val s = scale * (1f + pulse.kick * .015f); scaleX = s; scaleY = s }
+            .offset { IntOffset(dx.roundToInt(), 0) }
+            .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = .5f), spotColor = Color.Black.copy(alpha = .55f))
+            .pointerInput(song?.uri) {
+                var total = 0f
+                detectDragGestures(onDragStart = { total = 0f }, onDragEnd = {
+                    if (total < -120) Td.player.next() else if (total > 120) Td.player.previous()
+                    dx = 0f
+                }, onDragCancel = { dx = 0f }) { ch, d -> ch.consume(); total += d.x; dx = total * .6f }
+            }
+    ) {
+        Art(song, 420.dp, Modifier.fillMaxSize(), shape)
+        if (look.glassy) Box(Modifier.fillMaxSize().clip(shape).glass(look, shape, fill = Color.Transparent))
+    }
+}
+
+@Composable
+private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.PlayerState) {
+    val look = LocalTd.current
+    var pos by remember { mutableLongStateOf(0L) }
+    var seeking by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(ps.uri, ps.playing) { while (true) { pos = Td.player.position; delay(if (ps.playing) 200 else 800) } }
+    val dur = ps.durationMs.takeIf { it > 0 } ?: song?.durationMs ?: 0L
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt(song?.title ?: "Nothing playing", Type.h2.copy(fontSize = 23.sp), maxLines = 2)
+                Txt(listOfNotNull(song?.artist, song?.album?.takeIf { it.isNotBlank() }).joinToString(" · "), Type.body.copy(fontSize = 15.sp), look.muted,
+                    Modifier.padding(top = 5.dp).clickable { song?.let { m.go(Route.Artist(it.mainArtist.lowercase())) } })
+            }
+            if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, tint = if (song.favorite) look.p.fav else look.ink)
+        }
+        Spacer(Modifier.height(14.dp))
+        val v = seeking ?: if (dur > 0) pos.toFloat() / dur else 0f
+        Slide(v, { seeking = it }, onEnd = { Td.player.seekTo((it * dur).toLong()); pos = (it * dur).toLong(); seeking = null })
+        Row(Modifier.fillMaxWidth()) {
+            Txt(fmtTime(((seeking ?: -1f).takeIf { it >= 0 }?.let { (it * dur).toLong() }) ?: pos), Type.t2.copy(fontSize = 12.sp), look.muted)
+            Spacer(Modifier.weight(1f))
+            Txt("-" + fmtTime((dur - pos).coerceAtLeast(0)), Type.t2.copy(fontSize = 12.sp), look.muted)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            IconBtn(Ic.shuffle, { Td.player.setShuffle(!ps.shuffle) }, plain = true, tint = if (ps.shuffle) look.accent else look.muted)
+            IconBtn(Ic.prev, { Td.player.previous() }, plain = true, size = 52.dp)
+            Box(
+                Modifier.size(72.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
+                contentAlignment = Alignment.Center,
+            ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 32.dp) }
+            IconBtn(Ic.next, { Td.player.next() }, plain = true, size = 52.dp)
+            Box {
+                IconBtn(Ic.repeat, { Td.player.cycleRepeat() }, plain = true, tint = if (ps.repeat != Player.REPEAT_MODE_OFF) look.accent else look.muted)
+                if (ps.repeat == Player.REPEAT_MODE_ONE) Txt("1", Type.kicker.copy(fontSize = 9.sp), look.accent, Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaneTabs(m: AppModel) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        for ((id, name) in listOf("cover" to "Cover", "lyrics" to "Lyrics", "queue" to "Up next")) {
+            Chip(name, m.nowPane == id, { m.nowPane = id }, Modifier.padding(horizontal = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun Pane(m: AppModel, song: Song?, lyrics: LyricsState, pane: String) {
+    when (pane) {
+        "queue" -> QueuePane(m)
+        else -> LyricsPane(m, song, lyrics, big = false)
+    }
+}
+
+// ---------------- Lyrics ----------------
+
+class LyricsState {
+    var lyrics by mutableStateOf<Lyrics?>(null)
+    var busy by mutableStateOf(false)
+    var results by mutableStateOf<List<Lyrics>?>(null)
+    var message by mutableStateOf("")
+}
+
+@Composable
+fun rememberLyrics(song: Song?): LyricsState {
+    val ctx = LocalContext.current
+    val st = remember(song?.uri) { LyricsState() }
+    LaunchedEffect(song?.uri) {
+        if (song == null) return@LaunchedEffect
+        st.busy = true
+        st.lyrics = LyricsStore.local(ctx, song)
+        if (st.lyrics == null && Td.prefs.lyricsOnline.value) {
+            val found = try { LyricsStore.online(song) } catch (e: Exception) { emptyList() }
+            found.firstOrNull()?.let { st.lyrics = it; LyricsStore.save(ctx, song, it, false) }
+            if (found.isEmpty()) st.message = "No lyrics found for this song."
+        }
+        st.busy = false
+    }
+    return st
+}
+
+@Composable
+private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val size by Td.prefs.lyricsSize.state.collectAsStateWithLifecycle()
+    val l = st.lyrics
+    val results = st.results
+    if (results != null) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Txt(if (results.isEmpty()) "Nothing found online." else "Pick the right lyrics", Type.h2)
+            Spacer(Modifier.height(10.dp))
+            for (r in results) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).glass(look, RoundedCornerShape(18.dp)).press({
+                    st.lyrics = r; st.results = null
+                    if (song != null) scope.launch { LyricsStore.save(ctx, song, r, Td.prefs.lyricsSaveToFile.value) }
+                }, scaleTo = .98f).padding(14.dp)) {
+                    Kicker(if (r.synced) "Synced · ${r.source}" else "Text · ${r.source}")
+                    Txt(r.plain.lines().filter { it.isNotBlank() }.take(3).joinToString(" / "), Type.body, maxLines = 3)
+                }
+            }
+            Btn("Back", { st.results = null }, Modifier.padding(top = 10.dp))
+        }
+        return
+    }
+    if (l == null) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Ico(Ic.lyrics, look.muted, 44.dp)
+            Spacer(Modifier.height(12.dp))
+            Txt(if (st.busy) "Looking for the lyrics…" else st.message.ifEmpty { "No lyrics for this song." }, Type.body, look.muted)
+            Spacer(Modifier.height(14.dp))
+            if (!st.busy && song != null) Btn("Search online", { searchLyrics(scope, song, st) }, icon = Ic.search, kind = BtnKind.Primary)
+        }
+        return
+    }
+    var pos by remember { mutableLongStateOf(0L) }
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    LaunchedEffect(ps.playing, song?.uri) { while (true) { pos = Td.player.position; delay(if (ps.playing) 120 else 600) } }
+    val idx = l.indexAt(pos + 250)
+    val list = rememberLazyListState()
+    LaunchedEffect(idx) { if (idx >= 0) list.animateScrollToItem(maxOf(0, idx - 2)) }
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = if (big) 160.dp else 24.dp)) {
+            if (l.synced) itemsIndexed(l.lines) { i, line ->
+                val active = i == idx
+                val a by animateFloatAsState(if (active) 1f else if (i < idx) .38f else .55f, tween(260), label = "ly")
+                val s by animateFloatAsState(if (active) 1.04f else 1f, tween(260), label = "lys")
+                Text(line.text.ifBlank { "♪" }, Modifier.fillMaxWidth().graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (big) .5f else 0f, .5f) }
+                    .clip(RoundedCornerShape(12.dp)).clickable { Td.player.seekTo(line.timeMs) }.padding(vertical = 7.dp, horizontal = 4.dp),
+                    color = look.ink, fontSize = (if (big) size + 8 else size).sp, fontWeight = FontWeight.ExtraBold, lineHeight = ((if (big) size + 8 else size) * 1.25f).sp,
+                    textAlign = if (big) TextAlign.Center else TextAlign.Start)
+            } else item {
+                Text(l.plain, color = look.ink, fontSize = (size - 6).sp, lineHeight = ((size - 6) * 1.5f).sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (!big) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Kicker(l.source, Modifier.weight(1f))
+            IconBtn(Ic.search, { if (song != null) searchLyrics(scope, song, st) }, size = 36.dp)
+            IconBtn(Ic.minus, { Td.prefs.lyricsSize.value = (size - 2).coerceAtLeast(16) }, size = 36.dp)
+            IconBtn(Ic.plus, { Td.prefs.lyricsSize.value = (size + 2).coerceAtMost(44) }, size = 36.dp)
+        }
+    }
+}
+
+private fun searchLyrics(scope: kotlinx.coroutines.CoroutineScope, song: Song, st: LyricsState) {
+    st.busy = true
+    scope.launch {
+        st.results = try { LyricsStore.online(song) } catch (e: Exception) { emptyList() }
+        st.busy = false
+    }
+}
+
+@Composable
+private fun FullLyrics(m: AppModel, song: Song?, st: LyricsState) {
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBtn(Ic.close, { m.lyricsFull = false })
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Txt(song?.title ?: "", Type.t1); Txt(song?.artist ?: "", Type.t2, LocalTd.current.muted)
+            }
+            IconBtn(if (ps.playing) Ic.pause else Ic.play, { Td.player.toggle() })
+        }
+        Box(Modifier.weight(1f).padding(horizontal = 22.dp)) { LyricsPane(m, song, st, big = true) }
+    }
+}
+
+// ---------------- Queue ----------------
+
+@Composable
+private fun QueuePane(m: AppModel) {
+    val look = LocalTd.current
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val pos = ps.order.indexOf(ps.index)
+    val upcoming = if (pos >= 0) ps.order.drop(pos + 1) else emptyList()
+    val list = rememberLazyListState()
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt("Up next", Type.h2)
+                Txt("${upcoming.size} songs" + if (ps.shuffle) " · shuffled" else "", Type.t2, look.muted)
+            }
+            SleepChip()
+            Spacer(Modifier.width(8.dp))
+            Btn("Clear", { Td.player.clearQueue() }, kind = BtnKind.Ghost)
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.weight(1f), state = list) {
+            itemsIndexed(upcoming, key = { i, q -> "$q-$i" }) { i, qi ->
+                val s = lib.byUri[ps.queue.getOrNull(qi) ?: ""] ?: return@itemsIndexed
+                SongRow(s, false, false, { Td.player.jumpTo(qi) }, { m.menu(s, MenuContext(queueIndex = qi)) }, trailing = {
+                    Row {
+                        if (!ps.shuffle && i > 0) IconBtn(Ic.up, { Td.player.move(qi, qi - 1) }, plain = true, size = 32.dp, tint = look.muted)
+                        IconBtn(Ic.close, { Td.player.removeAt(qi) }, plain = true, size = 32.dp, tint = look.muted)
+                    }
+                })
+            }
+        }
+    }
+}
+
+@Composable
+fun SleepChip() {
+    val at by PlaybackService.sleepAt.collectAsStateWithLifecycle()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(at) { while (at > 0) { now = System.currentTimeMillis(); delay(1000) } }
+    if (at != 0L) Chip(if (at == -1L) "Stops after this song" else "Stops in " + fmtTime(at - now), true, { PlaybackService.sleepAt.value = 0L }, icon = Ic.timer)
+}

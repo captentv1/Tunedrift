@@ -1,0 +1,38 @@
+package com.musicflow.play.player
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import com.musicflow.play.data.Song
+
+/** Songs ↔ the player's items. The media id is the file's uri, the same in the database and the queue. */
+object Items {
+    const val EXTRA_SONG_ID = "td_song_id"
+
+    fun of(s: Song): MediaItem = MediaItem.Builder()
+        .setMediaId(s.uri)
+        .setUri(Uri.parse(s.uri))
+        .setMimeType(s.mime.ifEmpty { null })
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(s.title)
+                .setArtist(s.artist)
+                .setAlbumTitle(s.album)
+                .setAlbumArtist(s.albumArtist.ifEmpty { null })
+                .setGenre(s.genre.ifEmpty { null })
+                .setTrackNumber(s.trackNo.takeIf { it > 0 })
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .setExtras(Bundle().apply { putLong(EXTRA_SONG_ID, s.id) })
+                .build()
+        )
+        .build()
+
+    fun folder(id: String, title: String, subtitle: String = "", type: Int = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED): MediaItem =
+        MediaItem.Builder().setMediaId(id).setMediaMetadata(
+            MediaMetadata.Builder().setTitle(title).setSubtitle(subtitle.ifEmpty { null })
+                .setIsBrowsable(true).setIsPlayable(false).setMediaType(type).build()
+        ).build()
+}

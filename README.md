@@ -87,8 +87,8 @@ The music is read from the computer, so the computer stays on.
 | `musicflow/` | Git submodule of MusicFlow. Its code is used as is, inside the player's server: `core/`, and its server (`desktop/app.py` on PC, `mobile_app.py` on Android) for search and download. Its page is not used. |
 | `server/` | Small Flask server: reads the folders, serves the audio (with seeking), covers, lyrics, playlists and favorites. `downloads.py` is the download queue (songs already on the device are linked), `importer.py` the Import tab (links, Spotify account, YouTube channel, another Tunedrift, files), `mf_bridge.py` calls MusicFlow's code. |
 | `web/` | The single page, for PC and phone. |
-| `android/` | The Android app: a WebView on the same page, the same server run by [Chaquopy](https://chaquo.com/chaquopy/), and a media session for the notification and lock screen. |
-| `.github/workflows/build-apk.yml` | Builds the APK, starts it on an Android 12 emulator, plays every format, imports a playlist from a "computer" while playing and swipes the app away (`ci/smoke_test.py`), publishes it as a release on `main`. |
+| `android/` | The Android app, 100 % native since 2.1: Kotlin, Jetpack Compose (Liquid Glass, Glass and Classic styles), Media3/ExoPlayer in a media library service (notification, lock screen, Android Auto, widgets), Room for the library, a DJ mode with two decks, and search, download and playlist import with NewPipe Extractor (GitHub version only). No Python on the phone. |
+| `.github/workflows/build-apk.yml` | Builds the APK, starts it on an Android 12 emulator, plays every format, opens every screen and the DJ mode, swipes the app away while it plays (`ci/native_test.py`), publishes it as a release on `main` (a pre-release while `android/PRERELEASE` exists). |
 | `tests/` | `python -m pytest tests` (needs `ffmpeg` to make test songs). |
 
 To take a newer MusicFlow: `git submodule update --remote musicflow`, then commit.

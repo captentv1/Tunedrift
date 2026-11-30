@@ -1,42 +1,30 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
-apply plugin: 'com.chaquo.python'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply plugin: 'com.google.devtools.ksp'
+
+// Tunedrift for Android, 100 % native (Kotlin, Jetpack Compose, Media3). The Python server stays for the PC only.
 
 def keyProperties = new Properties()
 def keyFile = rootProject.file("keystore.properties")
 if (keyFile.exists()) { keyFile.withInputStream { keyProperties.load(it) } }
 
-// MusicFlow (search and download) comes from the musicflow submodule, as it is: its Android server code (Python),
-// used inside the player's own server, and the Kotlin helper its online search uses. Its page is not used.
-def mfDir = file('../../musicflow')
-def mfGenerated = file("$buildDir/generated/musicflow")
-def mfVersion = '0'
-try { mfVersion = (file("$mfDir/android/app/build.gradle").text =~ /ciVersionName'\) \?: '([^']+)'/)[0][1] } catch (ignored) { }
-
-tasks.register('copyMusicFlowCode') {
-    inputs.dir("$mfDir/android/app/src/main/java")
-    inputs.dir('../../web')
+// "What's new" after an update: the changelog is packed in the app.
+def generatedAssets = file("$buildDir/generated/td-assets")
+tasks.register('copyChangelog') {
     inputs.file('../../CHANGELOG.md')
-    outputs.dir(mfGenerated)
+    outputs.dir(generatedAssets)
     doLast {
-        def javaOut = file("$mfGenerated/java/com/musicflow/app")
-        javaOut.mkdirs()
-        def src = file("$mfDir/android/app/src/main/java/com/musicflow/app")
-        file("$javaOut/SpotifySearch.kt").text = file("$src/SpotifySearch.kt").text
-        // The player's page goes in web/.
-        copy { from '../../web'; into "$mfGenerated/python/web" }
-        // The changelog, for "What's new" after an update.
-        copy { from '../../CHANGELOG.md'; into "$mfGenerated/python/web" }
+        generatedAssets.mkdirs()
+        copy { from '../../CHANGELOG.md'; into generatedAssets }
     }
 }
-preBuild.dependsOn 'copyMusicFlowCode'
-tasks.configureEach { t ->
-    if (t.name != 'copyMusicFlowCode' && (t.name.contains('Python') || t.name.contains('Kotlin') || t.name.contains('Java'))) {
-        t.dependsOn 'copyMusicFlowCode'
-    }
-}
+preBuild.dependsOn 'copyChangelog'
 
 android {
+    namespace 'com.musicflow.play'
+    compileSdk 36
+
     signingConfigs {
         // CI test key: one fixed keystore (kept in the CI cache), so each build installs over the previous one.
         ciTest {
@@ -47,6 +35,7 @@ android {
                 keyPassword 'android'
             }
         }
+        // Real release key: android/keystore.properties, written by the CI from the KEYSTORE_* secrets.
         release {
             if (keyFile.exists()) {
                 storeFile file(keyProperties["storeFile"])
@@ -56,21 +45,16 @@ android {
             }
         }
     }
-    namespace 'com.musicflow.play'
 
     sourceSets {
         main {
-            // MusicFlow's code is part of the app (nothing to install): its Android server module (mobile_app.py,
-            // secrets_store.py) and core/ run inside the player's server.
-            python.srcDirs = ['src/main/python', '../../server', '../../musicflow/core',
-                              '../../musicflow/android/app/src/main/python', "$buildDir/generated/musicflow/python"]
-            java.srcDirs += ["$buildDir/generated/musicflow/java"]
+            assets.srcDirs += [generatedAssets]
         }
     }
-    compileSdk 36
 
     buildFeatures {
         buildConfig true
+        compose true
     }
 
     defaultConfig {
@@ -78,33 +62,12 @@ android {
         minSdk 26
         targetSdk 35
         versionCode Integer.parseInt((project.findProperty('ciVersionCode') ?: '2').toString())
-        versionName((project.findProperty('ciVersionName') ?: '1.2.5.0').toString())
+        versionName((project.findProperty('ciVersionName') ?: '2.1.0.0').toString())
 
-        ndk {
-            abiFilters "arm64-v8a"
-        }
-
-        // Only the emulator test build turns this on (-PciWebDebug=true), so the test can drive the page.
-        buildConfigField "String", "MF_VERSION", "\"${mfVersion}\""
         buildConfigField "String", "STORE", "\"github\""
-        buildConfigField "boolean", "WEB_DEBUG", (project.findProperty('ciWebDebug') ?: 'false').toString()
-        // Emulator test build only: also reaches the test computer (10.0.2.2) over http, for its fake Spotify.
-        manifestPlaceholders = [netConfig: (project.findProperty('ciWebDebug') ?: 'false').toString() == 'true'
-            ? '@xml/network_security_config_test' : '@xml/network_security_config']
-
-        python {
-            version "3.13"
-            if (project.hasProperty('buildPython')) {
-                buildPython project.property('buildPython').toString()
-            }
-            pip {
-                install "yt-dlp"
-                install "flask"
-                install "mutagen"
-                install "certifi"
-                install "Pillow"
-            }
-        }
+        // Only the emulator test build turns this on (-PciTest=true): it opens screens from the test script.
+        buildConfigField "boolean", "CI_TEST", (project.findProperty('ciTest') ?: 'false').toString()
+        manifestPlaceholders = [netConfig: '@xml/network_security_config']
     }
 
     buildTypes {
@@ -113,8 +76,9 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-        // Google Play build (./gradlew bundlePlay): the same app without its own updates, which Play does.
-        // src/play/AndroidManifest.xml removes the permission to install APKs.
+        // Google Play build (./gradlew bundlePlay): the same app without its own updates (Play does them) and
+        // without downloading from YouTube (not allowed on Play). src/play/AndroidManifest.xml removes the
+        // permissions it does not need.
         play {
             initWith release
             matchingFallbacks = ['release']
@@ -130,15 +94,64 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/*.kotlin_module', 'META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        freeCompilerArgs.addAll(['-opt-in=androidx.compose.foundation.ExperimentalFoundationApi',
+                                 '-opt-in=androidx.compose.material3.ExperimentalMaterial3Api',
+                                 '-opt-in=androidx.compose.ui.ExperimentalComposeUiApi',
+                                 '-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi'])
+    }
+}
+
+ksp {
+    arg("room.generateKotlin", "true")
+}
+
 dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0'
+    implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'androidx.webkit:webkit:1.12.1'
-    implementation 'androidx.activity:activity-ktx:1.9.3'
+    implementation 'androidx.activity:activity-compose:1.10.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
     implementation 'androidx.media:media:1.7.0'
     implementation 'androidx.documentfile:documentfile:1.0.1'
-    implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9'
-    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.20'
+    implementation 'androidx.webkit:webkit:1.12.1'
+
+    def composeBom = platform("androidx.compose:compose-bom:${rootProject.ext.compose_bom_version}")
+    implementation composeBom
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.compose.material3:material3'
+
+    implementation "androidx.media3:media3-exoplayer:${rootProject.ext.media3_version}"
+    implementation "androidx.media3:media3-session:${rootProject.ext.media3_version}"
+    implementation "androidx.media3:media3-common:${rootProject.ext.media3_version}"
+
+    implementation "androidx.room:room-runtime:${rootProject.ext.room_version}"
+    implementation "androidx.room:room-ktx:${rootProject.ext.room_version}"
+    ksp "androidx.room:room-compiler:${rootProject.ext.room_version}"
+
+    // Song info (tags) of every format, read and written in Kotlin.
+    implementation 'net.jthink:jaudiotagger:3.0.1'
+    // Online search and download (GitHub version only; the Play version hides it).
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.24.8'
 }

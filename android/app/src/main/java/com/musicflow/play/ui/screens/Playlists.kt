@@ -1,0 +1,170 @@
+package com.musicflow.play.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.musicflow.play.Td
+import com.musicflow.play.online.Online
+import com.musicflow.play.online.OnlineSong
+import com.musicflow.play.ui.AppModel
+import com.musicflow.play.ui.Art
+import com.musicflow.play.ui.Btn
+import com.musicflow.play.ui.BtnKind
+import com.musicflow.play.ui.Card
+import com.musicflow.play.ui.Empty
+import com.musicflow.play.ui.Field
+import com.musicflow.play.ui.Head
+import com.musicflow.play.ui.Ic
+import com.musicflow.play.ui.IconBtn
+import com.musicflow.play.ui.Kicker
+import com.musicflow.play.ui.Prompt
+import com.musicflow.play.ui.Route
+import com.musicflow.play.ui.Section
+import com.musicflow.play.ui.SongRow
+import com.musicflow.play.ui.Tile
+import com.musicflow.play.ui.Txt
+import com.musicflow.play.ui.contentPadding
+import com.musicflow.play.ui.fmtTime
+import com.musicflow.play.ui.plural
+import com.musicflow.play.ui.theme.LocalTd
+import com.musicflow.play.ui.theme.Type
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun PlaylistsScreen(m: AppModel) {
+    val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = contentPadding(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Head("Your music", "Playlists", plural(lists.size, "playlist"))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Btn("New playlist", {
+                        m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> scope.launch { val id = Td.repo.createPlaylist(name); m.go(Route.Playlist(id)) } }
+                    }, icon = Ic.plus, kind = BtnKind.Primary, big = true)
+                    if (!Td.isPlay) Btn("Import", { m.tab(Route.Import) }, icon = Ic.download)
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Tile("Favorites", plural(lib.favorites.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
+                    Tile("Most played", "Top songs", Ic.chart, { m.go(Route.Smart("top")) }, Modifier.weight(1f), song = lib.mostPlayed.firstOrNull())
+                }
+            }
+        }
+        if (lists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Ic.list, "No playlist yet. Create one, then add songs from their menu (⋮).") }
+        items(lists, key = { it.id }) { p ->
+            Card(p.name, plural(p.songs.size, "song"), p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(p.songs) },
+                icon = Ic.list, width = 400.dp, mosaic = p.songs.distinctBy { it.albumKey }.take(4))
+        }
+    }
+}
+
+@Composable
+fun SearchScreen(m: AppModel) {
+    val look = LocalTd.current
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    var q by remember { mutableStateOf("") }
+    var debounced by remember { mutableStateOf("") }
+    var online by remember { mutableStateOf<List<OnlineSong>?>(null) }
+    var onlineBusy by remember { mutableStateOf(false) }
+    var onlineError by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(q) { delay(150); debounced = q; online = null; onlineError = "" }
+    val songs = remember(lib, debounced) { lib.search(debounced).take(200) }
+    val artists = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.artists.filter { com.musicflow.play.data.Library.fold(it.name).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
+    val albums = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.albums.filter { com.musicflow.play.data.Library.fold(it.title + " " + it.artist).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
+    fun searchOnline() {
+        if (!Online.supported || q.isBlank()) return
+        onlineBusy = true; onlineError = ""
+        scope.launch {
+            try { online = Online.search(q.trim()) } catch (e: Exception) { onlineError = e.message ?: "The search did not work." }
+            onlineBusy = false
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
+        item {
+            Head("Search", "Find a song", if (Online.supported) "In your music, or online with the search key" else "Songs, artists, albums")
+            Field(q, { q = it }, if (Online.supported) "Search your music, or online with Enter" else "Songs, artists, albums", icon = Ic.search, onDone = { searchOnline() })
+            Spacer(Modifier.height(14.dp))
+        }
+        if (debounced.isBlank()) {
+            item { Empty(Ic.search, "Type a title, an artist or an album. Accents don't matter.") }
+            return@LazyColumn
+        }
+        if (artists.isNotEmpty()) {
+            item { Section("Artists") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(artists, key = { it.key }) { a -> Card(a.name, plural(a.songs.size, "song"), a.cover, { m.go(Route.Artist(a.key)) }, null, round = true, icon = Ic.person, width = 110.dp) }
+                }
+            }
+        }
+        if (albums.isNotEmpty()) {
+            item { Section("Albums") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(albums, key = { it.key }) { a -> Card(a.title, a.artist, a.songs.firstOrNull(), { m.go(Route.Album(a.key)) }, { Td.player.play(a.songs) }, width = 130.dp) }
+                }
+            }
+        }
+        item { Section(if (songs.isEmpty()) "No song found" else plural(songs.size, "song")) }
+        items(songs, key = { it.uri }) { s -> SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, songs.indexOf(s)) }, { m.menu(s) }) }
+        if (Online.supported) {
+            item {
+                Section("Online")
+                if (online == null && !onlineBusy) Btn("Search “${q.trim()}” online", { searchOnline() }, icon = Ic.search, kind = BtnKind.Primary)
+                if (onlineBusy) Txt("Searching…", Type.body, look.muted)
+                if (onlineError.isNotEmpty()) Txt(onlineError, Type.body, look.p.err, maxLines = 3)
+            }
+            online?.let { res ->
+                items(res, key = { "o:" + it.id }) { o -> OnlineRow(o, m) }
+            }
+        }
+    }
+}
+
+@Composable
+fun OnlineRow(o: OnlineSong, m: AppModel) {
+    val look = LocalTd.current
+    val dl by Online.queue.collectAsStateWithLifecycle()
+    val item = dl.lastOrNull { it.song.id == o.id }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Art(null, 48.dp, url = o.cover)
+        Column(Modifier.weight(1f)) {
+            Txt(o.title, Type.t1)
+            Txt(listOf(o.artist, o.album, if (o.durationSec > 0) fmtTime(o.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
+        }
+        when (item?.state) {
+            null, "error", "stopped" -> IconBtn(Ic.download, { Online.download(listOf(o)); m.say("Downloading “${o.title}”") }, size = 38.dp)
+            "done" -> com.musicflow.play.ui.Ico(Ic.check, look.accent)
+            else -> Txt(if (item.state == "working") "${item.pct}%" else "Waiting", Type.t2, look.accent)
+        }
+    }
+}

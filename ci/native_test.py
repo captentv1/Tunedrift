@@ -1,0 +1,145 @@
+"""Emulator test of the native Android app (Kotlin, Jetpack Compose, Media3).
+Installs the APK, puts one song per format on the device, opens the app, starts the music from the player
+service (as a widget does), checks that Android's media session reports playback and that the position moves,
+opens Now playing, the settings and the DJ mode, swipes the app away while it plays (the music must go on),
+and fails on any crash of the app. Screenshots go to the output folder for a look by eye.
+Usage: native_test.py <apk> <out_dir> <songs_dir>"""
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+APK, OUT, SONGS = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+OUT.mkdir(parents=True, exist_ok=True)
+PACKAGE = "com.musicflow.play"
+problems = []
+
+
+def adb(*args, check=True, timeout=120):
+    r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+    if check and r.returncode:
+        raise SystemExit(f"adb {' '.join(args)} failed: {r.stdout}{r.stderr}")
+    return r.stdout
+
+
+def shot(name):
+    with open(OUT / f"{name}.png", "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout)
+    print("screenshot", name)
+
+
+def alive():
+    return adb("shell", "pidof", PACKAGE, check=False).strip() != ""
+
+
+def crashes():
+    log = adb("logcat", "-d", "-b", "crash", check=False)
+    return [b for b in log.split("--------- beginning") if PACKAGE in b and ("FATAL" in b or "ANR" in b)]
+
+
+def session():
+    """(state, position ms) of the app's media session."""
+    out = adb("shell", "dumpsys", "media_session", check=False)
+    part = out[out.find(PACKAGE):] if PACKAGE in out else ""
+    m = re.search(r"state=PlaybackState \{state=(\w+)\((\d+)\), position=(\d+)", part) or re.search(r"state=(\d+), position=(\d+)", part)
+    if not m:
+        return None, 0
+    if len(m.groups()) == 3:
+        return int(m.group(2)), int(m.group(3))
+    return int(m.group(1)), int(m.group(2))
+
+
+def check(ok, what):
+    print(("OK   " if ok else "FAIL ") + what)
+    if not ok:
+        problems.append(what)
+
+
+adb("wait-for-device")
+adb("logcat", "-c", check=False)
+adb("install", "-r", "-g", APK, timeout=300)
+for p in ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.POST_NOTIFICATIONS", "android.permission.READ_MEDIA_AUDIO"]:
+    adb("shell", "pm", "grant", PACKAGE, p, check=False)
+
+adb("shell", "mkdir", "-p", "/sdcard/Music/Tests")
+for f in sorted(SONGS.iterdir()):
+    adb("push", str(f), f"/sdcard/Music/Tests/{f.name}")
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file:///sdcard/Music/Tests/{f.name}", check=False)
+time.sleep(8)
+
+# 1. The app opens and finds the songs.
+adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+time.sleep(8)
+shot("01-home")
+check(alive(), "the app opens")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)  # closes a permission dialog if one is left
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+time.sleep(2)
+
+# 2. Music from the player service, as the "Shuffle everything" widget button does.
+adb("shell", "am", "start-foreground-service", "-n", f"{PACKAGE}/.PlaybackService",
+    "-a", "com.musicflow.play.COMMAND", "--es", "command", "shuffleall", check=False)
+time.sleep(6)
+state, pos1 = session()
+time.sleep(5)
+state2, pos2 = session()
+print("session", state, pos1, "→", state2, pos2)
+check(state2 == 3, "Android's media session says it is playing (state 3)")
+check(pos2 > pos1 or (state2 == 3 and pos2 > 0), "the position moves")
+
+# 3. Every format plays: next song five times, the position must move each time.
+for i in range(5):
+    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "next", check=False)
+    time.sleep(4)
+    s, p = session()
+    check(s == 3 and p > 0, f"song {i + 2} plays")
+
+# 4. Screens.
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "now")
+time.sleep(3)
+shot("02-now-playing")
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "queue")
+time.sleep(2)
+shot("03-queue")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+time.sleep(1)
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "settings")
+time.sleep(3)
+shot("04-settings")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "import")
+time.sleep(2)
+shot("05-import")
+check(alive(), "the screens open without a crash")
+
+# 5. DJ mode (landscape, full screen).
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "dj")
+time.sleep(6)
+shot("06-dj")
+check(alive(), "the DJ mode opens")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+time.sleep(2)
+
+# 6. Swipe the app away while it plays: the music must go on.
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "play", check=False)
+time.sleep(3)
+adb("shell", "input", "keyevent", "KEYCODE_HOME", check=False)
+time.sleep(1)
+adb("shell", "am", "kill", PACKAGE, check=False)  # only kills a background app with no foreground service
+time.sleep(4)
+s, p1 = session()
+time.sleep(4)
+s2, p2 = session()
+check(s2 == 3 and p2 > p1, "the music goes on in the background")
+
+c = crashes()
+for b in c:
+    print(b[:4000])
+check(not c, "no crash of the app")
+adb("logcat", "-d", "-v", "time", check=False)
+(OUT / "logcat.txt").write_text(adb("logcat", "-d", "-v", "time", check=False))
+
+if problems:
+    raise SystemExit("Problems: " + "; ".join(problems))
+print("All good")

@@ -1,0 +1,172 @@
+package com.musicflow.play.player
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.MoreExecutors
+import com.musicflow.play.PlaybackService
+import com.musicflow.play.PlayerWidget
+import com.musicflow.play.Td
+import com.musicflow.play.data.Song
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+data class PlayerState(
+    val uri: String = "",
+    val queue: List<String> = emptyList(),
+    val index: Int = -1,
+    val playing: Boolean = false,
+    val buffering: Boolean = false,
+    val durationMs: Long = 0L,
+    val shuffle: Boolean = false,
+    val repeat: Int = Player.REPEAT_MODE_OFF,
+    val speed: Float = 1f,
+    /** The order the songs will play in (with shuffle on, not the queue's order). */
+    val order: List<Int> = emptyList(),
+)
+
+/** The screens' link to the player service (a MediaController): state as a flow, and every command. */
+class PlayerConnection(private val ctx: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var controller: MediaController? = null
+    private var connecting: CompletableDeferred<MediaController>? = null
+    private val _state = MutableStateFlow(PlayerState())
+    val state: StateFlow<PlayerState> get() = _state
+
+    val position: Long get() = controller?.currentPosition ?: 0L
+    val buffered: Long get() = controller?.bufferedPosition ?: 0L
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = refresh()
+    }
+
+    fun connect() {
+        if (controller != null || connecting != null) return
+        val d = CompletableDeferred<MediaController>()
+        connecting = d
+        val future = MediaController.Builder(ctx, SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))).buildAsync()
+        future.addListener({
+            try {
+                val c = future.get()
+                controller = c
+                c.addListener(listener)
+                refresh()
+                d.complete(c)
+            } catch (e: Exception) {
+                connecting = null
+                d.completeExceptionally(e)
+            }
+        }, MoreExecutors.directExecutor())
+    }
+
+    private fun withPlayer(block: (MediaController) -> Unit) {
+        controller?.let { block(it); return }
+        connect()
+        scope.launch { try { block(connecting!!.await()) } catch (e: Exception) { } }
+    }
+
+    private fun refresh() {
+        val c = controller ?: return
+        val n = c.mediaItemCount
+        val queue = List(n) { c.getMediaItemAt(it).mediaId }
+        val order = ArrayList<Int>()
+        val tl = c.currentTimeline
+        if (!tl.isEmpty) {
+            var i = tl.getFirstWindowIndex(c.shuffleModeEnabled)
+            var guard = 0
+            while (i != androidx.media3.common.C.INDEX_UNSET && guard++ < n) {
+                order.add(i)
+                i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled)
+            }
+        }
+        _state.value = PlayerState(
+            uri = c.currentMediaItem?.mediaId.orEmpty(),
+            queue = queue,
+            index = c.currentMediaItemIndex,
+            playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING),
+            buffering = c.playbackState == Player.STATE_BUFFERING,
+            durationMs = c.duration.takeIf { it > 0 } ?: 0L,
+            shuffle = c.shuffleModeEnabled,
+            repeat = c.repeatMode,
+            speed = c.playbackParameters.speed,
+            order = order,
+        )
+        val lib = Td.repo.library.value
+        val pos = order.indexOf(c.currentMediaItemIndex)
+        PlayerWidget.upNext = if (pos >= 0) order.drop(pos + 1).take(3).mapNotNull { lib.byUri[queue[it]] }.map { "${it.title} · ${it.artist}" } else emptyList()
+    }
+
+    // ---- Commands ----
+
+    fun play(songs: List<Song>, start: Int = 0, shuffle: Boolean = false) {
+        if (songs.isEmpty()) return
+        withPlayer { c ->
+            val items = songs.map { Items.of(it) }
+            c.shuffleModeEnabled = shuffle
+            val first = if (shuffle && start == 0) songs.indices.random() else start.coerceIn(0, songs.lastIndex)
+            c.setMediaItems(items, first, 0L)
+            c.prepare()
+            c.play()
+        }
+    }
+
+    /** A file opened from another app ("Open with"), maybe not in the library. */
+    fun playUri(uri: android.net.Uri) = withPlayer { c ->
+        val item = androidx.media3.common.MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
+            .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')).build())
+            .build()
+        c.setMediaItem(item); c.prepare(); c.play()
+    }
+
+    fun playNext(songs: List<Song>) = withPlayer { c ->
+        if (c.mediaItemCount == 0) { play(songs); return@withPlayer }
+        c.addMediaItems(c.currentMediaItemIndex + 1, songs.map { Items.of(it) })
+    }
+
+    fun addToQueue(songs: List<Song>) = withPlayer { c ->
+        if (c.mediaItemCount == 0) { play(songs); return@withPlayer }
+        c.addMediaItems(songs.map { Items.of(it) })
+    }
+
+    fun toggle() = withPlayer { c ->
+        if (c.isPlaying) c.pause() else {
+            if (c.mediaItemCount == 0) {
+                val all = Td.repo.library.value.songs
+                if (all.isNotEmpty()) play(all, 0, true)
+            } else {
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                if (c.playbackState == Player.STATE_ENDED) c.seekTo(0, 0)
+                c.play()
+            }
+        }
+    }
+
+    fun pause() = withPlayer { it.pause() }
+    fun next() = withPlayer { it.seekToNextMediaItem() }
+    fun previous() = withPlayer { if (it.currentPosition > 4000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem() }
+    fun seekTo(ms: Long) = withPlayer { it.seekTo(ms.coerceAtLeast(0)) }
+    fun seekBy(ms: Long) = withPlayer { it.seekTo((it.currentPosition + ms).coerceIn(0, maxOf(0, it.duration))) }
+    fun jumpTo(index: Int) = withPlayer { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }
+    fun setShuffle(on: Boolean) = withPlayer { it.shuffleModeEnabled = on }
+    fun cycleRepeat() = withPlayer { it.repeatMode = when (it.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }
+    fun removeAt(index: Int) = withPlayer { if (index in 0 until it.mediaItemCount) it.removeMediaItem(index) }
+    fun move(from: Int, to: Int) = withPlayer { if (from in 0 until it.mediaItemCount && to in 0 until it.mediaItemCount) it.moveMediaItem(from, to) }
+    fun clearQueue() = withPlayer { c ->
+        val i = c.currentMediaItemIndex
+        if (i < 0) return@withPlayer
+        if (i + 1 < c.mediaItemCount) c.removeMediaItems(i + 1, c.mediaItemCount)
+        if (i > 0) c.removeMediaItems(0, i)
+    }
+    fun setSpeed(speed: Float) = withPlayer { it.setPlaybackSpeed(speed); Td.prefs.speed.value = speed }
+    fun stop() = withPlayer { it.pause(); it.clearMediaItems() }
+    fun currentItem(): MediaItem? = controller?.currentMediaItem
+}
