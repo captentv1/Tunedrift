@@ -241,6 +241,10 @@ jobs:
           PRE=""; [ -f src/android/PRERELEASE ] && PRE="--prerelease"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY"
+            # Made a draft by "Hide old releases" (it used to hide pre-releases too): public again.
+            if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true" ]; then
+              gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+            fi
             if [ -z "$PRE" ]; then gh release edit "$TAG" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"; fi
           else
             gh release create "$TAG" $FILES $PRE --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
