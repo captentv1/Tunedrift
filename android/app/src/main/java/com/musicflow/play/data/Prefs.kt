@@ -1,0 +1,115 @@
+package com.musicflow.play.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** The person's settings, saved on the phone. Each one is a StateFlow, so the screens follow every change. */
+class Prefs(ctx: Context) {
+    val sp: SharedPreferences = ctx.getSharedPreferences("tunedrift", Context.MODE_PRIVATE)
+    private val registry = ArrayList<Pref<*>>()
+
+    /** After a restore: every setting reads the saved value again. */
+    fun reload() = registry.forEach { it.reload() }
+
+    inner class Pref<T>(private val key: String, private val default: T) {
+        private val flow = MutableStateFlow(read())
+        init { registry.add(this) }
+        fun reload() { flow.value = read() }
+        val state: StateFlow<T> get() = flow
+        var value: T
+            get() = flow.value
+            set(v) {
+                flow.value = v
+                sp.edit().apply {
+                    @Suppress("UNCHECKED_CAST")
+                    when (v) {
+                        is Boolean -> putBoolean(key, v)
+                        is Int -> putInt(key, v)
+                        is Long -> putLong(key, v)
+                        is Float -> putFloat(key, v)
+                        is String -> putString(key, v)
+                        is Set<*> -> putStringSet(key, v as Set<String>)
+                        else -> error("type")
+                    }
+                }.apply()
+            }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun read(): T = try {
+            when (default) {
+                is Boolean -> sp.getBoolean(key, default) as T
+                is Int -> sp.getInt(key, default) as T
+                is Long -> sp.getLong(key, default) as T
+                is Float -> sp.getFloat(key, default) as T
+                is String -> (sp.getString(key, default) ?: default) as T
+                is Set<*> -> (sp.getStringSet(key, default as Set<String>) ?: default) as T
+                else -> default
+            }
+        } catch (e: ClassCastException) { default }
+    }
+
+    // Look
+    /** "liquid" (Liquid Glass, the main style), "glass" (floating blurred bar) or "classic" (bar fixed at the bottom). */
+    val style = Pref("style", "liquid")
+    /** Colors: see Themes.kt. */
+    val palette = Pref("palette", "liquid")
+    /** The backgrounds move with the music. */
+    val reactive = Pref("reactive", true)
+    val animations = Pref("animations", true)
+    /** Fewer effects to save battery (no blur, no moving background). */
+    val batterySaver = Pref("battery_saver", false)
+    val coverBackground = Pref("cover_background", true)
+
+    // Library
+    /** Folders shown (relative paths like "Music/", "Download/"); empty: every song of the phone. */
+    val folders = Pref("folders", emptySet<String>())
+    val minDurationSec = Pref("min_duration", 20)
+    val libraryTab = Pref("library_tab", "songs")
+    val songSort = Pref("song_sort", "title")
+    val libraryTree = Pref("library_tree", "")
+
+    // Playback
+    val gapless = Pref("gapless", true)
+    val crossfadeSec = Pref("crossfade", 0)
+    val resumeOnHeadset = Pref("resume_headset", false)
+    val pauseOnDisconnect = Pref("pause_disconnect", true)
+    val skipSilence = Pref("skip_silence", false)
+    val speed = Pref("speed", 1f)
+    val eqOn = Pref("eq_on", false)
+    val eqPreset = Pref("eq_preset", "flat")
+    val eqBands = Pref("eq_bands", "0,0,0,0,0,0,0,0,0,0")
+    val bassBoost = Pref("bass_boost", 0f)
+    val replayGain = Pref("normalize", false)
+    val keepScreenOnLyrics = Pref("lyrics_screen_on", true)
+
+    // Lyrics
+    val lyricsOnline = Pref("lyrics_online", true)
+    val lyricsSize = Pref("lyrics_size", 26)
+    val lyricsSaveToFile = Pref("lyrics_save_file", false)
+
+    // Downloads (GitHub version)
+    val dlFormat = Pref("dl_format", "m4a")
+    val dlFolder = Pref("dl_folder", "Music/Tunedrift")
+    val dlLyrics = Pref("dl_lyrics", true)
+    val dlParallel = Pref("dl_parallel", 2)
+
+    // DJ
+    val djKeyLock = Pref("dj_keylock", true)
+    val djCrossCurve = Pref("dj_curve", "smooth")
+    val djPitchRange = Pref("dj_pitch_range", 8)
+    val djAutomixSec = Pref("dj_automix_sec", 10)
+    val djAccentA = Pref("dj_accent_a", "#29E0E8")
+    val djAccentB = Pref("dj_accent_b", "#FF4F7B")
+
+    // State
+    val lastQueue = Pref("last_queue", "")
+    val lastIndex = Pref("last_index", 0)
+    val lastPosition = Pref("last_position", 0L)
+    val shuffle = Pref("shuffle", false)
+    val repeat = Pref("repeat", 0)
+    val searchHistory = Pref("search_history", "")
+    val lastVersion = Pref("last_version", "")
+    val sleepEndOfSong = Pref("sleep_end_song", false)
+}

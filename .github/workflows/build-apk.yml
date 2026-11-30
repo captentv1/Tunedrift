@@ -39,7 +39,7 @@ jobs:
 
       - name: Server tests
         run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           python -m pip install -q -r requirements.txt pytest yt-dlp certifi Pillow
           python -m pytest -q tests
 
@@ -65,11 +65,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # 100 % native app (Kotlin, Jetpack Compose, Media3): no Python inside any more.
       - name: Build the APK
         working-directory: android
         run: |
           ./gradlew assembleRelease bundlePlay --no-daemon --stacktrace \
-            -PbuildPython="$(which python3.13 || which python)" \
             -PciVersionCode="$((GITHUB_RUN_NUMBER + 1))" \
             -PciVersionName="${{ steps.version.outputs.version }}" -PciKeystore="$HOME/.android/debug.keystore"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/MusicFlowPlay.apk"
@@ -78,18 +78,8 @@ jobs:
           got=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$GITHUB_WORKSPACE/MusicFlowPlay.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
           echo "key $want, APK $got"; [ -n "$want" ] && [ "$want" = "$got" ]
           ls -la "$GITHUB_WORKSPACE/MusicFlowPlay.apk"
-          # Google Play build (no self-updates), as an App Bundle to upload on the Play Console.
+          # Google Play build (no self-updates, no downloads), as an App Bundle to upload on the Play Console.
           cp app/build/outputs/bundle/play/app-play.aab "$GITHUB_WORKSPACE/Tunedrift-play.aab"
-
-      # Same app with WebView debugging on, only for the emulator test (never published).
-      - name: Build the test APK
-        working-directory: android
-        run: |
-          ./gradlew assembleRelease --no-daemon \
-            -PbuildPython="$(which python3.13 || which python)" \
-            -PciVersionCode="$((GITHUB_RUN_NUMBER + 1))" \
-            -PciVersionName="${{ steps.version.outputs.version }}" -PciKeystore="$HOME/.android/debug.keystore" -PciWebDebug=true
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/MusicFlowPlay-test.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -100,12 +90,6 @@ jobs:
         with:
           name: Tunedrift-play-aab
           path: Tunedrift-play.aab
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MusicFlowPlay-test-apk
-          path: MusicFlowPlay-test.apk
-          retention-days: 3
 
       - name: Make one test song per format for the emulator
         run: |
@@ -133,13 +117,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: MusicFlowPlay-test-apk
+          name: MusicFlowPlay-apk
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - run: python -m pip install -q websocket-client
 
       - uses: actions/download-artifact@v4
         with:
@@ -152,23 +134,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # A computer's Tunedrift on the same network (the emulator reaches it at 10.0.2.2): the phone imports one
-      # of its playlists while a song plays (the "it crashes when I download and play" case).
-      - name: Start a Tunedrift "computer" with a playlist
-        run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
-          python -m pip install -q flask mutagen
-          git submodule update --init musicflow
-          mkdir -p pc/Music
-          for n in 1 2 3 4; do ffmpeg -y -loglevel error -f lavfi -i "sine=frequency=$((300 + n * 60)):duration=120" -c:a libmp3lame -b:a 192k "pc/Music/PC Song $n - PC Artist.mp3"; done
-          MFP_DATA_DIR=$PWD/pc/data python ci/pc_server.py pc/Music > pc/server.log 2>&1 &
-          for i in $(seq 1 30); do [ -f pc/link.txt ] && break; sleep 1; done
-          cat pc/link.txt
-
-      - name: Start the app on an emulator (Android 12), play every format, import while playing, swipe it away
+      - name: Start the app on an emulator (Android 12), play every format, open every screen and the DJ mode
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Android 12 (API 31) x86_64 image: it runs ARM64-only apps through its built-in translation.
           api-level: 31
           arch: x86_64
           target: google_apis
@@ -176,16 +144,14 @@ jobs:
           disk-size: 6G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: PC_LINK="$(cat pc/link.txt)" python3 ci/smoke_test.py MusicFlowPlay-test.apk out songs
+          script: python3 ci/native_test.py MusicFlowPlay.apk out songs
 
       - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: emulator-results
-          path: |
-            out/
-            pc/server.log
+          path: out/
 
   windows:
     runs-on: windows-latest
@@ -238,7 +204,7 @@ jobs:
           path: dist/MusicFlowPlay.exe
 
   release:
-    needs: [build, windows]
+    needs: [build, emulator, windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -256,6 +222,11 @@ jobs:
         with:
           name: Tunedrift-play-aab
 
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: android/PRERELEASE
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -266,10 +237,13 @@ jobs:
           FILES="Tunedrift.apk Tunedrift-play.aab"
           # x.y.z.0 is a full release; x.y.z.N (N > 0) is a test build.
           if [ "$(echo "${TAG#v}" | tr -cd . | wc -c)" -lt 3 ] || [ "${TAG##*.}" = "0" ]; then cp MusicFlowPlay.exe Tunedrift.exe; FILES="$FILES Tunedrift.exe"; fi
+          # android/PRERELEASE in the repository: published as a pre-release (phones do not update to it on their own).
+          PRE=""; [ -f src/android/PRERELEASE ] && PRE="--prerelease"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY"
+            if [ -z "$PRE" ]; then gh release edit "$TAG" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"; fi
           else
-            gh release create "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            gh release create "$TAG" $FILES $PRE --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "Tunedrift ${TAG#v}" \
               --notes "Android: download Tunedrift.apk below, open it and allow installing from this source. Windows: download Tunedrift.exe and double-click it (if Windows warns: More info, Run anyway). Changes: see CHANGELOG.md."
           fi

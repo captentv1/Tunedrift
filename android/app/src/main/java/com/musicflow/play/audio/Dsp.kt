@@ -1,0 +1,279 @@
+package com.musicflow.play.audio
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tanh
+
+/** One second-order filter (RBJ cookbook), one state per channel. */
+class Biquad(private val channels: Int = 2) {
+    private var b0 = 1.0; private var b1 = 0.0; private var b2 = 0.0; private var a1 = 0.0; private var a2 = 0.0
+    private val x1 = DoubleArray(channels); private val x2 = DoubleArray(channels)
+    private val y1 = DoubleArray(channels); private val y2 = DoubleArray(channels)
+    var bypass = true
+        private set
+
+    fun flat() { bypass = true }
+
+    private fun set(nb0: Double, nb1: Double, nb2: Double, a0: Double, na1: Double, na2: Double) {
+        b0 = nb0 / a0; b1 = nb1 / a0; b2 = nb2 / a0; a1 = na1 / a0; a2 = na2 / a0; bypass = false
+    }
+
+    fun peaking(rate: Int, f: Double, q: Double, gainDb: Double) {
+        if (abs(gainDb) < 0.05) { bypass = true; return }
+        val a = 10.0.pow(gainDb / 40); val w = 2 * PI * f / rate; val al = sin(w) / (2 * q)
+        set(1 + al * a, -2 * cos(w), 1 - al * a, 1 + al / a, -2 * cos(w), 1 - al / a)
+    }
+
+    fun lowShelf(rate: Int, f: Double, gainDb: Double) {
+        if (abs(gainDb) < 0.05) { bypass = true; return }
+        val a = 10.0.pow(gainDb / 40); val w = 2 * PI * f / rate; val s = sin(w); val c = cos(w)
+        val al = s / 2 * sqrt(2.0); val sa = 2 * sqrt(a) * al
+        set(a * ((a + 1) - (a - 1) * c + sa), 2 * a * ((a - 1) - (a + 1) * c), a * ((a + 1) - (a - 1) * c - sa),
+            (a + 1) + (a - 1) * c + sa, -2 * ((a - 1) + (a + 1) * c), (a + 1) + (a - 1) * c - sa)
+    }
+
+    fun highShelf(rate: Int, f: Double, gainDb: Double) {
+        if (abs(gainDb) < 0.05) { bypass = true; return }
+        val a = 10.0.pow(gainDb / 40); val w = 2 * PI * f / rate; val s = sin(w); val c = cos(w)
+        val al = s / 2 * sqrt(2.0); val sa = 2 * sqrt(a) * al
+        set(a * ((a + 1) + (a - 1) * c + sa), -2 * a * ((a - 1) + (a + 1) * c), a * ((a + 1) + (a - 1) * c - sa),
+            (a + 1) - (a - 1) * c + sa, 2 * ((a - 1) - (a + 1) * c), (a + 1) - (a - 1) * c - sa)
+    }
+
+    fun lowPass(rate: Int, f: Double, q: Double = 0.9) {
+        val w = 2 * PI * f.coerceIn(20.0, rate * 0.45) / rate; val al = sin(w) / (2 * q); val c = cos(w)
+        set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al)
+    }
+
+    fun highPass(rate: Int, f: Double, q: Double = 0.9) {
+        val w = 2 * PI * f.coerceIn(20.0, rate * 0.45) / rate; val al = sin(w) / (2 * q); val c = cos(w)
+        set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al)
+    }
+
+    fun reset() { x1.fill(0.0); x2.fill(0.0); y1.fill(0.0); y2.fill(0.0) }
+
+    fun process(x: Double, ch: Int): Double {
+        if (bypass) return x
+        val y = b0 * x + b1 * x1[ch] + b2 * x2[ch] - a1 * y1[ch] - a2 * y2[ch]
+        x2[ch] = x1[ch]; x1[ch] = x; y2[ch] = y1[ch]; y1[ch] = y
+        return y
+    }
+}
+
+/**
+ * Settings of one [SoundProcessor], changed from the screens (any thread) and read by the audio thread.
+ * Every gain is in dB; the effects are 0 (off) … 1 (full).
+ */
+class SoundSettings {
+    @Volatile var version = 0
+        private set
+
+    /** Equalizer of the player: 10 bands (31 Hz … 16 kHz). */
+    @Volatile var eq = FloatArray(10)
+    @Volatile var eqOn = false
+    @Volatile var bassBoostDb = 0f
+    @Volatile var preampDb = 0f
+
+    /** DJ mixer: 3 bands with kill (−∞ below −24 dB). */
+    @Volatile var low = 0f
+    @Volatile var mid = 0f
+    @Volatile var high = 0f
+    @Volatile var djEq = false
+
+    /** −1 (low-pass) … 0 (off) … +1 (high-pass). */
+    @Volatile var filter = 0f
+    @Volatile var echo = 0f
+    @Volatile var echoMs = 375f
+    @Volatile var flanger = 0f
+    @Volatile var crush = 0f
+    @Volatile var gate = 0f
+    @Volatile var gateMs = 125f
+    @Volatile var reverb = 0f
+
+    fun changed() { version++ }
+}
+
+/** Sound level and beats of what plays, for the backgrounds that move with the music and the VU meters. */
+class LevelMeter {
+    @Volatile var level = 0f
+        private set
+    @Volatile var bass = 0f
+        private set
+    @Volatile var beat = 0L
+        private set
+    @Volatile var peak = 0f
+        private set
+    private var avg = 0.0
+    private var lowState = 0.0
+
+    fun feed(rms: Double, low: Double, pk: Double) {
+        level = (rms * 3.2).coerceIn(0.0, 1.0).toFloat()
+        bass = (low * 4.0).coerceIn(0.0, 1.0).toFloat()
+        peak = pk.coerceIn(0.0, 1.0).toFloat()
+        avg = avg * 0.93 + low * 0.07
+        val now = System.currentTimeMillis()
+        if (low > avg * 1.45 && low > 0.03 && now - beat > 240) beat = now
+    }
+
+    fun lowPassStep(x: Double, k: Double): Double { lowState += (x - lowState) * k; return lowState }
+
+    fun silence() { level = 0f; bass = 0f; peak = 0f }
+}
+
+/**
+ * The app's own sound chain, inside ExoPlayer (16-bit PCM): equalizer, DJ equalizer, filter and effects,
+ * then the level meter. Nothing here allocates while playing.
+ */
+class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseAudioProcessor() {
+    private var rate = 44100
+    private var channels = 2
+    private var seen = -1
+    private val eqBands = Array(10) { Biquad() }
+    private val bass = Biquad(); private val low = Biquad(); private val mid = Biquad(); private val high = Biquad()
+    private val filt = Biquad(); private val filt2 = Biquad()
+    private var delay = FloatArray(1); private var delayPos = 0
+    private var flang = FloatArray(1); private var flangPos = 0; private var flangPhase = 0.0
+    private val comb = Array(4) { FloatArray(1) }; private val combPos = IntArray(4); private val combStore = DoubleArray(4)
+    private var crushHold = DoubleArray(2); private var crushCount = 0
+    private var gateClock = 0L
+    private var preamp = 1.0
+
+    companion object {
+        val EQ_FREQS = doubleArrayOf(31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
+    }
+
+    override fun onConfigure(input: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (input.encoding != C.ENCODING_PCM_16BIT || input.channelCount !in 1..2) return AudioProcessor.AudioFormat.NOT_SET
+        rate = input.sampleRate; channels = input.channelCount
+        delay = FloatArray(rate * 2 * channels); delayPos = 0
+        flang = FloatArray((rate * 0.02).toInt() * channels + 8); flangPos = 0
+        val lens = intArrayOf(1557, 1617, 1491, 1422)
+        for (i in 0 until 4) { comb[i] = FloatArray((lens[i] * rate / 44100) * channels); combPos[i] = 0 }
+        seen = -1
+        return input
+    }
+
+    private fun refresh() {
+        val s = settings
+        if (seen == s.version) return
+        seen = s.version
+        if (s.eqOn) for (i in 0 until 10) eqBands[i].peaking(rate, EQ_FREQS[i].coerceAtMost(rate * 0.45), 1.1, s.eq.getOrElse(i) { 0f }.toDouble())
+        else eqBands.forEach { it.flat() }
+        bass.lowShelf(rate, 90.0, s.bassBoostDb.toDouble())
+        if (s.djEq) {
+            // At the bottom of a knob the band is killed (removed), as on a DJ mixer.
+            if (s.low <= -24f) low.highPass(rate, 260.0, 0.8) else low.lowShelf(rate, 220.0, s.low.toDouble())
+            mid.peaking(rate, 1200.0, 0.7, (if (s.mid <= -24f) -40f else s.mid).toDouble())
+            if (s.high <= -24f) high.lowPass(rate, 3200.0, 0.8) else high.highShelf(rate, 4200.0, s.high.toDouble())
+        } else { low.flat(); mid.flat(); high.flat() }
+        val f = s.filter
+        when {
+            f < -0.02f -> { val hz = 18000.0 * (1.0 - (-f).toDouble()).pow(2.2) + 120.0; filt.lowPass(rate, hz, 1.2); filt2.lowPass(rate, hz, 0.7) }
+            f > 0.02f -> { val hz = 20.0 + 7000.0 * f.toDouble().pow(2.0); filt.highPass(rate, hz, 1.2); filt2.highPass(rate, hz, 0.7) }
+            else -> { filt.flat(); filt2.flat() }
+        }
+        preamp = 10.0.pow(s.preampDb / 20.0)
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+        refresh()
+        val s = settings
+        val out = replaceOutputBuffer(remaining)
+        val inBuf = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+        out.order(ByteOrder.LITTLE_ENDIAN)
+        val frames = remaining / (2 * channels)
+        var sum = 0.0; var lowSum = 0.0; var pk = 0.0
+        val echoAmt = s.echo.toDouble(); val echoLen = ((s.echoMs / 1000.0) * rate).toInt().coerceIn(1, rate * 2 - 1) * channels
+        val flAmt = s.flanger.toDouble(); val crush = s.crush.toDouble(); val gate = s.gate.toDouble()
+        val gateLen = ((s.gateMs / 1000.0) * rate).toLong().coerceAtLeast(1)
+        val rev = s.reverb.toDouble()
+        val crushStep = 1 + (crush * 18).toInt()
+        val crushBits = 16 - (crush * 11).toInt()
+        val anyEq = !eqBands.all { it.bypass }
+        for (fr in 0 until frames) {
+            var mono = 0.0
+            for (ch in 0 until channels) {
+                var x = inBuf.short.toDouble() / 32768.0
+                x *= preamp
+                if (anyEq) for (b in eqBands) x = b.process(x, ch)
+                x = bass.process(x, ch)
+                if (s.djEq) { x = low.process(x, ch); x = mid.process(x, ch); x = high.process(x, ch) }
+                x = filt2.process(filt.process(x, ch), ch)
+                if (crush > 0.01) {
+                    if (crushCount == 0) crushHold[ch.coerceAtMost(1)] = x
+                    x = crushHold[ch.coerceAtMost(1)]
+                    val q = (1 shl crushBits).toDouble()
+                    x = Math.round(x * q) / q
+                }
+                if (flAmt > 0.01 && flang.size > 8) {
+                    val lfo = (sin(flangPhase) + 1) / 2
+                    val d = ((2 + lfo * (flang.size / channels - 4)).toInt()) * channels
+                    var idx = flangPos - d + ch; while (idx < 0) idx += flang.size
+                    val wet = flang[idx % flang.size].toDouble()
+                    flang[(flangPos + ch) % flang.size] = (x + wet * 0.55).toFloat()
+                    x = x * (1 - flAmt * 0.5) + wet * flAmt * 0.7
+                }
+                if (echoAmt > 0.01) {
+                    var idx = delayPos - echoLen + ch; while (idx < 0) idx += delay.size
+                    val wet = delay[idx % delay.size].toDouble()
+                    delay[(delayPos + ch) % delay.size] = (x + wet * (0.35 + echoAmt * 0.4)).toFloat()
+                    x += wet * echoAmt * 0.8
+                } else delay[(delayPos + ch) % delay.size] = 0f
+                if (rev > 0.01) {
+                    var wet = 0.0
+                    for (k in 0 until 4) {
+                        val buf = comb[k]; if (buf.size < channels) continue
+                        val p = (combPos[k] + ch) % buf.size
+                        val y = buf[p].toDouble()
+                        combStore[k] = y * 0.8 + combStore[k] * 0.2
+                        buf[p] = (x + combStore[k] * (0.72 + rev * 0.2)).toFloat()
+                        wet += y
+                    }
+                    x = x * (1 - rev * 0.35) + wet * 0.22 * rev
+                }
+                if (gate > 0.01) {
+                    val phase = (gateClock % gateLen).toDouble() / gateLen
+                    val g = if (phase < 0.5) 1.0 else 1.0 - gate * (1.0 - exp(-(phase - 0.5) * 40))
+                    x *= g
+                }
+                if (abs(x) > 0.98) x = tanh(x)
+                val v = (x * 32767.0).toInt().coerceIn(-32768, 32767)
+                out.putShort(v.toShort())
+                mono += x
+                val a = abs(x); if (a > pk) pk = a
+            }
+            mono /= channels
+            sum += mono * mono
+            lowSum += meter.lowPassStep(mono, 0.02).let { it * it }
+            delayPos = (delayPos + channels) % delay.size
+            if (flang.size > 8) flangPos = (flangPos + channels) % flang.size
+            flangPhase += 2 * PI * 0.25 / rate; if (flangPhase > 2 * PI) flangPhase -= 2 * PI
+            for (k in 0 until 4) if (comb[k].size >= channels) combPos[k] = (combPos[k] + channels) % comb[k].size
+            crushCount = (crushCount + 1) % crushStep
+            gateClock++
+        }
+        out.flip()
+        meter.feed(sqrt(sum / max(1, frames)), sqrt(lowSum / max(1, frames)), pk)
+    }
+
+    override fun onFlush() {
+        eqBands.forEach { it.reset() }; bass.reset(); low.reset(); mid.reset(); high.reset(); filt.reset(); filt2.reset()
+        delay.fill(0f); flang.fill(0f); comb.forEach { it.fill(0f) }
+        meter.silence()
+    }
+
+    override fun onReset() { seen = -1 }
+}

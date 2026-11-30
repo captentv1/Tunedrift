@@ -1,0 +1,96 @@
+package com.musicflow.play.ui
+
+import android.content.IntentSender
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.musicflow.play.data.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+sealed interface Route {
+    data object Home : Route
+    data object Library : Route
+    data object Playlists : Route
+    data object Import : Route
+    data object Search : Route
+    data class Settings(val section: String = "look") : Route
+    data class Artist(val key: String) : Route
+    data class Album(val key: String) : Route
+    data class Folder(val path: String) : Route
+    data class Playlist(val id: Long) : Route
+    /** favorites, top, recent, never, played */
+    data class Smart(val kind: String) : Route
+    data class Genre(val name: String) : Route
+}
+
+data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)
+data class Confirm(val title: String, val text: String, val ok: String, val danger: Boolean, val onOk: () -> Unit)
+
+/** What the whole app shows: the page stack, the player screen, menus and dialogs. */
+class AppModel(val scope: CoroutineScope) {
+    val stack = mutableStateListOf<Route>(Route.Home)
+    val route: Route get() = stack.last()
+
+    var nowOpen by mutableStateOf(false)
+    /** "cover", "lyrics" or "queue" */
+    var nowPane by mutableStateOf("cover")
+    var lyricsFull by mutableStateOf(false)
+    var menuSong by mutableStateOf<Song?>(null)
+    var menuContext by mutableStateOf<MenuContext?>(null)
+    var addTo by mutableStateOf<List<Song>?>(null)
+    var editSong by mutableStateOf<Song?>(null)
+    var prompt by mutableStateOf<Prompt?>(null)
+    var confirm by mutableStateOf<Confirm?>(null)
+    var soundOpen by mutableStateOf(false)
+    var toast by mutableStateOf<String?>(null)
+    private var toastJob: Job? = null
+
+    /** Set by the activity: asks Android for a permission (write a file), then runs the action again. */
+    var askSystem: (IntentSender, () -> Unit) -> Unit = { _, _ -> }
+    var openDj: (Song?, Int) -> Unit = { _, _ -> }
+    var pickFolder: () -> Unit = {}
+    var exportBackup: () -> Unit = {}
+    var importBackup: () -> Unit = {}
+
+    fun go(r: Route) {
+        nowOpen = false
+        if (stack.last() != r) stack.add(r)
+    }
+
+    fun tab(r: Route) {
+        nowOpen = false
+        stack.clear(); stack.add(r)
+    }
+
+    fun back(): Boolean {
+        when {
+            prompt != null -> prompt = null
+            confirm != null -> confirm = null
+            menuSong != null -> menuSong = null
+            addTo != null -> addTo = null
+            editSong != null -> editSong = null
+            soundOpen -> soundOpen = false
+            lyricsFull -> lyricsFull = false
+            nowOpen -> nowOpen = false
+            stack.size > 1 -> stack.removeAt(stack.lastIndex)
+            stack.last() != Route.Home -> { stack.clear(); stack.add(Route.Home) }
+            else -> return false
+        }
+        return true
+    }
+
+    fun say(text: String) {
+        toast = text
+        toastJob?.cancel()
+        toastJob = scope.launch { delay(2600); toast = null }
+    }
+
+    fun menu(song: Song, ctx: MenuContext? = null) { menuSong = song; menuContext = ctx }
+}
+
+/** Where a song menu was opened: lets it offer "Remove from this playlist" or "Remove from the queue". */
+data class MenuContext(val playlistId: Long? = null, val queueIndex: Int? = null)

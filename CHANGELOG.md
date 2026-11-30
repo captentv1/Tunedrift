@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.1.0.0 — 2026-11-30 (Android, full rewrite)
+
+- **100 % native app:** Tunedrift for Android is rewritten in Kotlin with Jetpack Compose. No web page and no
+  Python on the phone any more: it opens at once, uses less battery, and the music no longer crackles or stops
+  by itself (the player is Android's own, in a media service that Android keeps alive).
+- **Recognized as a music app:** Android lists Tunedrift with the music players (Music category, "default music
+  player", "Open with" for audio files, "Play … on Tunedrift" with the voice assistant), and the notification,
+  lock screen, Android Auto and widgets use the standard media session.
+- **Liquid Glass:** a new look by default, white frosted glass with soft shapes floating behind. In Settings →
+  Appearance, choose the **style** (Liquid Glass, Glass with the floating blurred bar, or Classic with the bar
+  at the bottom) and, separately, the **colors** (every theme). Backgrounds move to the beat of the music.
+- **DJ mode, new:** a full-screen landscape console. Two turntables that turn with the music (touch to hold,
+  turn to scratch or nudge), scrolling waveforms with the beat grid, automatic BPM, SYNC, CUE, tempo faders with
+  key lock (±8, 16 or 50 %), a mixer with trim, HI / MID / LOW (kill at the bottom) and filter knobs, volume
+  faders, level meters and a crossfader (smooth or cut). Pads under each deck: 8 hot cues, loops (½ to 8 beats,
+  in / out), effects (echo, flanger, crush, gate, reverb, brake) and a sampler of 8 sounds. Automix mixes the
+  songs on its own. Open it from the top bar, Home, or "Load in the DJ mode" on any song.
+- **Settings redone:** one bar of sections (Appearance, Playback, Sound, Library, Lyrics, Downloads, DJ,
+  Storage, About), a side column on tablets. 10-band equalizer with presets and bass boost, sleep timer with a
+  fade, speed, music folders, minimum length, backup and restore of playlists, favorites, play counts and settings.
+- **Everything else, native:** library (songs, artists, albums, folders, genres, favorites), smart lists,
+  playlists, search, synced lyrics (from the file or LRCLIB), queue, tag editor, playlist import (Spotify,
+  Deezer, YouTube, YouTube Music, text) and online search and download with tags, cover and lyrics (GitHub
+  version), and updates from GitHub.
+- Not carried over from 1.x on the phone: importing from a computer's Tunedrift over Wi-Fi, and the Spotify
+  account sign-in (public Spotify playlist links still import). The PC version is unchanged.
+
 ## 1.4.3.0 — 2026-11-22 (Android and PC)
 
 - **DJ mixer** (Settings): two decks side by side with vertical tempo (50 to 150 %) and volume faders, choose a

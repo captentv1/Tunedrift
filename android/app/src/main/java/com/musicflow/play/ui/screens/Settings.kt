@@ -1,0 +1,540 @@
+package com.musicflow.play.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.musicflow.play.BuildConfig
+import com.musicflow.play.PlaybackService
+import com.musicflow.play.Td
+import com.musicflow.play.Updates
+import com.musicflow.play.media.Scanner
+import com.musicflow.play.ui.AppModel
+import com.musicflow.play.ui.Btn
+import com.musicflow.play.ui.BtnKind
+import com.musicflow.play.ui.Chip
+import com.musicflow.play.ui.Confirm
+import com.musicflow.play.ui.Head
+import com.musicflow.play.ui.Ic
+import com.musicflow.play.ui.Ico
+import com.musicflow.play.ui.Kicker
+import com.musicflow.play.ui.Panel
+import com.musicflow.play.ui.Route
+import com.musicflow.play.ui.SettingRow
+import com.musicflow.play.ui.Slide
+import com.musicflow.play.ui.ToggleRow
+import com.musicflow.play.ui.Txt
+import com.musicflow.play.ui.contentPadding
+import com.musicflow.play.ui.glass
+import com.musicflow.play.ui.plural
+import com.musicflow.play.ui.press
+import com.musicflow.play.ui.theme.LocalTd
+import com.musicflow.play.ui.theme.Palettes
+import com.musicflow.play.ui.theme.Style
+import com.musicflow.play.ui.theme.Type
+import com.musicflow.play.ui.theme.buildTd
+import kotlinx.coroutines.launch
+import java.io.File
+
+private data class Sec(val id: String, val name: String, val icon: ImageVector)
+
+private fun sections() = buildList {
+    add(Sec("look", "Look", Ic.palette))
+    add(Sec("playback", "Playback", Ic.play))
+    add(Sec("sound", "Sound", Ic.eq))
+    add(Sec("library", "Library", Ic.library))
+    add(Sec("lyrics", "Lyrics", Ic.lyrics))
+    if (!Td.isPlay) add(Sec("downloads", "Downloads", Ic.download))
+    add(Sec("dj", "DJ mode", Ic.dj))
+    add(Sec("storage", "Storage", Ic.storage))
+    add(Sec("about", "About", Ic.info))
+}
+
+/** Settings: a bar of sections (on the side on large screens), and the settings of the chosen one. */
+@Composable
+fun SettingsScreen(m: AppModel, start: String) {
+    val look = LocalTd.current
+    var sec by remember { mutableStateOf(start) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val side = maxWidth > 700.dp
+        if (side) {
+            Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp)) {
+                Column(Modifier.width(210.dp).padding(top = 8.dp)) {
+                    Head("Tunedrift", "Settings")
+                    Column(Modifier.glass(look, look.shapeLg).padding(8.dp)) {
+                        for (s in sections()) NavRow(s, sec == s.id) { sec = s.id }
+                    }
+                }
+                Spacer(Modifier.width(20.dp))
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(contentPadding(extraTop = 12.dp)), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SectionBody(m, sec)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Head("Tunedrift", "Settings", modifier = Modifier.padding(horizontal = 18.dp))
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp)) {
+                    items(sections()) { s -> Chip(s.name, sec == s.id, { sec = s.id }, icon = s.icon) }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(contentPadding(extraTop = 14.dp)), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SectionBody(m, sec)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavRow(s: Sec, on: Boolean, onClick: () -> Unit) {
+    val look = LocalTd.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).then(if (on) Modifier.background(look.t2) else Modifier).press(onClick, scaleTo = .97f).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) { Ico(s.icon, if (on) look.accent else look.muted, 19.dp); Txt(s.name, Type.button, if (on) look.ink else look.muted) }
+}
+
+@Composable
+private fun ColumnScope.SectionBody(m: AppModel, sec: String) {
+    when (sec) {
+        "look" -> LookSection()
+        "playback" -> PlaybackSection()
+        "sound" -> Panel(title = "Equalizer") { Equalizer() }
+        "library" -> LibrarySection(m)
+        "lyrics" -> LyricsSection()
+        "downloads" -> DownloadsSection(m)
+        "dj" -> DjSection(m)
+        "storage" -> StorageSection(m)
+        else -> AboutSection(m)
+    }
+}
+
+// ---------------- Look ----------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LookSection() {
+    val look = LocalTd.current
+    val p = Td.prefs
+    val style by p.style.state.collectAsStateWithLifecycle()
+    val pal by p.palette.state.collectAsStateWithLifecycle()
+    val reactive by p.reactive.state.collectAsStateWithLifecycle()
+    val anim by p.animations.state.collectAsStateWithLifecycle()
+    val saver by p.batterySaver.state.collectAsStateWithLifecycle()
+    val coverBg by p.coverBackground.state.collectAsStateWithLifecycle()
+    Panel(title = "Style") {
+        Txt("How panels and bars look. The colors below go with every style.", Type.t2, look.muted, maxLines = 2)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (s in Style.entries) StylePreview(s, style == s.id, Modifier.weight(1f)) { p.style.value = s.id }
+        }
+        Spacer(Modifier.height(8.dp))
+        Txt(Style.of(style).about, Type.t2, look.muted, maxLines = 2)
+    }
+    Panel(title = "Colors") {
+        val groups = Palettes.all.groupBy { it.group }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 3) {
+            ThemeTile("auto", "Automatic", "System", listOf(Color(0xFF0C0A1F), Color(0xFF8B5CF6), Color(0xFFEAF0FA)), pal == "auto", Modifier.weight(1f)) { p.palette.value = "auto" }
+            for ((_, list) in groups) for (t in list) {
+                ThemeTile(t.id, t.name, t.group, listOf(t.bg, t.blobs[0].copy(alpha = 1f), t.blobs[1].copy(alpha = 1f)), pal == t.id, Modifier.weight(1f)) { p.palette.value = t.id }
+            }
+        }
+    }
+    Panel(title = "Motion") {
+        ToggleRow("Follow the music", "Backgrounds, shapes and the player swell with the beat.", reactive, Ic.wave) { p.reactive.value = it }
+        ToggleRow("Animations", "Moving backgrounds and transitions.", anim, Ic.bolt) { p.animations.value = it }
+        ToggleRow("Cover colors on the player", "The player takes the colors of the cover.", coverBg, Ic.album) { p.coverBackground.value = it }
+        ToggleRow("Battery saver", "No blur and nothing moving: the phone stays cool.", saver, Ic.moon) { p.batterySaver.value = it }
+    }
+}
+
+@Composable
+private fun StylePreview(s: Style, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val cur = LocalTd.current
+    val look = remember(cur.p, s) { buildTd(cur.p, s, false, false, false) }
+    Column(modifier.press(onClick, scaleTo = .96f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(.62f).clip(RoundedCornerShape(18.dp))
+                .border(if (on) 3.dp else 1.dp, if (on) Brush.linearGradient(listOf(cur.accent, cur.accent)) else cur.stroke, RoundedCornerShape(18.dp))
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(look.p.bg)
+                if (s != Style.CLASSIC) {
+                    drawCircle(Brush.radialGradient(listOf(look.p.blobs[0], Color.Transparent), Offset(size.width * .2f, size.height * .2f), size.width * .9f), size.width * .9f, Offset(size.width * .2f, size.height * .2f))
+                    drawCircle(Brush.radialGradient(listOf(look.p.blobs[2], Color.Transparent), Offset(size.width * .9f, size.height * .7f), size.width * .8f), size.width * .8f, Offset(size.width * .9f, size.height * .7f))
+                }
+                if (s == Style.LIQUID) {
+                    drawCircle(Color.White.copy(alpha = if (look.dark) .08f else .35f), size.width * .22f, Offset(size.width * .78f, size.height * .22f))
+                    drawCircle(Color.White.copy(alpha = if (look.dark) .3f else .9f), size.width * .22f, Offset(size.width * .78f, size.height * .22f), style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+                }
+                val pad = size.width * .1f
+                // Rows
+                for (i in 0 until 3) {
+                    drawRoundRect(look.surface, Offset(pad, size.height * (.36f + i * .1f)), Size(size.width - pad * 2, size.height * .075f), CornerRadius(8f))
+                }
+                // Bars
+                val barH = size.height * .1f
+                if (s == Style.CLASSIC) {
+                    drawRect(look.surface, Offset(0f, size.height - barH * 2), Size(size.width, barH * 2))
+                    drawRect(look.strokeColor, Offset(0f, size.height - barH * 2), Size(size.width, 2f))
+                } else {
+                    drawRoundRect(look.surface, Offset(pad * .6f, size.height - barH * 2.3f), Size(size.width - pad * 1.2f, barH), CornerRadius(barH / 2))
+                    drawRoundRect(look.surface, Offset(pad * .6f, size.height - barH * 1.15f), Size(size.width - pad * 1.2f, barH * .9f), CornerRadius(barH / 2))
+                    drawRoundRect(Color.White.copy(alpha = if (look.dark) .35f else .9f), Offset(pad * .6f, size.height - barH * 2.3f), Size(size.width - pad * 1.2f, barH), CornerRadius(barH / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+                }
+                drawCircle(look.accentBrush, barH * .32f, Offset(size.width - pad * 1.8f, size.height - barH * (if (s == Style.CLASSIC) 1.5f else 1.8f)))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Txt(s.title, Type.button, if (on) cur.accent else cur.ink)
+    }
+}
+
+@Composable
+private fun ThemeTile(id: String, name: String, group: String, colors: List<Color>, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val look = LocalTd.current
+    val light = colors[0].red + colors[0].green + colors[0].blue > 2.1f
+    Box(
+        modifier.height(78.dp).clip(RoundedCornerShape(16.dp))
+            .border(if (on) 3.dp else 1.dp, if (on) Brush.linearGradient(listOf(look.accent, look.accent)) else look.stroke, RoundedCornerShape(16.dp))
+            .press(onClick, scaleTo = .96f)
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(colors[0])
+            drawCircle(Brush.radialGradient(listOf(colors[1], Color.Transparent), Offset(size.width * .15f, size.height * .15f), size.width * .7f), size.width * .7f, Offset(size.width * .15f, size.height * .15f))
+            drawCircle(Brush.radialGradient(listOf(colors[2], Color.Transparent), Offset(size.width * .9f, size.height * .8f), size.width * .7f), size.width * .7f, Offset(size.width * .9f, size.height * .8f))
+        }
+        val fg = if (light) Color(0xFF1C1733) else Color.White
+        Txt(group, Type.kicker.copy(fontSize = 9.sp), fg.copy(alpha = .8f), Modifier.align(Alignment.TopEnd).padding(7.dp))
+        Txt(name + if (on) "  ✓" else "", Type.t2.copy(fontWeight = FontWeight.Bold), fg, Modifier.align(Alignment.BottomStart).padding(10.dp))
+    }
+}
+
+// ---------------- Playback ----------------
+
+@Composable
+private fun PlaybackSection() {
+    val look = LocalTd.current
+    val p = Td.prefs
+    val speed by p.speed.state.collectAsStateWithLifecycle()
+    val skip by p.skipSilence.state.collectAsStateWithLifecycle()
+    val noisy by p.pauseOnDisconnect.state.collectAsStateWithLifecycle()
+    val sleep by PlaybackService.sleepAt.collectAsStateWithLifecycle()
+    Panel(title = "Speed") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt("%.2f×".format(speed), Type.h2, modifier = Modifier.width(76.dp))
+            Slide((speed - .5f) / 1.5f, { val v = Math.round((.5f + it * 1.5f) * 20) / 20f; Td.player.setSpeed(v) }, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (v in listOf(.75f, 1f, 1.25f, 1.5f)) Chip("${v}×", speed == v, { Td.player.setSpeed(v) })
+        }
+    }
+    Panel(title = "Sleep timer") {
+        Txt(if (sleep == 0L) "The music stops by itself after the time chosen (it fades out)." else "On.", Type.t2, look.muted, maxLines = 2)
+        Spacer(Modifier.height(10.dp))
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (min in listOf(10, 20, 30, 45, 60, 90)) Chip("$min min", false, { PlaybackService.sleepAt.value = System.currentTimeMillis() + min * 60_000L })
+            Chip("End of the song", sleep == -1L, { PlaybackService.sleepAt.value = -1L })
+            if (sleep != 0L) Chip("Off", false, { PlaybackService.sleepAt.value = 0L }, icon = Ic.close)
+        }
+        Spacer(Modifier.height(6.dp))
+        SleepChip()
+    }
+    Panel(title = "Behavior") {
+        ToggleRow("Pause when headphones are unplugged", "Also when a Bluetooth headset disconnects. Applies at the next start of the player.", noisy, Ic.headphones) { p.pauseOnDisconnect.value = it }
+        ToggleRow("Skip silences", "Jumps over the silent parts of songs. Applies at the next start of the player.", skip, Ic.bolt) { p.skipSilence.value = it }
+        SettingRow("Gapless playback", "Albums play without a gap between songs (always on).", Ic.wave)
+    }
+}
+
+// ---------------- Sound ----------------
+
+private val PRESETS = linkedMapOf(
+    "flat" to "0,0,0,0,0,0,0,0,0,0", "bass" to "6,5,4,2,0,0,0,0,0,0", "rock" to "4,3,1,0,-1,0,2,3,4,4",
+    "pop" to "-1,0,2,3,4,3,1,0,-1,-1", "vocal" to "-2,-2,-1,1,3,4,4,2,0,-1", "electronic" to "5,4,1,0,-2,1,0,2,4,5",
+    "classical" to "3,2,1,0,0,0,-1,1,2,3", "treble" to "0,0,0,0,0,1,2,4,5,6", "night" to "-3,-2,0,1,2,2,1,-1,-3,-4",
+)
+
+@Composable
+fun SoundSheet(m: AppModel) {
+    Column(Modifier.fillMaxWidth().padding(6.dp)) {
+        Txt("Sound", Type.h2)
+        Spacer(Modifier.height(8.dp))
+        Equalizer()
+        Spacer(Modifier.height(10.dp))
+        Kicker("Sleep timer")
+        Spacer(Modifier.height(6.dp))
+        val sleep by PlaybackService.sleepAt.collectAsStateWithLifecycle()
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf(15, 30, 45, 60)) { min -> Chip("$min min", false, { PlaybackService.sleepAt.value = System.currentTimeMillis() + min * 60_000L; m.say("The music stops in $min min") }) }
+            item { Chip("End of song", sleep == -1L, { PlaybackService.sleepAt.value = -1L }) }
+            item { if (sleep != 0L) Chip("Off", false, { PlaybackService.sleepAt.value = 0L }) }
+        }
+    }
+}
+
+@Composable
+fun Equalizer() {
+    val look = LocalTd.current
+    val p = Td.prefs
+    val on by p.eqOn.state.collectAsStateWithLifecycle()
+    val bandsStr by p.eqBands.state.collectAsStateWithLifecycle()
+    val preset by p.eqPreset.state.collectAsStateWithLifecycle()
+    val bass by p.bassBoost.state.collectAsStateWithLifecycle()
+    val bands = bandsStr.split(',').map { it.toFloatOrNull() ?: 0f }.let { l -> List(10) { l.getOrElse(it) { 0f } } }
+    fun save(b: List<Float>, name: String = "custom") { p.eqBands.value = b.joinToString(",") { "%.1f".format(java.util.Locale.US, it) }; p.eqPreset.value = name; Td.applySound() }
+    ToggleRow("Equalizer", "Tunedrift's own equalizer (10 bands), the same on every phone.", on, Ic.eq) { p.eqOn.value = it; Td.applySound() }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+        items(PRESETS.keys.toList()) { k -> Chip(k.replaceFirstChar { it.uppercase() }, preset == k && on, { p.eqOn.value = true; save(PRESETS[k]!!.split(',').map { it.toFloat() }, k) }) }
+    }
+    val labels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    Row(Modifier.fillMaxWidth().height(170.dp).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        for (i in 0 until 10) {
+            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f).width(26.dp).pointerInput(i) {
+                    detectVerticalDragGestures(onDragEnd = { save(Td.prefs.eqBands.value.split(',').map { it.toFloatOrNull() ?: 0f }) }) { ch, _ ->
+                        val v = ((.5f - ch.position.y / size.height) * 24f).coerceIn(-12f, 12f)
+                        val now = Td.prefs.eqBands.value.split(',').map { it.toFloatOrNull() ?: 0f }.toMutableList()
+                        while (now.size < 10) now.add(0f)
+                        now[i] = Math.round(v * 2) / 2f
+                        if (!Td.prefs.eqOn.value) Td.prefs.eqOn.value = true
+                        p.eqBands.value = now.joinToString(",") { "%.1f".format(java.util.Locale.US, it) }; Td.applySound()
+                    }
+                }) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val cx = size.width / 2; val tw = 4.dp.toPx()
+                        drawRoundRect(if (look.dark) Color.White.copy(alpha = .14f) else Color.Black.copy(alpha = .08f), Offset(cx - tw / 2, 0f), Size(tw, size.height), CornerRadius(tw))
+                        val y = size.height * (.5f - bands[i] / 24f)
+                        val top = minOf(y, size.height / 2); val h = kotlin.math.abs(y - size.height / 2)
+                        drawRoundRect(if (on) look.accentBrush else Brush.linearGradient(listOf(look.muted, look.muted)), Offset(cx - tw / 2, top), Size(tw, h), CornerRadius(tw))
+                        drawCircle(if (look.dark) look.ink else Color.White, 8.dp.toPx(), Offset(cx, y))
+                        drawCircle(look.accent.copy(alpha = if (on) 1f else .4f), 8.dp.toPx(), Offset(cx, y), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                    }
+                }
+                Txt(labels[i], Type.t2.copy(fontSize = 10.sp), look.muted)
+            }
+        }
+    }
+    SettingRow("Bass boost", "%+.0f dB".format(bass), Ic.vol)
+    Slide(bass / 12f, { p.bassBoost.value = Math.round(it * 12f).toFloat(); Td.applySound() })
+}
+
+// ---------------- Library ----------------
+
+@Composable
+private fun LibrarySection(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val p = Td.prefs
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val scan by Td.repo.scan.collectAsStateWithLifecycle()
+    val folders by p.folders.state.collectAsStateWithLifecycle()
+    val minDur by p.minDurationSec.state.collectAsStateWithLifecycle()
+    var all by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    LaunchedEffect(Unit) { all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { Scanner.topFolders(Scanner.scan(ctx, emptySet(), 0) {}.map { it.folder }) } catch (e: Exception) { emptyList() } } }
+    Panel(title = "Your library") {
+        Txt("${plural(lib.songs.size, "song")} · ${plural(lib.artists.size, "artist")} · ${plural(lib.albums.size, "album")}", Type.body, look.muted)
+        if (scan.running) Txt("Reading… ${scan.found} found", Type.t2, look.accent)
+        if (scan.error.isNotEmpty()) Txt(scan.error, Type.t2, look.p.err, maxLines = 3)
+        Spacer(Modifier.height(10.dp))
+        Btn("Read my music again", { Td.repo.scanNow(); m.say("Reading your music…") }, icon = Ic.refresh)
+    }
+    Panel(title = "Music folders") {
+        Txt("Songs in the folders checked here (and their subfolders) are shown. Nothing checked: every song of the phone.", Type.t2, look.muted, maxLines = 3)
+        Spacer(Modifier.height(8.dp))
+        if (all.isEmpty()) Txt("Reading the folders…", Type.t2, look.muted)
+        for ((f, n) in all) {
+            val on = f in folders
+            ToggleRow(f.trimEnd('/'), plural(n, "song"), on, Ic.folder) {
+                p.folders.value = if (it) folders + f else folders - f
+                Td.repo.scanNow()
+            }
+        }
+    }
+    Panel(title = "Short sounds") {
+        SettingRow("Hide sounds shorter than", "$minDur seconds (ringtones, voice notes…)", Ic.timer)
+        Slide(minDur / 120f, { p.minDurationSec.value = Math.round(it * 120) }, onEnd = { Td.repo.scanNow() })
+    }
+    if (!Td.isPlay && Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) Panel(title = "Lyrics files and song info") {
+        Txt("To read the .lrc files saved next to your songs, and to change songs without being asked each time, allow access to all files (optional).", Type.t2, look.muted, maxLines = 4)
+        Spacer(Modifier.height(10.dp))
+        Btn("Allow access to all files", {
+            try { ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))) } catch (e: Exception) { }
+        }, icon = Ic.folder)
+    }
+}
+
+// ---------------- Lyrics ----------------
+
+@Composable
+private fun LyricsSection() {
+    val p = Td.prefs
+    val online by p.lyricsOnline.state.collectAsStateWithLifecycle()
+    val size by p.lyricsSize.state.collectAsStateWithLifecycle()
+    val toFile by p.lyricsSaveToFile.state.collectAsStateWithLifecycle()
+    val screen by p.keepScreenOnLyrics.state.collectAsStateWithLifecycle()
+    Panel(title = "Lyrics") {
+        ToggleRow("Find lyrics online", "When a song has none, LRCLIB is searched (same title, artist and length only).", online, Ic.search) { p.lyricsOnline.value = it }
+        ToggleRow("Save a .lrc file next to the song", "Lyrics picked online are also written next to the song (needs access to all files).", toFile, Ic.download) { p.lyricsSaveToFile.value = it }
+        ToggleRow("Screen stays on (full screen lyrics)", null, screen, Ic.expand) { p.keepScreenOnLyrics.value = it }
+        SettingRow("Text size", "$size", Ic.lyrics)
+        Slide((size - 16) / 28f, { p.lyricsSize.value = 16 + Math.round(it * 28) })
+    }
+}
+
+// ---------------- Downloads ----------------
+
+@Composable
+private fun DownloadsSection(m: AppModel) {
+    val look = LocalTd.current
+    val p = Td.prefs
+    val fmt by p.dlFormat.state.collectAsStateWithLifecycle()
+    val folder by p.dlFolder.state.collectAsStateWithLifecycle()
+    val lyr by p.dlLyrics.state.collectAsStateWithLifecycle()
+    val par by p.dlParallel.state.collectAsStateWithLifecycle()
+    Panel(title = "Downloads") {
+        Txt("Search online from the search screen and download with one tap; import playlists from the Import tab.", Type.t2, look.muted, maxLines = 3)
+        Spacer(Modifier.height(10.dp))
+        Kicker("Format")
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("M4A (AAC)", fmt == "m4a", { p.dlFormat.value = "m4a" })
+            Chip("Opus (WebM)", fmt == "opus", { p.dlFormat.value = "opus" })
+        }
+        SettingRow("Folder", folder, Ic.folder, { m.prompt = com.musicflow.play.ui.Prompt("Download folder", folder, "Save", "Music/Tunedrift") { p.dlFolder.value = it.trim('/').ifEmpty { "Music/Tunedrift" } } })
+        ToggleRow("Add the lyrics", "Synced lyrics from LRCLIB saved with each song.", lyr, Ic.lyrics) { p.dlLyrics.value = it }
+        SettingRow("At the same time", plural(par, "download"), Ic.download)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in 1..4) Chip("$n", par == n, { p.dlParallel.value = n }) }
+    }
+}
+
+// ---------------- DJ ----------------
+
+@Composable
+private fun DjSection(m: AppModel) {
+    val p = Td.prefs
+    val keyLock by p.djKeyLock.state.collectAsStateWithLifecycle()
+    val curve by p.djCrossCurve.state.collectAsStateWithLifecycle()
+    val range by p.djPitchRange.state.collectAsStateWithLifecycle()
+    val auto by p.djAutomixSec.state.collectAsStateWithLifecycle()
+    Panel(title = "DJ mode") {
+        Btn("Open the DJ mode", { m.openDj(null, 0) }, icon = Ic.dj, kind = BtnKind.Primary, big = true)
+        Spacer(Modifier.height(10.dp))
+        ToggleRow("Key lock", "Changing the tempo keeps the voice at its pitch.", keyLock, Ic.mic) { p.djKeyLock.value = it }
+        SettingRow("Crossfader", null, Ic.sync)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Smooth", curve == "smooth", { p.djCrossCurve.value = "smooth" })
+            Chip("Sharp (scratch)", curve == "cut", { p.djCrossCurve.value = "cut" })
+        }
+        SettingRow("Tempo range", "±$range %", Ic.wave)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (r in listOf(8, 16, 50)) Chip("±$r %", range == r, { p.djPitchRange.value = r }) }
+        SettingRow("Automix transition", "$auto seconds", Ic.timer)
+        Slide((auto - 4) / 26f, { p.djAutomixSec.value = 4 + Math.round(it * 26) })
+    }
+}
+
+// ---------------- Storage ----------------
+
+@Composable
+private fun StorageSection(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    var lyricsSize by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) { lyricsSize = File(ctx.filesDir, "lyrics").listFiles()?.sumOf { it.length() } ?: 0L }
+    Panel(title = "On the phone") {
+        SettingRow("Music", "%.1f GB · %s".format(lib.songs.sumOf { it.size } / 1e9, plural(lib.songs.size, "song")), Ic.note)
+        SettingRow("Saved lyrics", "%.1f MB".format(lyricsSize / 1e6), Ic.lyrics, trailing = {
+            Btn("Clear", { m.confirm = Confirm("Delete the saved lyrics?", "Lyrics found online are searched again when needed. Files next to the songs stay.", "Delete", true) {
+                File(ctx.filesDir, "lyrics").listFiles()?.forEach { it.delete() }; lyricsSize = 0; m.say("Saved lyrics deleted")
+            } }, kind = BtnKind.Ghost)
+        })
+        SettingRow("Covers in memory", "Loaded again when needed", Ic.album, trailing = { Btn("Clear", { com.musicflow.play.media.Artwork.clear(); m.say("Done") }, kind = BtnKind.Ghost) })
+    }
+    Panel(title = "Backup") {
+        Txt("Playlists, favorites, play counts and settings in one file, to keep or to move to another phone.", Type.t2, look.muted, maxLines = 3)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Btn("Save a backup", { m.exportBackup() }, icon = Ic.download, kind = BtnKind.Primary)
+            Btn("Restore", { m.importBackup() }, icon = Ic.refresh)
+        }
+    }
+}
+
+// ---------------- About ----------------
+
+@Composable
+private fun AboutSection(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var update by remember { mutableStateOf("") }
+    var news by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { news = try { ctx.assets.open("CHANGELOG.md").bufferedReader().readText().substringAfter("\n## ").substringBefore("\n## ").let { "## $it" } } catch (e: Exception) { "" } }
+    Panel {
+        com.musicflow.play.ui.Wordmark()
+        Spacer(Modifier.height(8.dp))
+        Txt("Version ${BuildConfig.VERSION_NAME}" + if (Td.isPlay) " · Google Play" else "", Type.body, look.muted)
+        Txt("Your music, on your phone. 100 % native Android.", Type.t2, look.muted)
+        if (!Td.isPlay) {
+            Spacer(Modifier.height(12.dp))
+            Btn(if (update.isEmpty()) "Check for updates" else update, {
+                update = "Checking…"
+                scope.launch { update = Updates.check(ctx) }
+            }, icon = Ic.refresh)
+        }
+    }
+    if (news.isNotEmpty()) Panel(title = "What's new") { Txt(news.lines().drop(1).joinToString("\n").trim(), Type.t2, look.ink, maxLines = 60) }
+    Panel(title = "Gestures") {
+        Txt("Mini player: swipe up to open, left or right for the next or previous song.\nCover: swipe left or right for the next or previous song.\nA long press on a song opens its menu.", Type.t2, look.muted, maxLines = 8)
+    }
+}

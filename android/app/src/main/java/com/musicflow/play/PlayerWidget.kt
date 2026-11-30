@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
+import kotlinx.coroutines.launch
 
 /** Home screen widgets. Every kind shows the song playing; the bigger ones add more (favorite, shuffle, repeat,
  *  the next songs, shortcuts). Buttons a layout does not have are simply skipped. */
@@ -18,9 +19,10 @@ class PlayerWidget : AppWidgetProvider() {
 
     companion object {
         @Volatile var lastCover: Bitmap? = null
-        /** From the page: the song is a favorite, and the next songs ("Title · Artist"). */
-        @Volatile var favorite = false
+        @Volatile private var coverUri = ""
+        /** The next songs ("Title · Artist"), from the app's queue. */
         @Volatile var upNext: List<String> = emptyList()
+        private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
         const val EXTRA_ACTION = "widget_action"
 
@@ -39,6 +41,20 @@ class PlayerWidget : AppWidgetProvider() {
         }
 
         fun draw(context: Context) {
+            val uri = PlaybackService.uri
+            if (uri != coverUri) {
+                coverUri = uri
+                lastCover = null
+                val song = try { Td.repo.library.value.byUri[uri] } catch (e: Exception) { null }
+                if (song != null) scope.launch {
+                    val b = com.musicflow.play.media.Artwork.load(context.applicationContext, song.uri, song.path, 320)
+                    if (coverUri == uri && b != null) { lastCover = b; drawNow(context) }
+                }
+            }
+            drawNow(context)
+        }
+
+        private fun drawNow(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             for ((cls, layout) in KINDS) {
                 try {
@@ -63,6 +79,7 @@ class PlayerWidget : AppWidgetProvider() {
             val cover = lastCover
             if (on && cover != null) v.setImageViewBitmap(R.id.w_cover, cover) else v.setImageViewResource(R.id.w_cover, R.mipmap.ic_launcher)
             v.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
+            val favorite = try { Td.repo.library.value.byUri[PlaybackService.uri]?.favorite == true } catch (e: Exception) { false }
             v.setImageViewResource(R.id.w_fav, if (on && favorite) R.drawable.ic_w_heart_f else R.drawable.ic_w_heart)
             v.setImageViewResource(R.id.w_shuffle, if (PlaybackService.shuffle) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle_off)
             v.setImageViewResource(R.id.w_repeat, when (PlaybackService.repeat) {
