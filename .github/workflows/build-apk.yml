@@ -39,7 +39,7 @@ jobs:
 
       - name: Server tests
         run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           python -m pip install -q -r requirements.txt pytest yt-dlp certifi Pillow
           python -m pytest -q tests
 
