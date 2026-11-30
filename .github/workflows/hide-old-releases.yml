@@ -1,6 +1,7 @@
 # Keeps only the latest release public.
 # - Releases from before the name Tunedrift (MusicFlow Play, Playwave) are deleted, with their files and tags.
 # - Older Tunedrift releases become drafts: visible only to the repository owner and collaborators.
+# - Pre-releases (a new version being checked on a phone) stay public.
 # Runs after each build on main, and can be started by hand (Actions › Hide old releases › Run workflow).
 name: Hide old releases
 
@@ -26,9 +27,10 @@ jobs:
         run: |
           latest=$(gh api "repos/$REPO/releases/latest" --jq .id)
           echo "Latest release kept public: $(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
-          gh api "repos/$REPO/releases" --paginate --jq '.[] | "\(.id)\t\(.tag_name)\t\(.draft)\t\(.name)"' |
-          while IFS=$'\t' read -r id tag draft name; do
+          gh api "repos/$REPO/releases" --paginate --jq '.[] | "\(.id)\t\(.tag_name)\t\(.draft)\t\(.prerelease)\t\(.name)"' |
+          while IFS=$'\t' read -r id tag draft pre name; do
             [ "$id" = "$latest" ] && continue
+            [ "$pre" = "true" ] && [ "$draft" = "false" ] && continue
             case "$name" in
               Tunedrift*)
                 [ "$draft" = "true" ] && continue
