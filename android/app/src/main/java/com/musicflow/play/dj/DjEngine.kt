@@ -356,7 +356,7 @@ class DjEngine(ctx: Context) {
         sampler.volume = samplerVolume * master
     }
 
-    fun setPitchRange(r: Int) { pitchRange = r; Td.prefs.djPitchRange.value = r; a.applyRate(); b.applyRate() }
+    fun changePitchRange(r: Int) { pitchRange = r; Td.prefs.djPitchRange.value = r; a.applyRate(); b.applyRate() }
     fun setKeyLockOn(on: Boolean) { keyLock = on; Td.prefs.djKeyLock.value = on; a.applyRate(); b.applyRate() }
     fun setCurveTo(c: String) { curve = c; Td.prefs.djCrossCurve.value = c; applyVolumes() }
 

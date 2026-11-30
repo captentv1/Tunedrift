@@ -165,7 +165,7 @@ private fun TopBar(engine: DjEngine, vinyl: Boolean, setVinyl: (Boolean) -> Unit
         }
         BarChip("VINYL", vinyl) { setVinyl(!vinyl) }
         BarChip("KEY LOCK", engine.keyLock) { engine.setKeyLockOn(!engine.keyLock) }
-        BarChip("±${engine.pitchRange}%", false) { engine.setPitchRange(when (engine.pitchRange) { 8 -> 16; 16 -> 50; else -> 8 }) }
+        BarChip("±${engine.pitchRange}%", false) { engine.changePitchRange(when (engine.pitchRange) { 8 -> 16; 16 -> 50; else -> 8 }) }
         BarChip(if (engine.curve == "cut") "CUT" else "SMOOTH", engine.curve == "cut") { engine.setCurveTo(if (engine.curve == "cut") "smooth" else "cut") }
     }
 }
