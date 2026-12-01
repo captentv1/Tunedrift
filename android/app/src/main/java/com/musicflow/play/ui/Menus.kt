@@ -434,18 +434,8 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
     }
 }
 
-private val SHORT_WORDS = Regex("""soundtrack|motion picture|original score|music from|songs from|from the|inspired by|bande originale|\bost\b|du film|de la s[ée]rie|deluxe|edition|[ée]dition|remaster|expanded|anniversary|bonus|version|special|collector|super|complete|\bvol\b""", RegexOption.IGNORE_CASE)
-
 /** "Album (Original Motion Picture Soundtrack)" → "Album": removes the endings that only describe the release. */
-fun shortAlbum(a: String): String {
-    var out = a
-    while (true) {
-        val n = out.replace(Regex("""\s*[(\[]([^()\[\]]*)[)\]]\s*$""")) { if (SHORT_WORDS.containsMatchIn(it.groupValues[1])) "" else it.value }
-            .replace(Regex("""\s+[-–—:]\s+([^-–—:]*)$""")) { if (SHORT_WORDS.containsMatchIn(it.groupValues[1])) "" else it.value }
-        if (n == out) return out.trim().ifEmpty { a }
-        out = n
-    }
-}
+fun shortAlbum(a: String): String = com.musicflow.play.media.AlbumNames.short(a)
 
 
 /** Writes a change into many songs, one after the other (Android is asked once for all of them first). */

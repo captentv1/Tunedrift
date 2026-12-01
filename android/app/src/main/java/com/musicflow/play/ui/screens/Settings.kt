@@ -395,20 +395,47 @@ private fun LibrarySection(m: AppModel) {
         Spacer(Modifier.height(10.dp))
         Btn("Read my music again", { Td.repo.scanNow(); m.say("Reading your music…") }, icon = Ic.refresh)
     }
-    Panel(title = "Covers") {
-        val pass by com.musicflow.play.media.Covers.pass.collectAsStateWithLifecycle()
+    Panel(title = "Covers and song info") {
+        val fix by com.musicflow.play.media.LibraryFix.state.collectAsStateWithLifecycle()
+        val src by p.coverSource.state.collectAsStateWithLifecycle()
+        val shortAl by p.shortAlbums.state.collectAsStateWithLifecycle()
         var usage by remember { mutableStateOf(0 to 0L) }
-        LaunchedEffect(pass.running, pass.done / 25) { usage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.media.Covers.usage(ctx) } }
-        Txt("Songs without a picture get their cover from the internet when they are shown. Find them for the whole library at once:", Type.t2, look.muted, maxLines = 3)
+        LaunchedEffect(fix.running, fix.done / 25) { usage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.media.Covers.usage(ctx) } }
+        SettingRow("Where covers come from", when (src) {
+            "itunes" -> "iTunes first: up to 1400 × 1400."
+            "deezer" -> "Deezer first: up to 1000 × 1000."
+            "spotify" -> "Spotify first (account connected in Import): 640 × 640."
+            else -> "The biggest: iTunes (1400 × 1400), then Deezer, then Spotify."
+        }, Ic.album)
+        FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((id, label) in listOf("auto" to "Best (HD)", "itunes" to "iTunes", "deezer" to "Deezer", "spotify" to "Spotify")) Chip(label, src == id, { p.coverSource.value = id })
+        }
+        ToggleRow("Short album names", "Everywhere the app writes an album (downloads, fixes): “Album (Deluxe Edition)” becomes “Album”.", shortAl, Ic.edit) { p.shortAlbums.value = it }
+        Spacer(Modifier.height(8.dp))
+        Txt("The whole library at once, in the background. Written into the files; Android may ask once for the right to change them.", Type.t2, look.muted, maxLines = 3)
         Spacer(Modifier.height(6.dp))
+        val t = fix.task
         when {
-            pass.running -> Txt("Looking… ${pass.done}/${pass.total} · ${plural(pass.found, "cover")} found", Type.t2, look.accent)
-            pass.total > 0 -> Txt("Done: ${plural(pass.found, "cover")} found" + (if (pass.missing > 0) ", ${pass.missing} not found" else ""), Type.t2, look.accent)
+            fix.running && t != null -> Txt("${t.label}… ${fix.done}/${fix.total} · ${fix.changed} changed", Type.t2, look.accent)
+            t != null && fix.total > 0 -> Txt("Done: ${fix.changed} changed" + (if (fix.notFound > 0) " · ${fix.notFound} not found online" else "") +
+                (if (fix.failed > 0) " · ${fix.failed} Android did not let the app change" else ""), Type.t2, look.accent, maxLines = 3)
         }
         Txt("${plural(usage.first, "cover")} found online on the phone · %.1f MB".format(usage.second / 1e6), Type.t2, look.muted)
         Spacer(Modifier.height(10.dp))
-        if (pass.running) Btn("Stop", { com.musicflow.play.media.Covers.stopFixing() }, icon = Ic.close)
-        else Btn("Find all missing covers", { com.musicflow.play.media.Covers.fixLibrary(ctx, lib.songs); m.say("Looking for the missing covers…") }, icon = Ic.album, kind = BtnKind.Primary)
+        fun go(task: com.musicflow.play.media.LibraryFix.Task) {
+            val songs = lib.songs
+            val begin = { com.musicflow.play.media.LibraryFix.start(ctx, task, songs); m.say(task.label + "…") }
+            val ask = if (task == com.musicflow.play.media.LibraryFix.Task.LYRICS) null
+                else try { com.musicflow.play.media.Tags.writeRequest(ctx, songs) } catch (e: Exception) { null }
+            if (ask != null) m.askSystem(ask) { begin() } else begin()
+        }
+        if (fix.running) Btn("Stop", { com.musicflow.play.media.LibraryFix.stop() }, icon = Ic.close, kind = BtnKind.Primary)
+        else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn("Add the album cover to songs without one", { go(com.musicflow.play.media.LibraryFix.Task.MISSING_COVERS) }, icon = Ic.album, kind = BtnKind.Primary)
+            Btn("Original album covers (replace every cover)", { m.confirm = Confirm("Replace every cover?", "Each album gets its original cover from the internet, written into all its songs. Songs whose album is not found keep theirs.", "Replace", false) { go(com.musicflow.play.media.LibraryFix.Task.ORIGINAL_COVERS) } }, icon = Ic.album)
+            Btn("Fix all albums", { m.confirm = Confirm("Fix all albums?", "Album name, album artist, year, genre and track numbers from the album found online, for the albums whose songs are surely on it.", "Fix", false) { go(com.musicflow.play.media.LibraryFix.Task.ALBUMS) } }, icon = Ic.refresh)
+            Btn("Sync all lyrics", { go(com.musicflow.play.media.LibraryFix.Task.LYRICS) }, icon = Ic.lyrics)
+        }
     }
     Panel(title = "Music folders") {
         Txt("Songs in the folders checked here (and their subfolders) are shown. Nothing checked: every song of the phone.", Type.t2, look.muted, maxLines = 3)
@@ -487,6 +514,7 @@ private fun DownloadsSection(m: AppModel) {
     val albumInfo by p.dlAlbumInfo.state.collectAsStateWithLifecycle()
     val feat by p.dlFeatToArtist.state.collectAsStateWithLifecycle()
     val case by p.dlFixCase.state.collectAsStateWithLifecycle()
+    val fixNames by p.dlFixNames.state.collectAsStateWithLifecycle()
     val len by p.dlCheckLength.state.collectAsStateWithLifecycle()
     val skip by p.dlSkipExisting.state.collectAsStateWithLifecycle()
     val subs by p.dlSubfolders.state.collectAsStateWithLifecycle()
@@ -559,7 +587,8 @@ private fun DownloadsSection(m: AppModel) {
     }
 
     Panel(title = "Song info") {
-        ToggleRow("Cover", "The album cover (Deezer, up to 1000 × 1000) written into the file.", cover, Ic.album) { p.dlCover.value = it }
+        ToggleRow("Cover", "The album cover in HD (iTunes up to 1400 × 1400, Deezer, or Spotify: see Library → Covers) written into the file.", cover, Ic.album) { p.dlCover.value = it }
+        ToggleRow("Official title and artist", "Written as Spotify (account connected) or Deezer spell them, when it is surely the same song.", fixNames, Ic.edit) { p.dlFixNames.value = it }
         ToggleRow("Album info", "Album, album artist, track number, year and genre, from Deezer (only when it is surely the same song).", albumInfo, Ic.info) { p.dlAlbumInfo.value = it }
         ToggleRow("Lyrics in the file", "Synced lyrics from LRCLIB written into the song.", lyr, Ic.lyrics) { p.dlLyrics.value = it }
         ToggleRow("Lyrics file (.lrc)", "Also saved next to the song, for other players (needs access to all files on some phones).", lrc, Ic.lyrics) { p.dlLrcFile.value = it }

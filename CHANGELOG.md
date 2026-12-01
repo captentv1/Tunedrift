@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.8.0.0 — 2026-12-01 (Android)
+
+- **HD covers:** iTunes (1400 × 1400) first, then Deezer (1000 × 1000), then Spotify, for the player, the
+  downloads and the fixes. Settings → Library → "Where covers come from" picks the source (Best, iTunes, Deezer,
+  Spotify).
+- **Official title and artist when downloading:** written as Spotify (account connected) or Deezer spell them, only
+  when it is surely the same song ("can you feel it" → "Can You Feel It"). A version added by the catalog
+  ("- Remastered 2009") is not added to the title. Settings → Downloads → Song info.
+- **Short album names everywhere** (Settings → Library): "Album (Deluxe Edition)" becomes "Album" in the downloads
+  and the album fixes.
+- **The whole library fixed at once** (Settings → Library → Covers and song info), in the background, with the
+  progress and a Stop button, written into the files:
+  - **Add the album cover to songs without one.**
+  - **Original album covers:** every album gets its original cover again.
+  - **Fix all albums:** album name, album artist, year, genre and track numbers from the album found online, when
+    most of its songs are surely on it.
+  - **Sync all lyrics:** synced lyrics for every song that has none.
+
 ## 2.7.4.0 — 2026-12-01 (Android)
 
 - **The last download options of 1.x are back (GitHub version):**

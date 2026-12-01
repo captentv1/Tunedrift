@@ -448,17 +448,23 @@ object Online {
             if (isPreview(realSec.toLong(), expected)) { tmp.delete(); throw Exception("Only a 30-second preview was found for this song.") }
 
             // Song info: title and artist, then the album, track number, year, genre and cover from Deezer.
-            val title = s.title.ifBlank { info.name }
-            val artist = s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") }
+            var title = s.title.ifBlank { info.name }
+            var artist = s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") }
             val seconds = s.durationSec.takeIf { it > 0 } ?: info.duration.toInt()
             update(item.key) { it.copy(msg = "Song info") }
-            val dz = if (p.dlAlbumInfo.value || p.dlCover.value) try {
+            val dz = if (p.dlAlbumInfo.value || p.dlCover.value || p.dlFixNames.value) try {
                 Deezer.searchTracks(title, artist, seconds).firstOrNull { it.sure }?.let { Deezer.full(it) }
             } catch (e: Exception) { null } else null
+            // Title and artist as the official catalog writes them (Spotify when connected, else Deezer), only for
+            // the same song: "can you feel it" by "the jacksons" → "Can You Feel It" by "The Jacksons".
+            if (p.dlFixNames.value) {
+                val official = Names.official(title, artist, seconds, dz)
+                if (official != null) { title = official.first; artist = official.second }
+            }
             // Numbered in the playlist's order: the playlist is the album, its order the track numbers.
             val numbered = p.dlNumberTracks.value && item.playlistId != null && item.position >= 0
             val listName = if (numbered) (try { Td.db.playlists().playlist(item.playlistId!!)?.name } catch (e: Exception) { null }).orEmpty() else ""
-            val album = if (numbered && listName.isNotEmpty()) listName else s.album.ifBlank { if (p.dlAlbumInfo.value) dz?.album.orEmpty() else "" }
+            val album = if (numbered && listName.isNotEmpty()) listName else com.musicflow.play.media.AlbumNames.written(s.album.ifBlank { if (p.dlAlbumInfo.value) dz?.album.orEmpty() else "" })
             val lyrics = if (p.dlLyrics.value || p.dlLrcFile.value) try {
                 LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, album, "", "", 0, 0, seconds * 1000L, "", "", 0, 0, false, 0, 0, 0))
                     .firstOrNull { it.synced || !p.lyricsSyncedOnly.value }?.toLrc()

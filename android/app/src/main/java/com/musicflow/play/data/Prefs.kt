@@ -118,6 +118,12 @@ class Prefs(ctx: Context) {
     val dlCover = Pref("dl_cover", true)
     /** Album, album artist, track number, year and genre found on Deezer (only a sure match). */
     val dlAlbumInfo = Pref("dl_album_info", true)
+    /** Title and artist written as the official catalog spells them (Spotify when connected, else Deezer). */
+    val dlFixNames = Pref("dl_fix_names", true)
+    /** Where covers come from: "auto" (the biggest: iTunes, then Deezer, then Spotify), "itunes", "deezer", "spotify". */
+    val coverSource = Pref("cover_source", "auto")
+    /** Long album names shortened everywhere the app writes them ("Album (Deluxe Edition)" → "Album"). */
+    val shortAlbums = Pref("short_albums", false)
     /** "(feat. X)" moved from the title to the artist. */
     val dlFeatToArtist = Pref("dl_feat_artist", false)
     /** TITLES IN CAPITALS or all lowercase written as Normal Titles. */
