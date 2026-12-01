@@ -17,7 +17,7 @@ problems = []
 
 
 def adb(*args, check=True, timeout=120):
-    r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run(["adb", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if check and r.returncode:
         raise SystemExit(f"adb {' '.join(args)} failed: {r.stdout}{r.stderr}")
     return r.stdout
@@ -137,7 +137,6 @@ c = crashes()
 for b in c:
     print(b[:4000])
 check(not c, "no crash of the app")
-adb("logcat", "-d", "-v", "time", check=False)
 (OUT / "logcat.txt").write_text(adb("logcat", "-d", "-v", "time", check=False))
 
 if problems:
