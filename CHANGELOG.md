@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.0.3 — 2026-12-01 (Android)
+
+- **Fixed: the first seconds of a song repeating again and again** (Heal the World). When the player hit a broken
+  piece of a file, it started the song over, up to four times. Now it tries the same place once with a fresh
+  decoder, then jumps 2 seconds past the broken piece, then goes to the next song; it never starts over by itself.
+  The app says which song had a problem and why (also in Settings → Playback, "Last playback problem").
+- **Skip silences** only jumps over real silence (below about -50 dB, at least 1.5 s): quiet intros (a voice,
+  birds, a fading gong) are no longer cut or repeated. Android's default took everything below -30 dB for silence.
+- **Lyrics in time:** the lyrics read the position from the player itself, 20 times a second, instead of the
+  estimate of the remote control, which could drift.
+
 ## 2.4.0.2 — 2026-12-01 (Android)
 
 - **Fixed: downloads failing with "The page needs to be reloaded."** The YouTube reader (NewPipe Extractor) is

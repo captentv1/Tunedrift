@@ -64,6 +64,10 @@ class PlaybackService : MediaLibraryService() {
         @Volatile var repeat = "off"
         @Volatile var positionMs = 0L
         @Volatile var durationMs = 0L
+        /** The player itself (same process, main thread only): the exact position, for the lyrics. */
+        @Volatile var exo: ExoPlayer? = null
+        /** The last song that could not be played, and why (shown in the app). */
+        val lastProblem = MutableStateFlow("")
 
         /** Sleep timer: the time (ms) the music stops, 0 = off; -1 = at the end of the song. */
         val sleepAt = MutableStateFlow(0L)
@@ -75,8 +79,9 @@ class PlaybackService : MediaLibraryService() {
     private val main = Handler(Looper.getMainLooper())
     private var countedUri = ""
     private var errorsInARow = 0
-    /** The song already played again once after an error. */
-    private var retried: String? = null
+    /** The song that hit errors, and how many times (see onPlayerError). */
+    private var failing = ""
+    private var stage = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -84,7 +89,13 @@ class PlaybackService : MediaLibraryService() {
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(SoundProcessor(Td.sound, Td.meter)))
+                    // "Skip silences" only jumps over real silence (below about -50 dB, at least 1.5 s): quiet intros
+                    // (a voice, birds, a gong fading) are no longer cut into pieces or repeated, and the lyrics stay
+                    // in time. (Android's default treats everything below -30 dB as silence.)
+                    .setAudioProcessorChain(DefaultAudioSink.DefaultAudioProcessorChain(
+                        arrayOf(SoundProcessor(Td.sound, Td.meter)),
+                        androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor(1_500_000L, 0.2f, 500_000L, 0, 100.toShort()),
+                        androidx.media3.common.audio.SonicAudioProcessor()))
                     .setEnableFloatOutput(false)
                     // A deeper sound buffer (0.5 to 1.5 s instead of 0.25 to 0.75 s): when a song starts, the phone is busy
                     // (cover, colors, widgets, lyrics), and big files (FLAC, hi-res) must never run dry in the first seconds.
@@ -117,6 +128,7 @@ class PlaybackService : MediaLibraryService() {
         player.repeatMode = Td.prefs.repeat.value
         player.setPlaybackSpeed(Td.prefs.speed.value.coerceIn(0.5f, 2f))
         player.addListener(listener)
+        exo = player
 
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "now"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -249,7 +261,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) errorsInARow = 0
-            if (mediaItem?.mediaId != retried) retried = null
+            if (mediaItem?.mediaId != failing) { failing = ""; stage = 0 }
             if (sleepAt.value == -1L && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 sleepAt.value = 0L
                 player.pause()
@@ -262,27 +274,27 @@ class PlaybackService : MediaLibraryService() {
         /** A file that can't be played (deleted, broken): the next one plays instead of everything stopping. */
         override fun onPlayerError(error: PlaybackException) {
             errorsInARow++
-            // First, the same song again where it stopped, with a fresh decoder: most of these errors come from the
-            // sound chain after several songs, and the song itself is fine (it plays alone). Only a song that fails
-            // twice is skipped.
-            val here = player.currentMediaItem?.mediaId
-            if (here != null && retried != here) {
-                retried = here
-                val at = player.currentPosition
-                main.postDelayed({
-                    player.seekTo(player.currentMediaItemIndex, at)
-                    player.prepare()
-                    player.play()
-                }, 250)
-                return
-            }
-            if (errorsInARow < 5 && player.mediaItemCount > 1) {
-                main.postDelayed({
-                    if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.seekTo(0, 0)
-                    player.prepare()
-                    player.play()
-                }, 400)
-            }
+            val here = player.currentMediaItem?.mediaId.orEmpty()
+            if (here != failing) { failing = here; stage = 0 }
+            stage++
+            val at = player.currentPosition
+            val name = Td.repo.library.value.byUri[here]?.title ?: "This song"
+            lastProblem.value = "$name: ${error.errorCodeName}" + (error.cause?.message?.let { " (${it.take(100)})" } ?: "")
+            android.util.Log.w("Tunedrift", "Playback error on $here at $at ms, stage $stage", error)
+            // 1st: the same place again with a fresh decoder (most errors don't come back).
+            // 2nd: 2 seconds further, past the broken piece of the file, instead of playing the same seconds again.
+            // Then the next song. A song never starts over from the beginning by itself (that made the first seconds
+            // repeat again and again).
+            main.postDelayed({
+                when {
+                    stage == 1 -> player.seekTo(player.currentMediaItemIndex, at)
+                    stage == 2 && (player.duration <= 0 || at + 2000 < player.duration) -> player.seekTo(player.currentMediaItemIndex, at + 2000)
+                    errorsInARow < 6 && player.hasNextMediaItem() -> player.seekToNextMediaItem()
+                    else -> { player.pause(); return@postDelayed }
+                }
+                player.prepare()
+                player.play()
+            }, 300)
         }
     }
 
@@ -497,6 +509,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        exo = null
         saveQueue()
         running = false
         playing = false

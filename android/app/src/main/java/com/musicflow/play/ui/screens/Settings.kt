@@ -294,7 +294,9 @@ private fun PlaybackSection() {
     Panel(title = "Behavior") {
         ToggleRow("Pause when headphones are unplugged", "Also when a Bluetooth headset disconnects. Applies at the next start of the player.", noisy, Ic.headphones) { p.pauseOnDisconnect.value = it }
         ToggleRow("Headphone button", "1 press: play or pause · 2 presses: next song · 3 presses: previous song.", clicks, Ic.headphones) { p.headsetClicks.value = it }
-        ToggleRow("Skip silences", "Jumps over the silent parts of songs. Applies at the next start of the player.", skip, Ic.bolt) { p.skipSilence.value = it }
+        ToggleRow("Skip silences", "Jumps over real silences only (quiet intros are kept). Applies at the next start of the player.", skip, Ic.bolt) { p.skipSilence.value = it }
+        val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
+        if (problem.isNotEmpty()) SettingRow("Last playback problem", problem, Ic.info)
         SettingRow("Gapless playback", "Albums play without a gap between songs (always on).", Ic.wave)
     }
 }
