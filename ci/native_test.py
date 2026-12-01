@@ -184,6 +184,11 @@ adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 time.sleep(2)
 
 # 6. Swipe the app away while it plays: the music must go on.
+# The test songs last 90 s and the steps before take minutes: the queue can be on its last seconds here, and it then
+# ends during the check. Repeat all (off → one → all) and a fresh song first, so the music has time to go on.
+for cmd in ["repeat", "repeat", "next"]:
+    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", cmd, check=False)
+    time.sleep(1)
 adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "play", check=False)
 # The music must really be playing (and its notification up, which keeps the service alive) before the app is
 # swiped away: on a slow emulator 3 seconds were sometimes not enough, and the test then killed a paused app.
