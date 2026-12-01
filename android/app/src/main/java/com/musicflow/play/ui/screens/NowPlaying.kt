@@ -471,7 +471,8 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
     }
     var pos by remember { mutableLongStateOf(0L) }
     val ps by Td.player.state.collectAsStateWithLifecycle()
-    LaunchedEffect(ps.playing, song?.uri) { while (true) { pos = Td.player.position; delay(if (ps.playing) 120 else 600) } }
+    // The position read from the player itself (not the remote control's estimate): the lyrics stay in time.
+    LaunchedEffect(ps.playing, song?.uri) { while (true) { pos = com.musicflow.play.PlaybackService.exo?.currentPosition ?: Td.player.position; delay(if (ps.playing) 50 else 600) } }
     // Timing of these lyrics, moved by hand (+ = the words come earlier), kept per song.
     var offset by remember(song?.uri) { mutableLongStateOf(song?.let { lyricsOffset(it.uri) } ?: 0L) }
     val karaoke by Td.prefs.lyricsKaraoke.state.collectAsStateWithLifecycle()

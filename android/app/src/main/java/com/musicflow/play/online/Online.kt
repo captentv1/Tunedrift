@@ -206,7 +206,22 @@ object Online {
             }
             val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url ?: throw Exception("Not found online") }
             update(item.key) { it.copy(msg = "Reading") }
-            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+            // YouTube sometimes answers "The page needs to be reloaded" or refuses a first try: asked again, a bit later.
+            var got: StreamInfo? = null
+            var last: Exception? = null
+            for (wait in listOf(0L, 1500L, 4000L)) {
+                if (wait > 0) { update(item.key) { it.copy(msg = "Trying again") }; delay(wait) }
+                try { got = StreamInfo.getInfo(ServiceList.YouTube, url); break } catch (e: Exception) { last = e }
+            }
+            // Still refused: another upload of the same song (an other video of it, a topic channel…).
+            if (got == null) {
+                val others = try { search("${s.artist} ${s.title}".trim(), 6).filter { it.url != url && it.url.isNotEmpty() && (s.durationSec <= 0 || it.durationSec <= 0 || kotlin.math.abs(it.durationSec - s.durationSec) <= 8) } } catch (e: Exception) { emptyList() }
+                for (o in others.take(3)) {
+                    update(item.key) { it.copy(msg = "Trying another version") }
+                    try { got = StreamInfo.getInfo(ServiceList.YouTube, o.url); break } catch (e: Exception) { last = e }
+                }
+            }
+            val info = got ?: throw Exception(friendly(last))
             val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
             val best = streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate }
                 ?: streams.maxByOrNull { it.averageBitrate } ?: throw Exception("No audio for this song")
@@ -246,6 +261,18 @@ object Online {
             update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
         } catch (e: Throwable) {
             update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
+        }
+    }
+
+    /** A message a person understands, instead of the extractor's. */
+    private fun friendly(e: Exception?): String {
+        val m = e?.message.orEmpty()
+        return when {
+            m.contains("reloaded", true) -> "YouTube refused this song for now. Try again in a few minutes."
+            m.contains("age", true) && m.contains("restrict", true) -> "This song is age-restricted on YouTube."
+            m.contains("unavailable", true) || m.contains("not available", true) -> "This song is not available on YouTube in your country."
+            m.isBlank() -> "Could not read this song on YouTube."
+            else -> m.take(120)
         }
     }
 
