@@ -1,0 +1,382 @@
+package com.musicflow.play.online
+
+import android.annotation.SuppressLint
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import com.musicflow.play.Td
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.coroutines.resume
+
+/**
+ * Spotify with the person's own account, without any developer key (GitHub version only).
+ *
+ * - Sign-in: Spotify's own page in the app (SpotifyLogin in the Import screen). Its session cookie stays in the app.
+ * - A hidden page of Spotify's web player then opens with that session. The web player asks Spotify's servers
+ *   with an access token of the person: it is read from those requests, and the playlists and their songs are
+ *   listed with it (Spotify's Web API).
+ * - If Spotify refuses that, the same lists are read from the web player's page itself (scrolled to the end).
+ */
+object SpotifyAccount {
+    const val WEB = "https://open.spotify.com"
+    const val API = "https://api.spotify.com/v1"
+    const val LOGIN = "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
+    private const val UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val TOKEN_AGE_MS = 40 * 60 * 1000L
+
+    data class SpList(val id: String, val name: String, val count: Int, val image: String)
+
+    /** The window the hidden page sits in (set by the main screen): the web player then runs as in a browser. */
+    var host: (() -> ViewGroup?)? = null
+
+    private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lock = Mutex()
+    private var bot: WebView? = null
+    private var releaseJob: Job? = null
+    @Volatile private var bearer = ""
+    @Volatile private var tokenAt = 0L
+
+    fun connected(): Boolean = (CookieManager.getInstance().getCookie(WEB) ?: "").split(';').any { it.trim().startsWith("sp_dc=") }
+
+    fun signedIn() { bearer = ""; tokenAt = 0L; CookieManager.getInstance().flush() }
+
+    fun logout() {
+        val cm = CookieManager.getInstance()
+        for (site in listOf(WEB, "https://accounts.spotify.com", "https://www.spotify.com", "https://spotify.com")) {
+            val names = (cm.getCookie(site) ?: "").split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
+            for (n in names) {
+                cm.setCookie(site, "$n=; Max-Age=0; Path=/")
+                cm.setCookie(site, "$n=; Max-Age=0; Path=/; Domain=.spotify.com")
+            }
+        }
+        cm.flush()
+        bearer = ""; tokenAt = 0L
+        main.launch { releaseBot() }
+    }
+
+    // ---------------------------------------------------------------- hidden web player
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun botView(): WebView {
+        bot?.let { return it }
+        val w = WebView(Td.app)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.settings.userAgentString = UA_DESKTOP
+        w.settings.blockNetworkImage = true
+        w.settings.mediaPlaybackRequiresUserGesture = true
+        w.settings.useWideViewPort = true
+        w.settings.loadWithOverviewMode = true
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        w.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val r = request ?: return null
+                val h = r.requestHeaders ?: return null
+                val auth = h["authorization"] ?: h["Authorization"] ?: return null
+                if (auth.startsWith("Bearer ") && (r.url?.host ?: "").endsWith("spotify.com")) {
+                    bearer = auth.substring(7).trim(); tokenAt = System.currentTimeMillis()
+                }
+                return null
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val s = request?.url?.scheme?.lowercase()
+                return s != "https" && s != "http"
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) { view?.evaluateJavascript(JS_WIDE, null) }
+        }
+        w.translationX = -5000f
+        val parent = try { host?.invoke() } catch (e: Exception) { null }
+        if (parent != null) {
+            try { parent.addView(w, 0, FrameLayout.LayoutParams(1280, 2400)) } catch (e: Exception) { w.layout(0, 0, 1280, 2400) }
+        } else w.layout(0, 0, 1280, 2400)
+        bot = w
+        return w
+    }
+
+    private fun releaseBot() {
+        val w = bot ?: return
+        bot = null
+        (w.parent as? ViewGroup)?.removeView(w)
+        try { w.stopLoading(); w.destroy() } catch (e: Exception) { }
+    }
+
+    private suspend fun load(url: String) = withContext(Dispatchers.Main) {
+        releaseJob?.cancel()
+        botView().loadUrl(url)
+    }
+
+    private fun idleLater() {
+        releaseJob?.cancel()
+        releaseJob = main.launch { delay(3 * 60 * 1000L); releaseBot() }
+    }
+
+    private suspend fun js(script: String): String = withContext(Dispatchers.Main) {
+        val w = bot ?: return@withContext ""
+        val out = suspendCancellableCoroutine<String> { c ->
+            try { w.evaluateJavascript(script) { v -> if (c.isActive) c.resume(v ?: "") } } catch (e: Exception) { if (c.isActive) c.resume("") }
+        }
+        try { if (out.startsWith("\"")) org.json.JSONTokener(out).nextValue() as String else out } catch (e: Exception) { "" }
+    }
+
+    /** The person's access token, as the web player uses it ("" if not signed in). */
+    private suspend fun token(timeoutMs: Long = 25_000): String {
+        if (!connected()) return ""
+        if (bearer.isNotEmpty() && System.currentTimeMillis() - tokenAt < TOKEN_AGE_MS) return bearer
+        bearer = ""
+        load("$WEB/collection/tracks")
+        val end = System.currentTimeMillis() + timeoutMs
+        while (bearer.isEmpty() && System.currentTimeMillis() < end) delay(300)
+        withContext(Dispatchers.Main) { idleLater() }
+        return bearer
+    }
+
+    private class ApiError(msg: String, val code: Int) : Exception(msg)
+
+    private suspend fun api(path: String): JSONObject = withContext(Dispatchers.IO) {
+        val t = token()
+        if (t.isEmpty()) throw ApiError("Spotify did not open your session. Connect again.", 401)
+        val url = if (path.startsWith("http")) path else API + path
+        Online.http.newCall(okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $t").build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiError("Spotify: error ${r.code}", r.code)
+            JSONObject(r.body!!.string())
+        }
+    }
+
+    private suspend fun paged(path: String, limit: Int = 80): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        var url: String? = path; var n = 0
+        while (url != null && n++ < limit) {
+            val d = api(url)
+            val items = d.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) items.optJSONObject(i)?.let { out.add(it) }
+            url = d.optString("next").takeIf { it.startsWith("http") }
+        }
+        return out
+    }
+
+    private fun track(t: JSONObject?): OnlineSong? {
+        if (t == null || t.optString("name").isEmpty() || t.optString("type", "track") != "track") return null
+        val artists = t.optJSONArray("artists")
+        val album = t.optJSONObject("album")
+        return OnlineSong(
+            id = "sp:" + t.optString("id").ifEmpty { t.optString("name") },
+            title = t.optString("name"),
+            artist = (0 until (artists?.length() ?: 0)).joinToString(", ") { artists!!.getJSONObject(it).optString("name") },
+            album = album?.optString("name").orEmpty(),
+            durationSec = t.optInt("duration_ms") / 1000,
+            cover = album?.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty(),
+        )
+    }
+
+    // ---------------------------------------------------------------- lists
+
+    suspend fun playlists(): List<SpList> = lock.withLock {
+        if (!connected()) throw Exception("Connect your Spotify account first.")
+        val liked = SpList("liked", "Liked Songs", -1, "")
+        try {
+            val items = paged("/me/playlists?limit=50", 20)
+            return@withLock listOf(liked) + items.map { p ->
+                val total = (p.optJSONObject("tracks") ?: p.optJSONObject("items"))?.optInt("total", -1) ?: -1
+                SpList(p.optString("id"), p.optString("name").ifEmpty { "Playlist" }, total,
+                    p.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty())
+            }
+        } catch (e: Exception) { }
+        // The Web API refused: the library is read from the web player's page.
+        load("$WEB/")
+        var last = JSONArray(); var same = 0; var lastCount = -1
+        val end = System.currentTimeMillis() + 45_000
+        while (System.currentTimeMillis() < end) {
+            delay(1000)
+            val r = try { JSONArray(js(JS_LIBRARY)) } catch (e: Exception) { JSONArray() }
+            if (r.length() > 0) last = r
+            if (r.length() > 0 && r.length() == lastCount) { if (++same >= 3) break } else same = 0
+            lastCount = r.length()
+        }
+        withContext(Dispatchers.Main) { idleLater() }
+        listOf(liked) + (0 until last.length()).map { last.getJSONObject(it) }.map {
+            SpList(it.optString("id"), it.optString("name").ifEmpty { "Playlist" }, -1, it.optString("image").takeIf { s -> s.startsWith("https://") }.orEmpty())
+        }
+    }
+
+    suspend fun preview(id: String): ImportPreview = lock.withLock {
+        val pid = if (id == "liked") "liked" else id.filter { it.isLetterOrDigit() }
+        val source = "spotify:account:$pid"
+        try {
+            if (pid == "liked") {
+                val songs = paged("/me/tracks?limit=50").mapNotNull { track(it.optJSONObject("track")) }
+                if (songs.isNotEmpty()) return@withLock ImportPreview("Liked Songs", source, songs)
+            } else {
+                val name = api("/playlists/$pid?fields=name").optString("name").ifEmpty { "Playlist" }
+                val rows = try { paged("/playlists/$pid/tracks?limit=100") } catch (e: ApiError) {
+                    if (e.code == 403 || e.code == 404) paged("/playlists/$pid/items?limit=100") else throw e
+                }
+                val songs = rows.mapNotNull { track(it.optJSONObject("track") ?: it.optJSONObject("item")) }
+                if (songs.isNotEmpty()) return@withLock ImportPreview(name, source, songs)
+            }
+        } catch (e: Exception) { }
+        // Read from the web player's page, scrolled to the end.
+        load(WEB + if (pid == "liked") "/collection/tracks" else "/playlist/$pid")
+        delay(2000)
+        js(JS_SCRAPE)
+        var out = JSONObject()
+        val end = System.currentTimeMillis() + 15 * 60 * 1000L
+        while (System.currentTimeMillis() < end) {
+            delay(1000)
+            val r = js("JSON.stringify(window.__mfpScrape || null)")
+            if (r.isEmpty() || r == "null") { js(JS_SCRAPE); continue }
+            out = try { JSONObject(r) } catch (e: Exception) { out }
+            if (out.optBoolean("done")) break
+        }
+        withContext(Dispatchers.Main) { idleLater() }
+        val items = out.optJSONArray("items") ?: JSONArray()
+        val songs = (0 until items.length()).map { items.getJSONObject(it) }.filter { it.optString("title").isNotEmpty() }.mapIndexed { i, x ->
+            val d = x.optString("duration").split(':').mapNotNull { it.toIntOrNull() }.fold(0) { a, b -> a * 60 + b }
+            OnlineSong("sp:$pid:$i", x.optString("title"), x.optString("artist"), x.optString("album"), d, x.optString("cover"))
+        }
+        if (songs.isEmpty()) throw Exception("Spotify showed no songs for this playlist.")
+        ImportPreview(if (pid == "liked") "Liked Songs" else out.optString("name").ifEmpty { "Playlist" }, source, songs)
+    }
+
+    /** The web player's desktop layout (library on the side) in the hidden page. */
+    private const val JS_WIDE = """
+(function(){ try {
+  var m = document.querySelector('meta[name=viewport]');
+  if (!m) { m = document.createElement('meta'); m.name = 'viewport'; (document.head || document.documentElement).appendChild(m); }
+  m.content = 'width=1280';
+} catch (e) {} })()"""
+
+    private const val JS_LIBRARY = """
+(function(){
+  try { var m = document.querySelector('meta[name=viewport]'); if (m && m.content !== 'width=1280') m.content = 'width=1280'; } catch (e) {}
+  var seen = {}, out = [];
+  function add(id, name, image) {
+    if (!id || seen[id]) return;
+    seen[id] = 1;
+    out.push({ id: id, name: ((name || '').trim().split('\n')[0] || 'Playlist').slice(0, 200), image: image || '' });
+  }
+  function nameOf(el, id) {
+    var t = document.getElementById('listrow-title-spotify:playlist:' + id);
+    var n = t ? t.textContent : '';
+    if (!n) { var img = el.querySelector('img[alt]'); n = img ? img.getAttribute('alt') : ''; }
+    if (!n) n = el.getAttribute('aria-label') || '';
+    if (!n) n = (el.innerText || '').split('\n').filter(function (x) { return x.trim() && !/^(playlist|liste de lecture)\b/i.test(x.trim()); })[0] || '';
+    return n;
+  }
+  function imgOf(el) { var i = el.querySelector('img'); return i ? (i.getAttribute('src') || '') : ''; }
+  document.querySelectorAll('[aria-labelledby*="spotify:playlist:"], [id*="spotify:playlist:"]').forEach(function (el) {
+    var m = ((el.getAttribute('aria-labelledby') || '') + ' ' + el.id).match(/spotify:playlist:([A-Za-z0-9]+)/);
+    if (!m) return;
+    var row = el.closest('[role="row"]') || el;
+    add(m[1], nameOf(row, m[1]), imgOf(row));
+  });
+  var side = document.querySelector('#Desktop_LeftSidebar_Id, [data-testid="left-sidebar"], nav[aria-label]') || document;
+  side.querySelectorAll('a[href*="/playlist/"]').forEach(function (a) {
+    var m = (a.getAttribute('href') || '').match(/\/playlist\/([A-Za-z0-9]+)/);
+    if (m) add(m[1], a.innerText || a.getAttribute('title') || a.getAttribute('aria-label'), imgOf(a.closest('[role="row"]') || a));
+  });
+  // The library list only shows what is on screen: move it down a screen for the next look.
+  var row = side.querySelector('[role="row"], a[href*="/playlist/"]');
+  for (var el = row, i = 0; el && i < 25; i++, el = el.parentElement) {
+    var s = getComputedStyle(el).overflowY;
+    if ((s === 'auto' || s === 'scroll') && el.scrollHeight > el.clientHeight) {
+      el.scrollTop = Math.min(el.scrollTop + el.clientHeight, el.scrollHeight); break;
+    }
+  }
+  return out;
+})()"""
+
+    /** Reads a song list page to the end (based on MusicFlow's playlist reader). */
+    private const val JS_SCRAPE = """
+(function(){
+  if (window.__mfpScrape) return;
+  try { var mv = document.querySelector('meta[name=viewport]'); if (mv) mv.content = 'width=1280'; } catch (e) {}
+  var state = window.__mfpScrape = { done: false, items: [], total: 0, name: '', diag: '' };
+  var store = {};
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function rows() { return document.querySelectorAll('[data-testid="tracklist-row"]'); }
+  function total() {
+    var t = (document.querySelector('main') || document.body).innerText || '';
+    var m = t.match(/([\d][\d\s  ,.]*)\s*(songs?|titres?|chansons?|canciones|músicas|songs)/i);
+    return m ? parseInt(m[1].replace(/[^\d]/g, ''), 10) : 0;
+  }
+  function scroller() {
+    var el = rows()[0];
+    for (var i = 0; i < 25 && el; i++, el = el.parentElement) {
+      var s = getComputedStyle(el).overflowY;
+      if ((s === 'scroll' || s === 'auto') && el.scrollHeight > el.clientHeight) return el;
+    }
+    return document.scrollingElement;
+  }
+  function read() {
+    rows().forEach(function (row, n) {
+      var p = row.parentElement;
+      var idx = (p && p.getAttribute('aria-rowindex')) || row.getAttribute('aria-rowindex');
+      var link = row.querySelector('[data-testid="internal-track-link"]') || row.querySelector('a[href*="/track/"]');
+      var title = link ? link.textContent.trim() : '';
+      if (!title) return;
+      if (!idx) idx = 'x' + title + '|' + n;
+      var artists = [].slice.call(row.querySelectorAll('a[href*="/artist/"]')).map(function (a) { return a.textContent.trim(); })
+        .filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', ');
+      var album = row.querySelector('a[href*="/album/"]');
+      var img = row.querySelector('img');
+      var d = (row.innerText || '').match(/\b\d{1,2}:\d{2}(:\d{2})?\b/g) || [];
+      store[idx] = { title: title, artist: artists, album: album ? album.textContent.trim() : '',
+                     duration: d.length ? d[d.length - 1] : '', cover: img ? (img.currentSrc || img.src || '') : '' };
+    });
+  }
+  function count() { return Object.keys(store).length; }
+  (async function () {
+    try {
+      for (var w = 0; w < 60 && !rows().length; w++) await sleep(500);
+      var h1 = document.querySelector('main h1, [data-testid="entityTitle"] h1, h1');
+      state.name = h1 ? h1.textContent.trim() : (document.title || '').replace(/\s*[|\-–]\s*Spotify.*$/i, '');
+      if (!rows().length) {
+        var txt = (document.body && document.body.innerText) || '';
+        state.diag = JSON.stringify({ url: location.href.slice(0, 120), title: document.title.slice(0, 80),
+          login: /\b(log in|se connecter|sign up|s'inscrire)\b/i.test(txt), text: txt.slice(0, 160).replace(/\s+/g, ' ') });
+        state.done = true; return;
+      }
+      state.total = total();
+      read();
+      var sc = scroller();
+      var stale = 0, last = -1, limit = Date.now() + 15 * 60 * 1000;
+      while (Date.now() < limit) {
+        sc.scrollTop = sc.scrollTop + Math.max(200, sc.clientHeight - 150);
+        await sleep(400);
+        read();
+        state.items = Object.keys(store).sort(function (a, b) { return (+a) - (+b); }).map(function (k) { return store[k]; });
+        if (state.total && count() >= state.total) break;
+        var atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4;
+        if (count() === last) { if (++stale >= (atEnd ? 4 : 12)) break; } else stale = 0;
+        last = count();
+      }
+      if (state.total && count() < state.total) {  // a second pass, slower, for the rows that were missed
+        sc.scrollTop = 0; await sleep(800);
+        while (Date.now() < limit && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 4) {
+          sc.scrollTop = sc.scrollTop + Math.max(150, sc.clientHeight / 2);
+          await sleep(700); read();
+        }
+      }
+      state.items = Object.keys(store).sort(function (a, b) { return (+a) - (+b); }).map(function (k) { return store[k]; });
+    } catch (e) { state.diag = String(e); }
+    state.done = true;
+  })();
+})()"""
+}

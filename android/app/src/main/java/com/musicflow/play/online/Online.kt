@@ -46,6 +46,8 @@ data class OnlineSong(
     val durationSec: Int = 0,
     val cover: String = "",
     val url: String = "",
+    /** A file to copy as it is (from a computer's Tunedrift): its extension. */
+    val ext: String = "",
 )
 
 data class DlItem(
@@ -188,6 +190,18 @@ object Online {
             if (have != null) {
                 item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(have.uri)) }
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
+                return
+            }
+            if (s.id.startsWith("pc:")) {
+                // A song of a computer's Tunedrift: the file itself, with its tags and cover, copied over Wi-Fi.
+                val ext = s.ext.ifEmpty { "mp3" }.lowercase()
+                val tmp = File(ctx.cacheDir, "dl-${item.key}.$ext")
+                fetch(s.url, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
+                val mime = when (ext) { "mp3" -> "audio/mpeg"; "m4a", "aac", "mp4" -> "audio/mp4"; "flac" -> "audio/flac"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"; else -> "audio/*" }
+                val uri = save(ctx, tmp, safe("${s.artist} - ${s.title}".trim(' ', '-')) + ".$ext", mime)
+                tmp.delete()
+                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+                update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
                 return
             }
             val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url ?: throw Exception("Not found online") }

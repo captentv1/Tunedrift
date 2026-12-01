@@ -94,6 +94,8 @@ class Prefs(ctx: Context) {
     val dlFolder = Pref("dl_folder", "Music/Tunedrift")
     val dlLyrics = Pref("dl_lyrics", true)
     val dlParallel = Pref("dl_parallel", 2)
+    /** The link of a computer's Tunedrift (http://192.168.x.x:5091/?t=…), for imports over Wi-Fi. */
+    val pcLink = Pref("pc_link", "")
 
     // DJ
     val djKeyLock = Pref("dj_keylock", true)

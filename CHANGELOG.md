@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.1.0 — 2026-12-01 (Android)
+
+- **Your Spotify account is back** (Import): sign in once with Spotify's own page, then import your playlists
+  and Liked Songs, private ones included. Songs you already have are linked, the others are downloaded.
+- **Import from your computer is back** (Import → From your computer): paste the link shown by Tunedrift on the
+  computer (started with run_lan.bat, same Wi-Fi), pick a playlist, Favorites or All songs. The missing songs are
+  copied from the computer, files, tags and covers included.
+- The native app (2.1) is now the final release: every phone updates to it.
+
 ## 2.1.0.0 — 2026-11-30 (Android, full rewrite)
 
 - **100 % native app:** Tunedrift for Android is rewritten in Kotlin with Jetpack Compose. No web page and no
@@ -24,8 +33,7 @@
   playlists, search, synced lyrics (from the file or LRCLIB), queue, tag editor, playlist import (Spotify,
   Deezer, YouTube, YouTube Music, text) and online search and download with tags, cover and lyrics (GitHub
   version), and updates from GitHub.
-- Not carried over from 1.x on the phone: importing from a computer's Tunedrift over Wi-Fi, and the Spotify
-  account sign-in (public Spotify playlist links still import). The PC version is unchanged.
+- The PC version is unchanged.
 
 ## 1.4.3.0 — 2026-11-22 (Android and PC)
 
