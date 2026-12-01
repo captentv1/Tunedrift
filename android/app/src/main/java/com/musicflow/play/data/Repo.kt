@@ -27,9 +27,10 @@ import kotlinx.coroutines.sync.withLock
 data class Entry(val song: Song, val remote: com.musicflow.play.online.RemoteTrack? = null)
 
 /** [songs]: the ones on the phone. [entries]: every line in order, the songs to play from the internet too. */
-data class Playlist(val row: PlaylistRow, val songs: List<Song>, val entries: List<Entry> = songs.map { Entry(it) }) {
+data class Playlist(val row: PlaylistRow, val songs: List<Song>, val entries: List<Entry> = songs.map { Entry(it) }, val smart: SmartRules? = null) {
     val id: Long get() = row.id
     val name: String get() = row.name
+    val isSmart: Boolean get() = smart != null
     val remoteCount: Int get() = entries.count { it.remote != null }
     /** Follows its source (Spotify, Deezer, YouTube): synced again, plays and downloads in full. */
     val dynamic: Boolean get() = com.musicflow.play.online.Dynamic.isDynamic(row.source)
@@ -43,6 +44,8 @@ data class ScanState(val running: Boolean = false, val found: Int = 0, val error
 class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val scanLock = Mutex()
+    /** One change of a playlist's order at a time (quick taps on the arrows). */
+    private val orderLock = Mutex()
 
     val library: StateFlow<Library> = db.tracks().observeSongs()
         .map { Library(it) }
@@ -52,10 +55,14 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
     val playlists: StateFlow<List<Playlist>> = combine(db.playlists().observePlaylists(), db.playlists().observeItems(), library) { rows, items, lib ->
         val byList = items.groupBy { it.playlistId }
         rows.map { r ->
-            val entries = byList[r.id].orEmpty().mapNotNull { i ->
-                lib.byUri[i.uri]?.let { Entry(it) } ?: com.musicflow.play.online.Remote.parse(i.uri)?.let { t -> Entry(t.asSong(), t) }
+            val rules = SmartRules.decode(r.source)
+            if (rules != null) Playlist(r, Smart.songs(lib, rules), smart = rules)
+            else {
+                val entries = byList[r.id].orEmpty().mapNotNull { i ->
+                    lib.byUri[i.uri]?.let { Entry(it) } ?: com.musicflow.play.online.Remote.parse(i.uri)?.let { t -> Entry(t.asSong(), t) }
+                }
+                Playlist(r, entries.filter { it.remote == null }.map { it.song }, entries)
             }
-            Playlist(r, entries.filter { it.remote == null }.map { it.song }, entries)
         }
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -165,11 +172,24 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         db.playlists().setItems(id, db.playlists().items(id).map { it.uri }.filter { it != uri })
     }
 
-    fun movePlaylistItem(id: Long, from: Int, to: Int) = scope.launch {
-        val list = db.playlists().items(id).map { it.uri }.toMutableList()
-        if (from !in list.indices || to !in list.indices) return@launch
-        list.add(to, list.removeAt(from))
-        db.playlists().setItems(id, list)
+    /**
+     * A new order for the songs of a playlist ([uris]: the songs shown, in their new order). The songs that are no
+     * longer on the phone keep their place at the end, so they come back if the file returns.
+     */
+    fun reorderPlaylist(id: Long, uris: List<String>) = scope.launch { orderLock.withLock {
+        val now = db.playlists().items(id).sortedBy { it.position }.map { it.uri }
+        val shown = uris.toSet()
+        db.playlists().setItems(id, uris.distinct() + now.filter { it !in shown })
+    } }
+
+    // ---- Smart playlists (rules) ----
+
+    suspend fun createSmart(name: String, rules: SmartRules): Long =
+        db.playlists().insert(PlaylistRow(name = name.ifBlank { "Smart playlist" }, source = rules.encode()))
+
+    fun updateSmart(id: Long, name: String, rules: SmartRules) = scope.launch {
+        val row = db.playlists().playlist(id) ?: return@launch
+        db.playlists().setSmart(id, name.ifBlank { row.name }, rules.encode())
     }
 
     /** After an edit of the song info: the new values show at once (MediaStore updates later). */

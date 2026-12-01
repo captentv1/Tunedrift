@@ -19,6 +19,9 @@ data class FolderNode(val path: String, val name: String, val folders: List<Fold
     fun find(p: String): FolderNode? = if (p == path) this else folders.firstNotNullOfOrNull { if (p.startsWith(it.path)) it.find(p) else null }
 }
 
+/** An automatic mix (Most played, On repeat…): its songs are computed from the library. */
+class Mix(val kind: String, val name: String, val sub: String, val songs: (Library) -> List<Song>)
+
 /** Everything the screens show, computed once per change of the songs (in the background). */
 class Library(val songs: List<Song>) {
     val byId: Map<Long, Song> = songs.associateBy { it.id }
@@ -74,7 +77,15 @@ class Library(val songs: List<Song>) {
             .map { g -> g.sortedByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size } }
             .sortedBy { fold(it.first().title) }
     }
-    val neverPlayed: List<Song> by lazy { songs.filter { it.playCount == 0 }.shuffled().take(60) }
+    /** Shuffled once a day, so the list does not move while it is looked at or played. */
+    val neverPlayed: List<Song> by lazy { dayShuffle(songs.filter { it.playCount == 0 }, 1).take(60) }
+    /** On repeat: played twice or more, and in the last 2 weeks. */
+    val onRepeat: List<Song> by lazy {
+        val from = System.currentTimeMillis() - 14L * 24 * 3600_000
+        songs.filter { it.playCount >= 2 && it.lastPlayedMs >= from }.sortedByDescending { it.playCount }.take(40)
+    }
+    /** The favorites, shuffled (a new order each day). */
+    val favoritesMix: List<Song> by lazy { dayShuffle(favorites, 2).take(60) }
 
     fun search(q: String): List<Song> {
         val words = fold(q).split(' ').filter { it.isNotBlank() }
@@ -111,6 +122,45 @@ class Library(val songs: List<Song>) {
 
     companion object {
         val EMPTY = Library(emptyList())
+
+        /** The sorts of the song lists (Library → Songs, smart playlists, playlist order). */
+        val SORTS = listOf(
+            "title" to "Title", "artist" to "Artist", "album" to "Album", "added" to "Date added", "year" to "Year", "genre" to "Genre",
+            "length" to "Length", "plays" to "Most played", "played" to "Recently played", "rating" to "Rating",
+        )
+
+        fun sorted(list: List<Song>, by: String): List<Song> = when (by) {
+            "artist" -> list.sortedWith(compareBy({ it.artist.isBlank() }, { fold(it.artist) }, { fold(it.album) }, { it.trackNo }, { fold(it.title) }))
+            "album" -> list.sortedWith(compareBy({ it.album.isBlank() }, { fold(it.album) }, { it.trackNo }, { fold(it.title) }))
+            "added" -> list.sortedByDescending { it.dateAdded }
+            "year" -> list.sortedWith(compareByDescending<Song> { it.year }.thenBy { fold(it.album) }.thenBy { it.trackNo })
+            "genre" -> list.sortedWith(compareBy({ it.genre.isBlank() }, { fold(it.genre) }, { fold(it.artist) }, { fold(it.title) }))
+            "length" -> list.sortedByDescending { it.durationMs }
+            "plays" -> list.sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.lastPlayedMs }.thenBy { fold(it.title) })
+            "played" -> list.sortedWith(compareByDescending<Song> { it.lastPlayedMs }.thenBy { fold(it.title) })
+            "rating" -> list.sortedWith(compareByDescending<Song> { it.rating }.thenByDescending { it.playCount }.thenBy { fold(it.title) })
+            else -> list.sortedBy { fold(it.title) }
+        }
+
+        /** A shuffle that stays the same all day (and changes the next day). */
+        fun dayShuffle(list: List<Song>, salt: Int): List<Song> {
+            val day = System.currentTimeMillis() / 86_400_000L
+            return list.sortedBy { it.id }.shuffled(java.util.Random(day * 31 + salt))
+        }
+
+        /** The automatic mixes, as in Tunedrift 1.x (and a few more). */
+        val MIXES = listOf(
+            Mix("top", "Most played", "Your most played songs") { it.mostPlayed },
+            Mix("repeat", "On repeat", "Most played in the last 2 weeks") { it.onRepeat },
+            Mix("recent", "Recently added", "The last songs added") { it.recentlyAdded },
+            Mix("month", "Added this month", "New in the last 30 days") { it.addedThisMonth },
+            Mix("forgotten", "Forgotten gems", "Loved once, not heard for 3 months") { it.forgotten },
+            Mix("never", "Never played", "Songs you have but never heard") { it.neverPlayed },
+            Mix("rated", "Best rated", "4 and 5 stars") { it.topRated },
+            Mix("favmix", "Favorites mix", "Your favorites, shuffled") { it.favoritesMix },
+            Mix("played", "Played lately", "The last songs heard") { it.recentlyPlayed },
+        )
+        fun mix(kind: String): Mix? = MIXES.firstOrNull { it.kind == kind }
         private val SPLIT = Regex("""\s*(?:;|/|,|\s&\s|\sfeat\.?\s|\sft\.?\s|\sfeaturing\s|\sx\s|\svs\.?\s)\s*""", RegexOption.IGNORE_CASE)
         private val MARKS = Regex("\\p{Mn}+")
 

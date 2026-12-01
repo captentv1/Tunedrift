@@ -34,6 +34,8 @@ sealed interface Route {
 }
 
 data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)
+/** A smart playlist in the rules editor: [id] null for a new one. */
+data class SmartEdit(val id: Long?, val name: String, val rules: com.musicflow.play.data.SmartRules)
 data class Confirm(val title: String, val text: String, val ok: String, val danger: Boolean, val onOk: () -> Unit)
 
 /** What the whole app shows: the page stack, the player screen, menus and dialogs. */
@@ -67,6 +69,8 @@ class AppModel(val scope: CoroutineScope) {
     /** An album to fix with the info found online. */
     var fixAlbum by mutableStateOf<List<Song>?>(null)
     var carMode by mutableStateOf(false)
+    /** A smart playlist being made or changed (its rules). */
+    var smartEdit by mutableStateOf<SmartEdit?>(null)
     var pickFolder: () -> Unit = {}
     var exportBackup: () -> Unit = {}
     var importBackup: () -> Unit = {}
@@ -86,6 +90,7 @@ class AppModel(val scope: CoroutineScope) {
             prompt != null -> prompt = null
             confirm != null -> confirm = null
             menuSong != null -> menuSong = null
+            smartEdit != null -> smartEdit = null
             addTo != null -> addTo = null
             editSong != null -> editSong = null
             editMany != null -> editMany = null
