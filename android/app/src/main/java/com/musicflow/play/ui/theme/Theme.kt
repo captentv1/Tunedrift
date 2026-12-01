@@ -241,7 +241,11 @@ fun TdTheme(content: @Composable () -> Unit) {
         onSurface = pal.ink, onBackground = pal.ink, surfaceVariant = td.chip, onSurfaceVariant = pal.muted, outline = td.strokeColor, error = pal.err)
     else lightColorScheme(primary = pal.accent, onPrimary = td.onAccent, background = pal.bg, surface = td.surfaceStrong,
         onSurface = pal.ink, onBackground = pal.ink, surfaceVariant = td.chip, onSurfaceVariant = pal.muted, outline = td.strokeColor, error = pal.err)
+    // Text size (Settings → Look): everything on screen grows or shrinks together, so nothing overlaps.
+    val zoom by prefs.textSize.state.collectAsStateWithLifecycle()
+    val base = androidx.compose.ui.platform.LocalDensity.current
+    val density = remember(base, zoom) { androidx.compose.ui.unit.Density(base.density * zoom.coerceIn(0.8f, 1.4f), base.fontScale) }
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalTd provides td, content = content)
+        CompositionLocalProvider(LocalTd provides td, androidx.compose.ui.platform.LocalDensity provides density, content = content)
     }
 }
