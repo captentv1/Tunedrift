@@ -395,6 +395,21 @@ private fun LibrarySection(m: AppModel) {
         Spacer(Modifier.height(10.dp))
         Btn("Read my music again", { Td.repo.scanNow(); m.say("Reading your music…") }, icon = Ic.refresh)
     }
+    Panel(title = "Covers") {
+        val pass by com.musicflow.play.media.Covers.pass.collectAsStateWithLifecycle()
+        var usage by remember { mutableStateOf(0 to 0L) }
+        LaunchedEffect(pass.running, pass.done / 25) { usage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.media.Covers.usage(ctx) } }
+        Txt("Songs without a picture get their cover from the internet when they are shown. Find them for the whole library at once:", Type.t2, look.muted, maxLines = 3)
+        Spacer(Modifier.height(6.dp))
+        when {
+            pass.running -> Txt("Looking… ${pass.done}/${pass.total} · ${plural(pass.found, "cover")} found", Type.t2, look.accent)
+            pass.total > 0 -> Txt("Done: ${plural(pass.found, "cover")} found" + (if (pass.missing > 0) ", ${pass.missing} not found" else ""), Type.t2, look.accent)
+        }
+        Txt("${plural(usage.first, "cover")} found online on the phone · %.1f MB".format(usage.second / 1e6), Type.t2, look.muted)
+        Spacer(Modifier.height(10.dp))
+        if (pass.running) Btn("Stop", { com.musicflow.play.media.Covers.stopFixing() }, icon = Ic.close)
+        else Btn("Find all missing covers", { com.musicflow.play.media.Covers.fixLibrary(ctx, lib.songs); m.say("Looking for the missing covers…") }, icon = Ic.album, kind = BtnKind.Primary)
+    }
     Panel(title = "Music folders") {
         Txt("Songs in the folders checked here (and their subfolders) are shown. Nothing checked: every song of the phone.", Type.t2, look.muted, maxLines = 3)
         Spacer(Modifier.height(8.dp))

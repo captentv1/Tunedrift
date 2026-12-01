@@ -71,10 +71,10 @@ fun CarMode(m: AppModel) {
                 }
                 Spacer(Modifier.height(12.dp))
                 if (wide) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Art(song, minOf(mh * .55f, 260.dp), shape = RoundedCornerShape(24.dp), url = if (song == null) Td.player.webCover(ps.uri) else "")
+                    Art(song, minOf(mh * .55f, 260.dp), shape = RoundedCornerShape(24.dp), stream = ps.uri)
                     Column(Modifier.weight(1f)) { Titles(song?.title, song?.artist) }
                 } else Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Art(song, minOf(mw * .7f, 320.dp), shape = RoundedCornerShape(28.dp), url = if (song == null) Td.player.webCover(ps.uri) else "")
+                    Art(song, minOf(mw * .7f, 320.dp), shape = RoundedCornerShape(28.dp), stream = ps.uri)
                     Spacer(Modifier.height(24.dp))
                     Titles(song?.title, song?.artist, center = true)
                 }
