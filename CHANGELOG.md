@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.1.0 — 2026-12-01 (Android)
+## 2.6.2.0 — 2026-12-01 (Android)
 
 Library and playlists: what Tunedrift 1.x had and the native app had lost.
 
