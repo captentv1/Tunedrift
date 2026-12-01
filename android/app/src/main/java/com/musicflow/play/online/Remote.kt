@@ -169,7 +169,7 @@ object Dynamic {
     /** Playlist ids being synced now (the screens show it). */
     val syncing = MutableStateFlow<Set<Long>>(emptySet())
 
-    fun isDynamic(source: String) = source.isNotEmpty() && !source.startsWith("pc:")
+    fun isDynamic(source: String) = source.isNotEmpty() && !source.startsWith("pc:") && !source.startsWith(com.musicflow.play.data.SmartRules.PREFIX)
 
     fun coverOf(id: Long): String = Td.prefs.sp.getString("dyn_cover:$id", "").orEmpty()
     fun syncedAt(id: Long): Long = Td.prefs.sp.getLong("dyn_synced:$id", 0L)

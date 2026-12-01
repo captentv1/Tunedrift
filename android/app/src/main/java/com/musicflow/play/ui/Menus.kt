@@ -143,7 +143,10 @@ fun Overlays(m: AppModel) {
             val ctxMenu = m.menuContext
             if (ctxMenu?.playlistId != null) MenuItem(Ic.close, "Remove from this playlist") { Td.repo.removeFromPlaylist(ctxMenu.playlistId, live.uri); close() }
             if (ctxMenu?.queueIndex != null) MenuItem(Ic.close, "Remove from the queue") { Td.player.removeAt(ctxMenu.queueIndex); close() }
-            MenuItem(Ic.person, "Go to the artist") { close(); m.go(Route.Artist(live.mainArtist.lowercase())) }
+            // Every artist of the song (up to 3), as in Tunedrift 1.x.
+            val names = com.musicflow.play.data.Library.splitArtists(live.artist).take(3)
+            if (names.size < 2) MenuItem(Ic.person, "Go to the artist") { close(); m.go(Route.Artist(live.mainArtist.lowercase())) }
+            else for (n in names) MenuItem(Ic.person, "Go to $n") { close(); m.go(Route.Artist(n.lowercase())) }
             if (live.album.isNotBlank()) MenuItem(Ic.album, "Go to the album") { close(); m.go(Route.Album(live.albumKey)) }
             MenuItem(Ic.folder, "Open the folder") { close(); m.go(Route.Folder(live.folder)) }
             if (live.uri == Td.player.state.value.uri) MenuItem(Ic.repeat, "Loop A-B") {
@@ -193,7 +196,7 @@ fun Overlays(m: AppModel) {
             }
         }
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            for (p in lists) {
+            for (p in lists.filter { !it.isSmart }) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
                         Td.repo.addToPlaylist(p.id, lastAdd.map { it.uri }); m.addTo = null; m.say("Added to “${p.name}”")
@@ -206,6 +209,12 @@ fun Overlays(m: AppModel) {
             }
         }
     }
+
+    // ---- Smart playlist rules ----
+    val smart = m.smartEdit
+    var lastSmart by remember { mutableStateOf<SmartEdit?>(null) }
+    if (smart != null) lastSmart = smart
+    Sheet(smart != null, { m.smartEdit = null }) { lastSmart?.let { SmartEditor(it, m) } }
 
     // ---- Several songs at once ----
     val many = m.editMany
@@ -270,7 +279,7 @@ fun Overlays(m: AppModel) {
         }
     }
 
-    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null) { m.back() }
+    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null || m.smartEdit != null) { m.back() }
 }
 
 @Composable

@@ -51,6 +51,7 @@ object Ic {
     val download by lazy { icon("download", "M11 3h2v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6V3zM4 19h16v2H4v-2z") }
     val trash by lazy { icon("trash", "M9 3h6l1 2h4v2H4V5h4l1-2zM6 8h12l-1 13H7L6 8z") }
     val dj by lazy { icon("dj", "M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM18.5 3.5l2 1-4.2 8.4-1.8-.9z") }
+    val reorder by lazy { icon("reorder", "M12 3l4 4h-3v4h-2V7H8l4-4zm-1 10h2v4h3l-4 4-4-4h3v-4z") }
     val sync by lazy { icon("sync", "M12 4a8 8 0 0 1 7.4 5H22l-3.5 4L15 9h2.2A6 6 0 0 0 6.3 10.1l-1.9-.6A8 8 0 0 1 12 4zm-6.5 7L9 15H6.8a6 6 0 0 0 10.9 1.1l1.9.6A8 8 0 0 1 4.6 15H2z") }
     val loop by lazy { icon("loop", "M7 7h10a5 5 0 0 1 0 10h-1v-2h1a3 3 0 0 0 0-6H7v3L3 8l4-4zm10 10H7a5 5 0 0 1 0-10h1v2H7a3 3 0 0 0 0 6h10v-3l4 4-4 4z") }
     val bolt by lazy { icon("bolt", "M13 2 4 14h6l-1 8 9-12h-6z") }

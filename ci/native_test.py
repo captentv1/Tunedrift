@@ -136,6 +136,23 @@ time.sleep(2)
 shot("05-import")
 check(alive(), "the screens open without a crash")
 
+# 4a. Library sorts, playlists with the mixes, and the smart playlist editor (rules).
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "library")
+time.sleep(2)
+shot("05a-library")
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "playlists")
+time.sleep(2)
+shot("05a-playlists")
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "smart")
+time.sleep(3)
+shot("05a-smart-editor")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+time.sleep(1)
+bad = crashes()
+for b in bad:
+    print(b[:3000])
+check(alive() and not bad, "the library, the playlists and the smart playlist editor open without a crash")
+
 # 4b. Explore (Deezer, online): charts, genres, discoveries. Must not crash or freeze.
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "explore")
 time.sleep(12)
