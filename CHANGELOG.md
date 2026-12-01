@@ -18,7 +18,6 @@
   with their info, cover and lyrics; the originals are deleted only when you ask.
 - **Check and clean:** a check of each site used to download (YouTube Music, Deezer, LRCLIB, SoundCloud), FFmpeg
   and the free space, and a button that deletes the unfinished pieces of downloads.
-- Fixed: every song waiting showed "Starting" at once; now only the songs really downloading do.
 ## 2.7.0.2 — 2026-12-01 (Android)
 
 - **Fixed: "Play" from a widget, a shortcut or the headphones did nothing once the queue had played to its end.**
