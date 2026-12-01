@@ -131,6 +131,27 @@ object Online {
         }.firstOrNull()
     }
 
+    /**
+     * The address of the sound of a song, to play it without downloading it. Asked again when YouTube refuses
+     * once, then another upload of the same song is tried.
+     */
+    suspend fun stream(title: String, artist: String, durationSec: Int, url: String = ""): String = withContext(Dispatchers.IO) {
+        init()
+        val first = url.ifEmpty { find(title, artist, durationSec)?.url ?: throw Exception("“$title” was not found online.") }
+        val tries = listOf(first) + (try { search("$artist $title".trim(), 6).map { it.url }.filter { it.isNotEmpty() && it != first }.take(2) } catch (e: Exception) { emptyList() })
+        var last: Exception? = null
+        for ((i, u) in tries.withIndex()) {
+            if (i > 0) delay(800)
+            try {
+                val info = StreamInfo.getInfo(ServiceList.YouTube, u)
+                val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
+                val best = streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate } ?: streams.maxByOrNull { it.averageBitrate }
+                if (best != null) return@withContext best.content
+            } catch (e: Exception) { last = e }
+        }
+        throw Exception(friendly(last))
+    }
+
     // ---- Downloads ----
 
     fun download(songs: List<OnlineSong>, playlistId: Long? = null) {

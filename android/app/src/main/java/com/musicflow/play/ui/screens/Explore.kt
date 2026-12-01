@@ -89,6 +89,19 @@ object Preview {
     }
 }
 
+/** Plays a song that is not on the phone, in full, from YouTube (GitHub version only). */
+object Stream {
+    fun play(m: AppModel, title: String, artist: String, album: String, durationSec: Int, cover: String, url: String = "") {
+        m.say("Loading “$title”…")
+        m.scope.launch {
+            try {
+                val s = Online.stream(title, artist, durationSec, url)
+                Td.player.playStream(s, title, artist, album, cover)
+            } catch (e: Exception) { m.say(e.message ?: "This song can't be played now.") }
+        }
+    }
+}
+
 /** What was already fetched from Deezer, so going back and forth does not ask again. */
 private object WebCache {
     private val map = HashMap<String, Any>()
@@ -107,8 +120,24 @@ object Follow {
     }
 }
 
+/**
+ * The library by the start of its titles: finding whether a song found online is on the phone looks at a handful
+ * of songs, not the whole library (that froze the Explore screen with a big library).
+ */
+private object LibIndex {
+    private var songs: List<Song>? = null
+    private var map: Map<String, List<Song>> = emptyMap()
+    private val noise = Regex("[^\\p{L}\\p{N}]+")
+    fun key(title: String) = com.musicflow.play.data.Library.fold(com.musicflow.play.media.LyricsStore.cleanTitle(title)).replace(noise, "").take(6)
+    @Synchronized fun of(lib: List<Song>): Map<String, List<Song>> {
+        if (songs !== lib) { map = lib.groupBy { key(it.title) }; songs = lib }
+        return map
+    }
+}
+
 /** The song of the phone that is this song found online, if any. */
-private fun inLibrary(lib: List<Song>, t: Deezer.Track): Song? = lib.firstOrNull { Deezer.same(t, it.title, it.artist, (it.durationMs / 1000).toInt()) }
+private fun inLibrary(lib: List<Song>, t: Deezer.Track): Song? =
+    LibIndex.of(lib)[LibIndex.key(t.title)]?.firstOrNull { Deezer.same(t, it.title, it.artist, (it.durationMs / 1000).toInt()) }
 
 /** The library's songs that are not online songs: what to discover. */
 private fun notOwned(lib: List<Song>, tracks: List<Deezer.Track>) = tracks.filter { inLibrary(lib, it) == null }
@@ -150,7 +179,7 @@ fun ExploreScreen(m: AppModel) {
                 }
                 val near = seeds.map { id -> async { try { WebCache.get("related:$id") { Deezer.related(id) }.take(4) } catch (e: Exception) { emptyList() } } }.awaitAll().flatten().distinctBy { it.id }.take(8)
                 val tracks = near.map { a -> async { try { WebCache.get("top:${a.id}") { Deezer.topTracks(a.id, 3) } } catch (e: Exception) { emptyList() } } }.awaitAll().flatten()
-                notOwned(lib.songs, tracks).distinctBy { it.id }.shuffled().take(15)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { notOwned(lib.songs, tracks) }.distinctBy { it.id }.shuffled().take(15)
             }
         } catch (e: Exception) { emptyList() }
     }
@@ -159,14 +188,14 @@ fun ExploreScreen(m: AppModel) {
         if (genres.isNotEmpty()) item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
                 item { Chip("All", genre == 0L, { genre = 0L }, icon = Ic.chart) }
-                items(genres, key = { it.id }) { g -> Chip(g.name, genre == g.id, { genre = g.id }) }
+                items(genres.distinctBy { it.id }, key = { it.id }) { g -> Chip(g.name, genre == g.id, { genre = g.id }) }
             }
         }
         if (followed.isNotEmpty()) {
             item { Section("Artists you follow") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(followed, key = { it.id }) { a -> Card(a.name, "Followed", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 110.dp, url = a.picture) }
+                    items(followed.distinctBy { it.id }, key = { it.id }) { a -> Card(a.name, "Followed", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 110.dp, url = a.picture) }
                 }
             }
         }
@@ -187,7 +216,7 @@ fun ExploreScreen(m: AppModel) {
                     item { Section("Popular artists") }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(c.second, key = { it.id }) { a -> Card(a.name, "Artist", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 120.dp, url = a.picture) }
+                            items(c.second.distinctBy { it.id }, key = { it.id }) { a -> Card(a.name, "Artist", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 120.dp, url = a.picture) }
                         }
                     }
                 }
@@ -195,9 +224,10 @@ fun ExploreScreen(m: AppModel) {
                     item { Section("Popular albums") }
                     item { AlbumShelf(m, c.third) }
                 }
-                if (c.first.isNotEmpty()) {
+                val songs = c.first.distinctBy { it.id }
+                if (songs.isNotEmpty()) {
                     item { Section("Popular songs") }
-                    items(c.first, key = { "c:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = c.first.indexOf(t) + 1) }
+                    items(songs, key = { "c:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = songs.indexOf(t) + 1) }
                 }
             }
         }
@@ -208,7 +238,7 @@ fun ExploreScreen(m: AppModel) {
 @Composable
 private fun AlbumShelf(m: AppModel, albums: List<Deezer.Album>) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(albums, key = { it.id }) { a ->
+        items(albums.distinctBy { it.id }, key = { it.id }) { a ->
             Card(a.title, listOf(a.artist, a.year).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { typeName(a.type) }, null, { m.go(Route.WebAlbum(a.id)) }, null, width = 140.dp, url = a.cover)
         }
     }
@@ -231,7 +261,13 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0) {
     val scope = rememberCoroutineScope()
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).press({
-            if (owned != null) { Preview.stop(); Td.player.play(listOf(owned)) } else if (t.preview.isNotEmpty()) Preview.toggle(t.preview) else m.say("No preview for this song.")
+            when {
+                owned != null -> { Preview.stop(); Td.player.play(listOf(owned)) }
+                // The whole song, streamed (GitHub version); the Play version plays the 30-second preview.
+                Online.supported -> { Preview.stop(); Stream.play(m, t.title, t.artist, t.album, t.durationSec, t.cover) }
+                t.preview.isNotEmpty() -> Preview.toggle(t.preview)
+                else -> m.say("No preview for this song.")
+            }
         }).padding(vertical = 6.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -297,7 +333,7 @@ fun WebArtistScreen(m: AppModel, r: Route.WebArtist) {
         if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this artist. $error") }
         if (top.isNotEmpty()) {
             item { Section("Popular songs") }
-            items(top, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = top.indexOf(t) + 1) }
+            items(top.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = top.indexOf(t) + 1) }
         }
         if (albums.isNotEmpty()) {
             item { Section("Albums and singles") }
@@ -307,7 +343,7 @@ fun WebArtistScreen(m: AppModel, r: Route.WebArtist) {
             item { Section("Similar artists") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(related, key = { it.id }) { x -> Card(x.name, "Artist", null, { m.go(Route.WebArtist(x.id, x.name)) }, null, round = true, icon = Ic.person, width = 110.dp, url = x.picture) }
+                    items(related.distinctBy { it.id }, key = { it.id }) { x -> Card(x.name, "Artist", null, { m.go(Route.WebArtist(x.id, x.name)) }, null, round = true, icon = Ic.person, width = 110.dp, url = x.picture) }
                 }
             }
         }
@@ -348,7 +384,7 @@ fun WebAlbumScreen(m: AppModel, r: Route.WebAlbum) {
             }
         }
         if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this album. $error") }
-        a?.let { al -> items(al.tracks, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo) } }
+        a?.let { al -> items(al.tracks.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo) } }
         item { Spacer(Modifier.height(10.dp)) }
     }
 }

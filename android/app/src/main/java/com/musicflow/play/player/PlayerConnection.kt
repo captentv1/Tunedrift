@@ -127,6 +127,17 @@ class PlayerConnection(private val ctx: Context) {
         c.setMediaItem(item); c.prepare(); c.play()
     }
 
+    /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
+    fun playStream(url: String, title: String, artist: String, album: String, cover: String) = withPlayer { c ->
+        val uri = android.net.Uri.parse(url)
+        val item = androidx.media3.common.MediaItem.Builder().setMediaId(url).setUri(uri)
+            .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(title).setArtist(artist)
+                .setAlbumTitle(album.ifEmpty { null }).setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) }).build())
+            .build()
+        c.setMediaItem(item); c.prepare(); c.play()
+    }
+
     fun playNext(songs: List<Song>) = withPlayer { c ->
         if (c.mediaItemCount == 0) { play(songs); return@withPlayer }
         c.addMediaItems(c.currentMediaItemIndex + 1, songs.map { Items.of(it) })

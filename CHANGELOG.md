@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.0.0 — 2026-12-01 (Android)
+
+- **Listen without downloading (GitHub version):** a tap on a song found online (Search → Online, Explore,
+  artist and album pages, Discover) plays the whole song from the internet at once, with its title, artist and
+  cover in the player, the notification and the widgets. The download button is still there to keep it. The
+  Play version keeps the 30-second previews.
+- **Fixed: Explore crashing or freezing on open.** Finding which online songs are already on the phone compared
+  each one with the whole library on the screen's thread (seconds with a big library): the library is now
+  indexed by title, and the discoveries are computed in the background. Lists can no longer hold the same item
+  twice (a crash in Compose). The automatic tests now open Explore and fail on any crash.
+- The player screen shows the title and artist of a song that is not in the library (a stream, a file opened
+  from another app).
+
 ## 2.4.0.4 — 2026-12-01 (Android)
 
 - **Fixed: downloaded songs without cover or album** (shown in an album "Tunedrift"). Since 2.4.0.1 the rewritten
