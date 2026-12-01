@@ -282,7 +282,10 @@ object Online {
                 LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, s.album, "", "", 0, 0, (s.durationSec.takeIf { it > 0 } ?: info.duration.toInt()) * 1000L, "", "", 0, 0, false, 0, 0, 0))
                     .firstOrNull { it.synced || !Td.prefs.lyricsSyncedOnly.value }?.toLrc()
             } catch (e: Exception) { null } else null
-            val coverUrl = s.cover.ifEmpty { info.thumbnails.maxByOrNull { it.height }?.url.orEmpty() }
+            // The album's square cover (Deezer) rather than YouTube's 16:9 picture with black bars.
+            val coverUrl = s.cover.takeIf { it.isNotEmpty() && !isVideoPicture(it) }
+                ?: com.musicflow.play.media.Covers.url(title, artist, s.album, s.durationSec).ifEmpty { null }
+                ?: s.cover.ifEmpty { info.thumbnails.maxByOrNull { it.height }?.url.orEmpty() }
             val cover = try { if (coverUrl.isNotEmpty()) http.newCall(okhttp3.Request.Builder().url(coverUrl).build()).execute().use { it.body?.bytes() } else null } catch (e: Exception) { null }
             try {
                 val af = AudioFileIO.read(tmp)
@@ -320,6 +323,8 @@ object Online {
             else -> m.take(120)
         }
     }
+
+    private fun isVideoPicture(u: String) = u.contains("ytimg.com") || u.contains("googleusercontent.com") || u.contains("ggpht.com")
 
     private fun safe(s: String) = s.replace(Regex("""[\\/:*?"<>|]"""), " ").replace(Regex("\\s+"), " ").trim().take(150)
 

@@ -95,6 +95,13 @@ for i in range(5):
     s, p = session()
     check(s == 3 and p > 0, f"song {i + 2} plays")
 
+# 3b. Covers: the test songs have no picture in their files; the cover is found online (Deezer) and given to
+# Android (notification, lock screen) and to the player screen.
+time.sleep(6)
+covers = adb("logcat", "-d", "-s", "TdCover", check=False)
+print(covers[-1500:])
+check(re.search(r"cover \d+x\d+ for Can You Feel It", covers) is not None, "songs without a picture get their cover online (notification)")
+
 # 4. Screens.
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "now")
 time.sleep(3)

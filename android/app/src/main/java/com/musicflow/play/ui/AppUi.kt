@@ -289,7 +289,7 @@ private fun MiniPlayer(m: AppModel, pulse: Pulse) {
             .padding(horizontal = 8.dp),
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Art(song, 46.dp, shape = RoundedCornerShape(12.dp), url = if (song == null) Td.player.streamCovers[ps.uri].orEmpty() else "")
+            Art(song, 46.dp, shape = RoundedCornerShape(12.dp), stream = ps.uri)
             Column(Modifier.weight(1f)) {
                 Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { if (ps.uri.isEmpty()) "Nothing playing" else "…" }, Type.t1)
                 Txt(song?.artist ?: com.musicflow.play.PlaybackService.artist.ifEmpty { if (ps.uri.isEmpty()) "Pick a song" else "" }, Type.t2, look.muted, Modifier.padding(top = 2.dp))

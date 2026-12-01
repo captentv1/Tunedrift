@@ -127,17 +127,19 @@ class PlayerConnection(private val ctx: Context) {
         c.setMediaItem(item); c.prepare(); c.play()
     }
 
-    /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
     /** Covers of the songs played from the internet (by their address): shown by the player screens. */
-    val streamCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    val streamCovers get() = com.musicflow.play.media.Artwork.streamCovers
 
+    /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
     fun playStream(url: String, title: String, artist: String, album: String, cover: String) = withPlayer { c ->
         if (cover.isNotEmpty()) streamCovers[url] = cover
         val uri = android.net.Uri.parse(url)
         val item = androidx.media3.common.MediaItem.Builder().setMediaId(url).setUri(uri)
             .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
             .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(title).setArtist(artist)
-                .setAlbumTitle(album.ifEmpty { null }).setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) }).build())
+                .setAlbumTitle(album.ifEmpty { null }).setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) })
+                .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
+                .setExtras(android.os.Bundle().apply { putString(Items.EXTRA_URI, url) }).build())
             .build()
         c.setMediaItem(item); c.prepare(); c.play()
     }

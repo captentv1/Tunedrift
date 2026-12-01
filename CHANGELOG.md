@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5.1.0 — 2026-12-01 (Android)
+
+- **A cover everywhere, for every song.** A song with no picture in its file (many downloads, FLAC files, songs
+  copied from a computer) now gets its cover from the internet (Deezer, by title and artist, then by album), kept
+  on the phone so it is looked for only once. It shows in the player, the bar at the bottom, the library, the
+  search, car mode, the DJ mode, the widgets, the notification, the lock screen, Bluetooth and Android Auto.
+- **The notification and the lock screen** now show the same cover as the app (before, Android only knew the
+  picture inside the file, so many songs had none there).
+- **Songs played without downloading** always get a cover, even when the page they came from had none, and the
+  widgets show it too. YouTube's pictures (16:9 with black bars) are replaced by the album's square cover.
+- **Downloads** get the album's square cover in their file instead of YouTube's picture.
+- A cover that could not load (no network for a moment) is tried again instead of staying a music note until the
+  app restarts.
+
 ## 2.5.0.1 — 2026-12-01 (Android)
 
 - **Songs played without downloading show their cover** in the player, the bar, car mode and the notification,

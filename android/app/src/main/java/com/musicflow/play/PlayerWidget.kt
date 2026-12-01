@@ -116,8 +116,16 @@ open class PlayerWidget : AppWidgetProvider() {
                 coverUri = uri
                 setCover(null)
                 val song = try { Td.repo.library.value.byUri[uri] } catch (e: Exception) { null }
-                if (song != null) scope.launch {
-                    val b = com.musicflow.play.media.Artwork.load(context.applicationContext, song.uri, song.path, 480)
+                val title = PlaybackService.title; val artist = PlaybackService.artist
+                if (uri.isNotEmpty()) scope.launch {
+                    val app = context.applicationContext
+                    val art = com.musicflow.play.media.Artwork
+                    // A song of the phone (its picture, or the one found online), else a stream or a file from another app.
+                    val b = when {
+                        song != null -> art.load(app, song.uri, song.path, 480)
+                        uri.startsWith("content:") || uri.startsWith("file:") -> art.load(app, uri, "", 480) ?: art.forStream(app, "", title, artist, "", 480)
+                        else -> art.forStream(app, art.streamCovers[uri].orEmpty(), title, artist, "", 480)
+                    }
                     if (coverUri == uri && b != null) { setCover(b); drawNow(context) }
                 }
             }
@@ -288,7 +296,7 @@ open class PlayerWidget : AppWidgetProvider() {
         /** A small rounded cover for the tiles of the widgets (read from the cache, else from the file). */
         private fun tileCover(context: Context, s: com.musicflow.play.data.Song, px: Int): Bitmap? {
             val b = com.musicflow.play.media.Artwork.cached(s.uri, 160)
-                ?: try { kotlinx.coroutines.runBlocking { com.musicflow.play.media.Artwork.load(context.applicationContext, s.uri, s.path, 160) } } catch (e: Exception) { null }
+                ?: try { kotlinx.coroutines.runBlocking { com.musicflow.play.media.Artwork.load(context.applicationContext, s.uri, s.path, 160, web = false) } } catch (e: Exception) { null }
                 ?: return null
             return rounded(b, px, px * 0.16f, "t" + s.uri.hashCode())
         }

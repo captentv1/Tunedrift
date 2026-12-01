@@ -9,6 +9,8 @@ import com.musicflow.play.data.Song
 /** Songs ↔ the player's items. The media id is the file's uri, the same in the database and the queue. */
 object Items {
     const val EXTRA_SONG_ID = "td_song_id"
+    /** The song's address, read back by the cover loader of the notification and the widgets. */
+    const val EXTRA_URI = "td_uri"
 
     fun of(s: Song): MediaItem = MediaItem.Builder()
         .setMediaId(s.uri)
@@ -25,7 +27,7 @@ object Items {
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-                .setExtras(Bundle().apply { putLong(EXTRA_SONG_ID, s.id) })
+                .setExtras(Bundle().apply { putLong(EXTRA_SONG_ID, s.id); putString(EXTRA_URI, s.uri) })
                 .build()
         )
         .build()
