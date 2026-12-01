@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +33,8 @@ import com.musicflow.play.online.DlItem
 import com.musicflow.play.online.ImportPreview
 import com.musicflow.play.online.Importer
 import com.musicflow.play.online.Online
+import com.musicflow.play.online.PcLink
+import com.musicflow.play.online.SpotifyAccount
 import com.musicflow.play.ui.AppModel
 import com.musicflow.play.ui.Art
 import com.musicflow.play.ui.Btn
@@ -65,15 +69,44 @@ fun ImportScreen(m: AppModel) {
     var name by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
 
-    fun load() {
-        if (input.isBlank() || busy) return
+    var spConnected by remember { mutableStateOf(SpotifyAccount.connected()) }
+    var spLists by remember { mutableStateOf<List<SpotifyAccount.SpList>?>(null) }
+    var spBusy by remember { mutableStateOf(false) }
+    var spError by remember { mutableStateOf<String?>(null) }
+    var login by remember { mutableStateOf(false) }
+    var pcLink by remember { mutableStateOf(Td.prefs.pcLink.value) }
+    var pcLists by remember { mutableStateOf<List<PcLink.PcList>?>(null) }
+    var pcBusy by remember { mutableStateOf(false) }
+    var pcError by remember { mutableStateOf<String?>(null) }
+
+    fun open(block: suspend () -> ImportPreview) {
+        if (busy) return
         busy = true; error = null; preview = null
         scope.launch {
             try {
-                val p = Importer.preview(input)
+                val p = block()
                 preview = p; name = p.name
             } catch (e: Exception) { error = e.message ?: "The import did not work." }
             busy = false
+        }
+    }
+
+    fun load() { if (input.isNotBlank()) open { Importer.preview(input) } }
+
+    fun spRead() {
+        spBusy = true; spError = null
+        scope.launch {
+            try { spLists = SpotifyAccount.playlists() } catch (e: Exception) { spError = e.message ?: "Spotify did not answer." }
+            spBusy = false
+        }
+    }
+
+    fun pcRead() {
+        if (pcLink.isBlank()) return
+        pcBusy = true; pcError = null
+        scope.launch {
+            try { pcLists = PcLink.lists(pcLink); Td.prefs.pcLink.value = pcLink.trim() } catch (e: Exception) { pcError = e.message ?: "The computer did not answer." }
+            pcBusy = false
         }
     }
 
@@ -84,6 +117,7 @@ fun ImportScreen(m: AppModel) {
         return
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
             Head("Import", "Bring your playlists", "Spotify, Deezer, YouTube, YouTube Music, or a list of songs")
@@ -99,6 +133,54 @@ fun ImportScreen(m: AppModel) {
                 Spacer(Modifier.height(10.dp))
                 Txt("Songs you already have are linked; the others are downloaded with tags, cover and lyrics. Importing the same link again adds the new songs.",
                     Type.t2, look.muted, maxLines = 4)
+            }
+        }
+
+        item {
+            Section("Your Spotify account")
+            Panel {
+                if (!spConnected) {
+                    Txt("Sign in once to import your own playlists and Liked Songs, private ones included.", Type.t2, look.muted, maxLines = 3)
+                    Spacer(Modifier.height(10.dp))
+                    Btn("Connect Spotify", { login = true }, icon = Ic.person, kind = BtnKind.Primary)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Btn(if (spBusy) "Reading…" else if (spLists == null) "Show my playlists" else "Refresh", { spRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !spBusy)
+                        Btn("Sign out", { SpotifyAccount.logout(); spConnected = false; spLists = null }, icon = Ic.close)
+                    }
+                    if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
+                    spLists?.forEach { l ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { SpotifyAccount.preview(l.id) } }.padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Art(null, 40.dp, url = l.image, icon = if (l.id == "liked") Ic.heart else Ic.list)
+                            Column(Modifier.weight(1f)) {
+                                Txt(l.name, Type.t1)
+                                if (l.count >= 0) Txt(plural(l.count, "song"), Type.t2, look.muted)
+                            }
+                            Ico(Ic.download, look.muted, 18.dp)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Section("From your computer")
+            Panel {
+                Txt("On the computer, start Tunedrift with run_lan.bat and paste here the link it shows (same Wi-Fi). The songs the phone does not have are copied from the computer.", Type.t2, look.muted, maxLines = 4)
+                Spacer(Modifier.height(10.dp))
+                Field(pcLink, { pcLink = it }, "http://192.168.…:5091/?t=…", icon = Ic.storage, onDone = { pcRead() })
+                Spacer(Modifier.height(10.dp))
+                Btn(if (pcBusy) "Connecting…" else "Show its playlists", { pcRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !pcBusy && pcLink.isNotBlank())
+                if (pcError != null) Txt(pcError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
+                pcLists?.forEach { l ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { PcLink.preview(pcLink, l.id) } }.padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Ico(if (l.id == "favorites") Ic.heart else Ic.list, look.accent, 22.dp)
+                        Column(Modifier.weight(1f)) { Txt(l.name, Type.t1); Txt(plural(l.count, "song"), Type.t2, look.muted) }
+                        Ico(Ic.download, look.muted, 18.dp)
+                    }
+                }
             }
         }
 
@@ -166,6 +248,50 @@ fun ImportScreen(m: AppModel) {
             }
         }.asReversed()
         items(shown, key = { "d:" + it.key }) { DlRow(it, m) }
+    }
+    if (login) SpotifyLogin(onDone = { ok ->
+        login = false
+        if (ok) { spConnected = true; spRead() }
+    })
+    }
+}
+
+/** Spotify's own sign-in page, over the screen; closes by itself once signed in. */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SpotifyLogin(onDone: (Boolean) -> Unit) {
+    val look = LocalTd.current
+    androidx.activity.compose.BackHandler { onDone(false) }
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt("Spotify", Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
+            IconBtn(Ic.close, { onDone(false) })
+        }
+        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                val cm = android.webkit.CookieManager.getInstance()
+                cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(this, true)
+                var finished = false
+                fun check(url: String?) {
+                    if (finished || !SpotifyAccount.connected()) return
+                    val u = url.orEmpty()
+                    if (u.startsWith(SpotifyAccount.WEB) || (!u.contains("accounts.spotify.com") && u.contains("spotify.com"))) {
+                        finished = true; SpotifyAccount.signedIn(); onDone(true)
+                    }
+                }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                        val s = request?.url?.scheme?.lowercase()
+                        return s != "https" && s != "http" // "open in the Spotify app" links: stay here
+                    }
+                    override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) = check(url)
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) = check(url)
+                }
+                loadUrl(SpotifyAccount.LOGIN)
+            }
+        }, onRelease = { it.stopLoading(); it.destroy() })
     }
 }
 
