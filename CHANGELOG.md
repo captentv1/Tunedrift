@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.1.0 — 2026-12-01 (Android)
+## 2.6.3.0 — 2026-12-01 (Android)
 
 Playback and settings of the 1.x back in the native app (audit, part E), and the settings that showed but did nothing.
 
