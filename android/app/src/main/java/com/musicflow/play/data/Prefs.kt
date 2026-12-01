@@ -105,10 +105,42 @@ class Prefs(ctx: Context) {
     val lyricsSaveToFile = Pref("lyrics_save_file", false)
 
     // Downloads (GitHub version)
+    /** See Formats in online/Convert.kt: m4a, opus (originals), mp3-320/256/192/128, aac-256, flac, alac, wav. */
     val dlFormat = Pref("dl_format", "m4a")
     val dlFolder = Pref("dl_folder", "Music/Tunedrift")
+    /** Lyrics written into the file. */
     val dlLyrics = Pref("dl_lyrics", true)
+    /** Lyrics also saved as a .lrc file next to the song (other players read it). */
+    val dlLrcFile = Pref("dl_lrc_file", true)
     val dlParallel = Pref("dl_parallel", 2)
+    /** "best": the best sound YouTube has; "saver": the smallest stream (less mobile data). */
+    val dlSource = Pref("dl_source", "best")
+    /** FLAC, ALAC and WAV: 0 keeps the source's rate (48 kHz, no resampling), 44100 for CD. */
+    val dlSampleRate = Pref("dl_sample_rate", 0)
+    /** Converted formats: silences at the start and the end cut. */
+    val dlTrimSilence = Pref("dl_trim_silence", true)
+    /** Converted formats: every song at about the same loudness. */
+    val dlSameLoudness = Pref("dl_same_loudness", false)
+    /** The cover written into the file. */
+    val dlCover = Pref("dl_cover", true)
+    /** Album, album artist, track number, year and genre found on Deezer (only a sure match). */
+    val dlAlbumInfo = Pref("dl_album_info", true)
+    /** "(feat. X)" moved from the title to the artist. */
+    val dlFeatToArtist = Pref("dl_feat_artist", false)
+    /** TITLES IN CAPITALS or all lowercase written as Normal Titles. */
+    val dlFixCase = Pref("dl_fix_case", false)
+    /** A version whose length differs too much from the expected one (live, remix, extended) is not taken. */
+    val dlCheckLength = Pref("dl_check_length", true)
+    /** Songs already on the phone are only linked, not downloaded again. */
+    val dlSkipExisting = Pref("dl_skip_existing", true)
+    /** Each imported playlist in its own folder inside the download folder. */
+    val dlSubfolders = Pref("dl_subfolders", true)
+    /** An imported playlist is also written as a .m3u8 file (Samsung Music and other players see it). */
+    val dlM3u = Pref("dl_m3u", true)
+    /** "artist-title", "title-artist" or "title". */
+    val dlNaming = Pref("dl_naming", "artist-title")
+    /** Downloads wait for Wi-Fi (no mobile data). */
+    val dlWifiOnly = Pref("dl_wifi_only", false)
     /** The link of a computer's Tunedrift (http://192.168.x.x:5091/?t=…), for imports over Wi-Fi. */
     val pcLink = Pref("pc_link", "")
     /** Look for a new version of Tunedrift once a day (GitHub version). */

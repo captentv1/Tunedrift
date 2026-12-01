@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
             "settings-playback" -> m.go(Route.Settings("playback"))
             "settings-sound" -> m.go(Route.Settings("sound"))
             "sound" -> { m.nowOpen = true; m.soundOpen = true }
+            "settings-downloads" -> m.go(Route.Settings("downloads"))
             "explore" -> m.tab(Route.Explore)
             "dj" -> m.openDj(null, 0)
         }
