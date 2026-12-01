@@ -114,6 +114,13 @@ for i in range(5):
     if not (s == 3 and p > 0):
         print(f"  session: {s} at {p} ms")
 
+# 3b. Covers: the test songs have no picture in their files; the cover is found online (Deezer) and given to
+# Android (notification, lock screen) and to the player screen.
+time.sleep(6)
+covers = adb("logcat", "-d", "-s", "TdCover", check=False)
+print(covers[-1500:])
+check(re.search(r"cover \d+x\d+ for Can You Feel It", covers) is not None, "songs without a picture get their cover online (notification)")
+
 # 3b. Download formats: FFmpeg makes every format (MP3, AAC 256, FLAC, ALAC, WAV, Opus) from a song of the phone.
 adb("logcat", "-c", check=False)
 adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "convtest", check=False)

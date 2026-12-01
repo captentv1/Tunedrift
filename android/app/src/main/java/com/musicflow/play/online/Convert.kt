@@ -117,6 +117,21 @@ object Convert {
         }
     }
 
+    /**
+     * Saturated at the source: the peak sits at the maximum and many samples touch it (the sound is cut flat,
+     * it crackles). Read with FFmpeg's volumedetect, as MusicFlow did.
+     */
+    fun saturated(f: File): Boolean {
+        if (broken) return false
+        return try {
+            val session = FFmpegKit.executeWithArguments(arrayOf("-hide_banner", "-nostats", "-i", f.absolutePath, "-vn", "-af", "volumedetect", "-f", "null", "-"))
+            val out = session.allLogsAsString ?: session.output ?: ""
+            val max = Regex("""max_volume:\s*(-?[\d.]+) dB""").find(out)?.groupValues?.get(1)?.toDoubleOrNull() ?: return false
+            val atTop = Regex("""histogram_0db:\s*(\d+)""").find(out)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            max >= -0.1 && atTop >= 2000
+        } catch (e: Throwable) { false }
+    }
+
     /** Usable on this phone? (It loads the native library once.) */
     val available: Boolean
         get() = !broken && try { com.arthenica.ffmpegkit.FFmpegKitConfig.getFFmpegVersion() != null } catch (e: Throwable) { broken = true; false }

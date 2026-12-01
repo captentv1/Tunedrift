@@ -68,18 +68,57 @@ fun rememberCover(song: Song?, px: Int): ImageBitmap? {
 
 @Composable
 fun rememberUrlCover(url: String, px: Int): ImageBitmap? {
-    var bmp by remember(url) { mutableStateOf(Artwork.cached(url, px)?.asImageBitmap()) }
-    LaunchedEffect(url) { if (bmp == null) bmp = Artwork.loadUrl(url, px)?.asImageBitmap() }
+    var bmp by remember(url, px) { mutableStateOf(Artwork.cached(url, px)?.asImageBitmap()) }
+    LaunchedEffect(url, px) { if (bmp == null) bmp = Artwork.loadUrl(url, px)?.asImageBitmap() }
     return bmp
 }
 
+/**
+ * The cover of the song playing when it is not in the library (played from the internet, opened from another app):
+ * its picture address, the picture in the file, or the one found online by its title and artist.
+ */
 @Composable
-fun Art(song: Song?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(11.dp), icon: androidx.compose.ui.graphics.vector.ImageVector = Ic.note, url: String = "") {
+fun rememberStreamCover(uri: String, px: Int): ImageBitmap? {
+    val ctx = LocalContext.current
+    var bmp by remember(uri, px) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(uri, px) {
+        if (uri.isEmpty()) return@LaunchedEffect
+        fun md() = com.musicflow.play.Td.player.currentItem()?.takeIf { it.mediaId == uri }?.mediaMetadata
+        var tries = 0
+        while (md()?.title.isNullOrBlank() && tries++ < 10) kotlinx.coroutines.delay(250)
+        bmp = Artwork.forMetadata(ctx, md() ?: androidx.media3.common.MediaMetadata.EMPTY, uri, px)?.asImageBitmap()
+    }
+    return bmp
+}
+
+/** The cover found online by title and artist, for a song that is not on the phone and came without one. */
+@Composable
+fun rememberWebCover(title: String, artist: String, album: String, px: Int): ImageBitmap? {
+    val ctx = LocalContext.current
+    var bmp by remember(title, artist, px) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(title, artist, px) { bmp = Artwork.forStream(ctx, "", title, artist, album, px)?.asImageBitmap() }
+    return bmp
+}
+
+/** The cover of the song playing, whatever it is (a song of the phone, a stream). */
+@Composable
+fun rememberPlayingCover(song: Song?, uri: String, px: Int): ImageBitmap? =
+    if (song != null) rememberCover(song, px) else rememberStreamCover(uri, px)
+
+/** [stream]: the address of the song playing when it is not in the library (its cover is found from the player). */
+@Composable
+fun Art(song: Song?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(11.dp), icon: androidx.compose.ui.graphics.vector.ImageVector = Ic.note, url: String = "", stream: String = "") {
     val look = LocalTd.current
     val px = with(LocalDensity.current) { size.toPx().toInt().coerceIn(96, 720) }.let { if (it > 300) 640 else if (it > 140) 300 else 140 }
-    // A song of an imported playlist that is not on the phone: its cover found online.
+    // A song of an imported playlist that is not on the phone: its cover online (its own, else found by title).
+    val remote = song != null && com.musicflow.play.online.Remote.isRemote(song.uri)
     val web = url.ifEmpty { com.musicflow.play.online.Remote.parse(song?.uri)?.cover.orEmpty() }
-    val img = if (web.isNotEmpty()) rememberUrlCover(web, px) else if (song != null && com.musicflow.play.online.Remote.isRemote(song.uri)) null else rememberCover(song, px)
+    val img = when {
+        song == null && stream.isNotEmpty() -> rememberStreamCover(stream, px)
+        web.isNotEmpty() -> rememberUrlCover(web, px)
+        remote -> rememberWebCover(song!!.title, song.artist, song.album, px)
+        else -> rememberCover(song, px)
+    }
     Box(modifier.size(size).clip(shape).background(if (look.dark) Color.White.copy(alpha = .08f) else Color.Black.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Ico(icon, look.muted.copy(alpha = .7f), size * .4f)

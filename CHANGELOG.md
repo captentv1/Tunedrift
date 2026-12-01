@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.3.0 — 2026-12-01 (Android)
+## 2.7.5.0 — 2026-12-01 (Android)
 
 Playback and settings of the 1.x back in the native app (audit, part E), and the settings that showed but did nothing.
 
@@ -21,6 +21,42 @@ Playback and settings of the 1.x back in the native app (audit, part E), and the
 - The sound panel of the player now holds everything: mute, same volume, speed and tone, crossfade, equalizer,
   karaoke, sleep timer.
 - Settings that were stored but never used are removed (gapless "always on" row, old unused keys).
+## 2.7.4.0 — 2026-12-01 (Android)
+
+- **The last download options of 1.x are back (GitHub version):**
+  - **The right version of a song:** live, cover, remix, karaoke, sped up, slowed, 8D… are avoided unless the
+    title asks for one; **30-second previews are refused**; when YouTube Music has nothing usable, **plain YouTube
+    and SoundCloud** are tried (backup sources); a song whose sound is **saturated** at the source is marked in the
+    list.
+  - **Two versions of a title are both kept** (the original and its remix, or a live): no longer taken for the
+    same song.
+  - **Imported playlists can be numbered in their order** (01, 02…, album = the playlist's name), so they play in
+    order in any app.
+  - **Pause all** the downloads (Import → Downloads): the songs started go on from where they were.
+  - **Several playlists at the same time** (1 to 3).
+  - **The download folder is chosen with Android's folder picker** (it can still be typed).
+- **Convert songs on the phone:** FLAC and WAV (or songs above 256 kbps, or all) made into Opus, MP3, AAC or FLAC,
+  with their info, cover and lyrics; the originals are deleted only when you ask.
+- **One cover search for the whole app:** downloads take the same cover as the player (found once, kept on the
+  phone), instead of searching it again on their own.
+- **Check and clean:** a check of each site used to download (YouTube Music, Deezer, LRCLIB, SoundCloud), FFmpeg
+  and the free space, and a button that deletes the unfinished pieces of downloads.
+## 2.7.3.0 — 2026-12-01 (Android)
+
+- **A cover everywhere, for every song.** A song with no picture in its file (many downloads, FLAC files, songs
+  copied from a computer) now gets its cover from the internet (Deezer, by title and artist, then by album), kept
+  on the phone so it is looked for only once. It shows in the player, the bar at the bottom, the library, the
+  search, car mode, the DJ mode, the widgets, the notification, the lock screen, Bluetooth and Android Auto.
+- **The notification and the lock screen** now show the same cover as the app (before, Android only knew the
+  picture inside the file, so many songs had none there).
+- **Songs played without downloading** always get a cover, even when the page they came from had none, and the
+  widgets show it too. YouTube's pictures (16:9 with black bars) are replaced by the album's square cover.
+- **Downloads** get the album's square cover in their file instead of YouTube's picture.
+- **Settings → Library → Covers → "Find all missing covers"**: every song of the library without a cover gets
+  one at once, in the background, with the progress shown (and a Stop button).
+- A cover that could not load (no network for a moment) is tried again instead of staying a music note until the
+  app restarts.
+
 ## 2.7.2.0 — 2026-12-01 (Android)
 
 Library and playlists: what Tunedrift 1.x had and the native app had lost.

@@ -137,6 +137,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaLibrarySession.Builder(this, player, callback)
             .setSessionActivity(open)
+            .setBitmapLoader(CoverLoader(this))
             .build()
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_note) })
         updateButtons()
@@ -676,5 +677,37 @@ class PlaybackService : MediaLibraryService() {
         }
         session = null
         super.onDestroy()
+    }
+}
+
+/**
+ * The covers of the notification, the lock screen, Bluetooth, Android Auto and the widgets: the same as in the app,
+ * whatever the song is (picture in the file, cover.jpg next to it, its cover online, the cover of a stream, or the
+ * one found online by title and artist when it has none). Android's own loader only knew the picture in the file
+ * and the address of a stream, so many songs had no cover there.
+ */
+private class CoverLoader(private val ctx: Context) : androidx.media3.common.util.BitmapLoader {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val plain = androidx.media3.datasource.DataSourceBitmapLoader(ctx)
+
+    override fun supportsMimeType(mimeType: String) = plain.supportsMimeType(mimeType)
+    override fun decodeBitmap(data: ByteArray): com.google.common.util.concurrent.ListenableFuture<android.graphics.Bitmap> = plain.decodeBitmap(data)
+    override fun loadBitmap(uri: android.net.Uri): com.google.common.util.concurrent.ListenableFuture<android.graphics.Bitmap> = plain.loadBitmap(uri)
+
+    override fun loadBitmapFromMetadata(metadata: MediaMetadata): com.google.common.util.concurrent.ListenableFuture<android.graphics.Bitmap>? {
+        val mediaId = PlaybackService.exo?.currentMediaItem?.mediaId
+        val f = com.google.common.util.concurrent.SettableFuture.create<android.graphics.Bitmap>()
+        scope.launch {
+            val b = try { com.musicflow.play.media.Artwork.forMetadata(ctx, metadata, mediaId, 512) } catch (e: Exception) { null }
+            val title = metadata.title?.toString().orEmpty()
+            if (b != null) {
+                android.util.Log.i("TdCover", "cover ${b.width}x${b.height} for $title")
+                f.set(b)
+            } else {
+                android.util.Log.i("TdCover", "no cover for $title")
+                f.setException(IllegalStateException("No cover for this song"))
+            }
+        }
+        return f
     }
 }

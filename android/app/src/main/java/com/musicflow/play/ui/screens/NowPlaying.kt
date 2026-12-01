@@ -106,7 +106,7 @@ import com.musicflow.play.ui.fmtTime
 import com.musicflow.play.ui.glass
 import com.musicflow.play.ui.press
 import com.musicflow.play.ui.rememberCover
-import com.musicflow.play.ui.rememberUrlCover
+import com.musicflow.play.ui.rememberPlayingCover
 import com.musicflow.play.ui.theme.Backdrop
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
@@ -123,13 +123,10 @@ fun NowPlaying(m: AppModel) {
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     val song = lib.byUri[ps.uri]
     val pulse = rememberPulse()
-    // Played from the internet: its cover, kept when it was started, or else the one given to the player.
-    val webCover = if (song == null) Td.player.webCover(ps.uri).ifEmpty {
-        Td.player.currentItem()?.takeIf { it.mediaId == ps.uri }?.mediaMetadata?.artworkUri?.toString().orEmpty() } else ""
-    val cover = if (webCover.isNotEmpty()) rememberUrlCover(webCover, 640) else rememberCover(song, 640)
+    val cover = rememberPlayingCover(song, ps.uri, 640)
     val coverBg by Td.prefs.coverBackground.state.collectAsStateWithLifecycle()
-    val tint = remember(song?.uri, webCover, cover) {
-        if (cover != null && coverBg && (song != null || webCover.isNotEmpty())) Color(Artwork.mainColor(song?.uri ?: webCover, cover.asAndroidBitmapSafe())) else null
+    val tint = remember(song?.uri, ps.uri, cover) {
+        if (cover != null && coverBg) Color(Artwork.mainColor(song?.uri ?: ps.uri, cover.asAndroidBitmapSafe())) else null
     }
     // A song played from the internet has lyrics too: found by its title, artist and length.
     val lySong = song ?: remember(ps.uri) { streamSong(ps.uri) }
@@ -156,7 +153,7 @@ fun NowPlaying(m: AppModel) {
                 if (landscape) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Column(Modifier.weight(.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                            CoverArt(m, song, ps.playing, Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally), webCover)
+                            CoverArt(m, song, ps.playing, Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally), ps.uri)
                             Spacer(Modifier.height(10.dp))
                             Controls(m, song, ps)
                         }
@@ -169,7 +166,7 @@ fun NowPlaying(m: AppModel) {
                     Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             AnimatedContent(m.nowPane, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "pane") { pane ->
-                                if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(m, song, ps.playing, Modifier.widthIn(max = 420.dp), webCover) }
+                                if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(m, song, ps.playing, Modifier.widthIn(max = 420.dp), ps.uri) }
                                 else Pane(m, lySong, lyrics, pane)
                             }
                         }
@@ -204,7 +201,7 @@ fun KeepScreenOn(on: Boolean) {
  * Settings → Playback).
  */
 @Composable
-private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modifier, url: String = "") {
+private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modifier, stream: String = "") {
     val look = LocalTd.current
     val pulse = rememberPulse()
     var drag by remember { mutableStateOf(Offset.Zero) }
@@ -236,7 +233,7 @@ private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modif
                 if (taps) detectTapGestures(onDoubleTap = { m.nowPane = "lyrics" }, onTap = { Td.player.next() })
             }
     ) {
-        Art(song, 420.dp, Modifier.fillMaxSize(), shape, url = url)
+        Art(song, 420.dp, Modifier.fillMaxSize(), shape, stream = stream)
         if (look.glassy) Box(Modifier.fillMaxSize().clip(shape).glass(look, shape, fill = Color.Transparent))
     }
 }

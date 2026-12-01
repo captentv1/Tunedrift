@@ -94,7 +94,9 @@ jobs:
       - name: Make one test song per format for the emulator
         run: |
           mkdir songs
-          make() { ffmpeg -y -loglevel error -f lavfi -i "anoisesrc=d=90:c=pink:a=0.3" -ac 2 "${@:2}" "songs/Fmt $1 - Tester.$1"; }
+          # Real title and artist, no picture in the files: the app must find their cover online (notification, player).
+          tags=(-metadata "title=Can You Feel It" -metadata "artist=The Jacksons" -metadata "album=Triumph")
+          make() { ffmpeg -y -loglevel error -f lavfi -i "anoisesrc=d=90:c=pink:a=0.3" -ac 2 "${@:2}" "${tags[@]}" "songs/Fmt $1 - Tester.$1"; }
           make mp3 -c:a libmp3lame -b:a 320k
           make m4a -c:a aac -b:a 256k
           make flac -c:a flac
@@ -102,8 +104,8 @@ jobs:
           make ogg -c:a libvorbis
           make wav -c:a pcm_s16le
           # Hi-res FLAC (24 bits, 96 kHz) and a fragmented M4A (as YouTube sends them).
-          ffmpeg -y -loglevel error -f lavfi -i "anoisesrc=d=90:c=pink:a=0.3:r=96000" -ac 2 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 "songs/Fmt hires - Tester.flac"
-          ffmpeg -y -loglevel error -f lavfi -i "anoisesrc=d=90:c=pink:a=0.3" -ac 2 -c:a aac -b:a 128k -movflags frag_keyframe+empty_moov+default_base_moof "songs/Fmt frag - Tester.m4a"
+          ffmpeg -y -loglevel error -f lavfi -i "anoisesrc=d=90:c=pink:a=0.3:r=96000" -ac 2 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 "${tags[@]}" "songs/Fmt hires - Tester.flac"
+          ffmpeg -y -loglevel error -f lavfi -i "anoisesrc=d=90:c=pink:a=0.3" -ac 2 -c:a aac -b:a 128k -movflags frag_keyframe+empty_moov+default_base_moof "${tags[@]}" "songs/Fmt frag - Tester.m4a"
 
       - uses: actions/upload-artifact@v4
         with:
