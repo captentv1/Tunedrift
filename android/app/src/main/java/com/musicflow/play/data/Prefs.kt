@@ -117,6 +117,10 @@ class Prefs(ctx: Context) {
     /** The colors of each deck follow the cover of its song. */
     val djCoverColors = Pref("dj_cover_colors", true)
 
+    // Explore
+    /** Artists followed online: "id\tname\tpicture". */
+    val followed = Pref("followed_artists", emptySet<String>())
+
     // State
     val lastQueue = Pref("last_queue", "")
     val lastIndex = Pref("last_index", 0)
