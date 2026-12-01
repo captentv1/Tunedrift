@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.2.0 — 2026-12-01 (Android)
+
+Library and playlists: what Tunedrift 1.x had and the native app had lost.
+
+- **Smart playlists are back:** Playlists → Smart. Songs chosen by rules on the title, artist, album, genre,
+  folder, format, year, length, stars, plays, last played, date added or favorite ("all the rules" or "any rule"),
+  in the order you pick (or random, a new order each day), with a limit if you want. The number of songs is shown
+  while you write the rules, and the playlist updates by itself when you add, play or rate songs. Its rules are
+  shown under its name; the pencil changes them.
+- **Mixes:** "On repeat" (most played in the last 2 weeks) and "Favorites mix" are back, and every mix is on the
+  Playlists page. The shuffled mixes (Never played, Favorites mix) keep their order all day instead of moving
+  while you look at them or play them.
+- **Reorder a playlist:** the arrows button shows up and down arrows on each song, and chips to sort the whole
+  playlist (title, artist, album, year…) or reverse it. Each move is saved at once.
+- **More sorts** in Library → Songs: year, genre, recently played and rating, as in 1.x. An artist's page lists
+  the songs by album, a genre page by artist.
+- **Go to each artist** of a song ("A feat. B & C": up to 3) from its menu and from the player screen.
+
 ## 2.5.0.1 — 2026-12-01 (Android)
 
 - **Songs played without downloading show their cover** in the player, the bar, car mode and the notification,

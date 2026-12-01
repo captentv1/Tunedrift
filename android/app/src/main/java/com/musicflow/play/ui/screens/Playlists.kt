@@ -69,6 +69,7 @@ fun PlaylistsScreen(m: AppModel) {
                     Btn("New playlist", {
                         m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> scope.launch { val id = Td.repo.createPlaylist(name); m.go(Route.Playlist(id)) } }
                     }, icon = Ic.plus, kind = BtnKind.Primary, big = true)
+                    Btn("Smart", { m.smartEdit = com.musicflow.play.ui.SmartEdit(null, "", com.musicflow.play.data.SmartRules()) }, icon = Ic.star)
                     if (!Td.isPlay) Btn("Import", { m.tab(Route.Import) }, icon = Ic.download)
                 }
                 Spacer(Modifier.height(18.dp))
@@ -76,12 +77,24 @@ fun PlaylistsScreen(m: AppModel) {
                     Tile("Favorites", plural(lib.favorites.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
                     Tile("Most played", "Top songs", Ic.chart, { m.go(Route.Smart("top")) }, Modifier.weight(1f), song = lib.mostPlayed.firstOrNull())
                 }
+                // The automatic mixes (as in 1.x): only those with songs.
+                val mixes = remember(lib) { com.musicflow.play.data.Library.MIXES.filter { it.kind != "top" && it.kind != "played" }.map { it to it.songs(lib) }.filter { it.second.isNotEmpty() } }
+                if (mixes.isNotEmpty()) {
+                    Section("Mixes")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(mixes, key = { it.first.kind }) { (mix, songs) ->
+                            Card(mix.name, plural(songs.size, "song"), songs.firstOrNull(), { m.go(Route.Smart(mix.kind)) }, { Td.player.play(songs) },
+                                icon = Ic.shuffle, width = 140.dp, mosaic = songs.distinctBy { it.albumKey }.take(4))
+                        }
+                    }
+                }
+                Section("Your playlists")
             }
         }
-        if (lists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Ic.list, "No playlist yet. Create one, then add songs from their menu (⋮).") }
+        if (lists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Ic.list, "No playlist yet. Create one and add songs from their menu (⋮), or make a smart playlist that fills itself with rules.") }
         items(lists, key = { it.id }) { p ->
-            Card(p.name, plural(p.songs.size, "song"), p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(p.songs) },
-                icon = Ic.list, width = 400.dp, mosaic = p.songs.distinctBy { it.albumKey }.take(4))
+            Card(p.name, (if (p.isSmart) "Smart · " else "") + plural(p.songs.size, "song"), p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(p.songs) },
+                icon = if (p.isSmart) Ic.star else Ic.list, width = 400.dp, mosaic = p.songs.distinctBy { it.albumKey }.take(4))
         }
     }
 }

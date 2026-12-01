@@ -16,6 +16,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import com.musicflow.play.ui.theme.Type
+import com.musicflow.play.ui.Txt
+import com.musicflow.play.ui.Chip
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -58,9 +64,11 @@ fun ListScreen(m: AppModel, r: Route) {
 
     var kicker = ""; var title = ""; var sub = ""; var songs: List<Song> = emptyList(); var cover: Song? = null
     var numbered = false; var playlistId: Long? = null; var round = false
+    var smart: com.musicflow.play.data.SmartRules? = null
     when (r) {
         is Route.Artist -> lib.artist(r.key)?.let { a ->
-            kicker = "Artist"; title = a.name; songs = a.songs; cover = a.cover; round = true
+            // By album, then track (as in 1.x): the songs of an album stay together.
+            kicker = "Artist"; title = a.name; songs = com.musicflow.play.data.Library.sorted(a.songs, "album"); cover = a.cover; round = true
             sub = "${plural(a.songs.size, "song")} · ${plural(a.albums.size, "album")}"
         }
         is Route.Album -> lib.album(r.key)?.let { a ->
@@ -68,26 +76,33 @@ fun ListScreen(m: AppModel, r: Route) {
             sub = listOfNotNull(a.artist, if (a.year > 0) "${a.year}" else null, plural(a.songs.size, "song"), fmtTotal(a.durationMs)).joinToString(" · ")
         }
         is Route.Playlist -> lists.firstOrNull { it.id == r.id }?.let { p ->
-            kicker = "Playlist"; title = p.name; songs = p.songs; cover = p.songs.firstOrNull(); playlistId = p.id
+            kicker = if (p.isSmart) "Smart playlist · updates by itself" else "Playlist"
+            title = p.name; songs = p.songs; cover = p.songs.firstOrNull(); playlistId = p.id; smart = p.smart
             sub = "${plural(p.songs.size, "song")} · ${fmtTotal(p.songs.sumOf { it.durationMs })}"
         }
-        is Route.Genre -> { kicker = "Genre"; title = r.name; songs = lib.songs.filter { it.genre.ifBlank { "Other" } == r.name }; cover = songs.firstOrNull(); sub = plural(songs.size, "song") }
+        is Route.Genre -> { kicker = "Genre"; title = r.name; songs = com.musicflow.play.data.Library.sorted(lib.songs.filter { it.genre.ifBlank { "Other" } == r.name }, "artist"); cover = songs.firstOrNull(); sub = plural(songs.size, "song") }
         is Route.Smart -> {
             kicker = "Mix"
-            when (r.kind) {
-                "favorites" -> { title = "Favorites"; songs = lib.favorites.sortedBy { com.musicflow.play.data.Library.fold(it.title) } }
-                "top" -> { title = "Most played"; songs = lib.mostPlayed }
-                "recent" -> { title = "Recently added"; songs = lib.recentlyAdded }
-                "never" -> { title = "Never played"; songs = lib.neverPlayed }
-                "rated" -> { title = "Best rated"; songs = lib.topRated }
-                "forgotten" -> { title = "Forgotten gems"; songs = lib.forgotten }
-                "month" -> { title = "Added this month"; songs = lib.addedThisMonth }
-                else -> { title = "Played lately"; songs = lib.recentlyPlayed }
+            if (r.kind == "favorites") { title = "Favorites"; songs = lib.favorites.sortedBy { com.musicflow.play.data.Library.fold(it.title) }; sub = plural(songs.size, "song") }
+            else {
+                val mix = com.musicflow.play.data.Library.mix(r.kind) ?: com.musicflow.play.data.Library.mix("played")!!
+                title = mix.name; songs = mix.songs(lib); sub = "${mix.sub} · ${plural(songs.size, "song")}"
             }
-            cover = songs.firstOrNull(); sub = plural(songs.size, "song")
+            cover = songs.firstOrNull()
         }
         else -> {}
     }
+
+    // Reordering a playlist: the new order shows at once and is saved after each move.
+    var ordering by remember(r) { mutableStateOf(false) }
+    val order = remember(r) { mutableStateListOf<String>() }
+    if (ordering && smart == null) {
+        val uris = songs.map { it.uri }
+        if (order.toSet() != uris.toSet()) { order.clear(); order.addAll(uris) }
+        val byUri = songs.associateBy { it.uri }
+        songs = order.mapNotNull { byUri[it] }
+    }
+    fun saveOrder() { playlistId?.let { Td.repo.reorderPlaylist(it, order.toList()) } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
@@ -101,8 +116,14 @@ fun ListScreen(m: AppModel, r: Route) {
         item {
             PlayBar(songs, m) {
                 val pid = playlistId
-                if (pid != null) {
+                val rules = smart
+                if (pid != null && rules != null) {
+                    IconBtn(Ic.edit, { m.smartEdit = com.musicflow.play.ui.SmartEdit(pid, title, rules) })
+                    IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid); m.back() } })
+                    if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
+                } else if (pid != null) {
                     IconBtn(Ic.edit, { m.prompt = Prompt("Rename the playlist", title, "Rename", "Name") { Td.repo.renamePlaylist(pid, it) } })
+                    if (songs.size > 1) IconBtn(Ic.reorder, { if (ordering) { ordering = false; m.say("Order saved") } else { order.clear(); order.addAll(songs.map { it.uri }); ordering = true } }, on = ordering)
                     IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid); m.back() } })
                 } else if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
                 // Album and artist pages: edit the info of all their songs, or fix the album with what is found online.
@@ -118,11 +139,39 @@ fun ListScreen(m: AppModel, r: Route) {
                 if (songs.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(songs.first(), 0) })
             }
         }
-        if (songs.isEmpty()) item { Empty(Ic.note, if (playlistId != null) "This playlist is empty. Add songs from their menu (⋮)." else "Nothing here yet.") }
+        smart?.let { rules -> item { Txt(com.musicflow.play.data.Smart.describe(rules), Type.t2, look.muted, Modifier.padding(bottom = 10.dp, start = 4.dp), maxLines = 3) } }
+        if (ordering && smart == null) item {
+            Column(Modifier.padding(bottom = 8.dp)) {
+                Txt("Move the songs with the arrows, or sort the whole playlist:", Type.t2, look.muted, Modifier.padding(start = 4.dp, bottom = 6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(com.musicflow.play.data.Library.SORTS) { (id, name) ->
+                        Chip(name, false, {
+                            val byUri = songs.associateBy { it.uri }
+                            val sorted = com.musicflow.play.data.Library.sorted(order.mapNotNull { byUri[it] }, id).map { it.uri }
+                            order.clear(); order.addAll(sorted); saveOrder()
+                        })
+                    }
+                    item { Chip("Reverse", false, { val rev = order.reversed(); order.clear(); order.addAll(rev); saveOrder() }) }
+                }
+            }
+        }
+        if (songs.isEmpty()) item {
+            Empty(Ic.note, when {
+                smart != null -> "No song matches the rules yet."
+                playlistId != null -> "This playlist is empty. Add songs from their menu (⋮)."
+                else -> "Nothing here yet."
+            })
+        }
         itemsIndexed(songs, key = { i, s -> "$i:${s.uri}" }) { i, s ->
-            SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, { m.menu(s, MenuContext(playlistId = playlistId)) },
+            SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) },
                 number = if (numbered) s.trackNo else null, showArt = !numbered,
-                sub = if (r is Route.Album) s.artist else null)
+                sub = if (r is Route.Album) s.artist else null,
+                trailing = {
+                    if (ordering && smart == null) Row {
+                        IconBtn(Ic.up, { if (i > 0) { order.add(i - 1, order.removeAt(i)); saveOrder() } }, size = 34.dp, plain = true)
+                        IconBtn(Ic.down, { if (i < order.lastIndex) { order.add(i + 1, order.removeAt(i)); saveOrder() } }, size = 34.dp, plain = true)
+                    } else Txt(com.musicflow.play.ui.fmtTime(s.durationMs), Type.t2, look.muted)
+                })
         }
         if (r is Route.Artist) {
             val a = lib.artist(r.key)
