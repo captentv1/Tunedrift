@@ -133,7 +133,9 @@ object Importer {
             "spotify" in link -> spotifyAny(link)
             "deezer" in link -> deezer(link)
             "youtu" in link -> youtube(link)
-            else -> throw Exception("This link is not known: Spotify, Deezer, YouTube or YouTube Music.")
+            "music.apple.com" in link || "itunes.apple.com" in link -> apple(link)
+            "soundcloud.com" in link -> soundcloud(link)
+            else -> throw Exception("This link is not known: Spotify, Deezer, YouTube, YouTube Music, Apple Music or SoundCloud.")
         }
     }
 
@@ -145,6 +147,9 @@ object Importer {
             source.startsWith("spotify:") && parts.size >= 3 -> withContext(Dispatchers.IO) { spotifyAny("https://open.spotify.com/${parts[1]}/${parts[2]}") }
             source.startsWith("deezer:") && parts.size >= 3 -> withContext(Dispatchers.IO) { deezer("https://www.deezer.com/${parts[1]}/${parts[2]}") }
             source.startsWith("youtube:") -> withContext(Dispatchers.IO) { youtube("https://www.youtube.com/playlist?list=" + source.removePrefix("youtube:")) }
+            source.startsWith("apple:") -> withContext(Dispatchers.IO) { apple(source.removePrefix("apple:")) }
+            source.startsWith("soundcloud:") -> withContext(Dispatchers.IO) { soundcloud(source.removePrefix("soundcloud:")) }
+            source.startsWith("radio:deezer:") -> deezerRadio(parts.getOrElse(2) { "0" }.toLongOrNull() ?: 0L, "", "")
             else -> throw Exception("This playlist can't be synced.")
         }.let { p -> if (source.startsWith("spotify:account:")) p else p.copy(source = source) }
     }
@@ -162,6 +167,111 @@ object Importer {
             } catch (e: Exception) { }
         }
         return withContext(Dispatchers.IO) { spotify(link) }
+    }
+
+    /**
+     * A radio of a song or an artist, about 50 songs: Spotify's own radio when the account is connected, otherwise
+     * Deezer's radio of the artist (the song itself first).
+     */
+    suspend fun radio(title: String, artist: String, ofArtist: Boolean): ImportPreview {
+        if (SpotifyAccount.connected()) try { return SpotifyAccount.radio(title, artist, ofArtist) } catch (e: Exception) { }
+        var artistName = artist; var songTitle = title
+        if (artistName.isBlank() && songTitle.isNotBlank()) {
+            // Only a title: the song is found first, for its artist.
+            val hit = try { Deezer.searchTracks(songTitle, "").firstOrNull() } catch (e: Exception) { null } ?: throw Exception("“$songTitle” was not found online.")
+            artistName = hit.artist; songTitle = hit.title
+        }
+        val main = Library.splitArtists(artistName).firstOrNull() ?: artistName
+        val a = Deezer.artistByName(main) ?: throw Exception("“$main” was not found online.")
+        return deezerRadio(a.id, if (ofArtist) "" else songTitle, a.name)
+    }
+
+    private suspend fun deezerRadio(artistId: Long, seedTitle: String, artistName: String): ImportPreview {
+        val list = Deezer.radio(artistId).toMutableList()
+        if (seedTitle.isNotEmpty()) {
+            val seed = list.firstOrNull { Deezer.same(it, seedTitle, artistName, 0) }
+                ?: try { Deezer.searchTracks(seedTitle, artistName).firstOrNull { it.sure } } catch (e: Exception) { null }
+            if (seed != null) { list.removeAll { it.id == seed.id }; list.add(0, seed) }
+        }
+        if (list.isEmpty()) throw Exception("No radio for this artist.")
+        val name = artistName.ifEmpty { list.firstOrNull()?.artist.orEmpty() }
+        return ImportPreview("Radio · " + (seedTitle.ifEmpty { name }), "radio:deezer:$artistId", list.map { it.toOnline() }, list.first().cover)
+    }
+
+    /** Apple Music: the public page of a playlist or an album holds its songs (with covers). */
+    private fun apple(link: String): ImportPreview {
+        val html = get(link.substringBefore('?'))
+        val songs = ArrayList<OnlineSong>()
+        var name = Regex("""<meta property="og:title" content="([^"]*)"""").find(html)?.groupValues?.get(1)?.let { unescape(it) }.orEmpty()
+        val cover = Regex("""<meta property="og:image" content="([^"]*)"""").find(html)?.groupValues?.get(1).orEmpty()
+        // The page's data: every object with a title and an artist name is a song.
+        val data = Regex("""<script[^>]*id="serialized-server-data"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)
+        if (data != null) {
+            val seen = HashSet<String>()
+            fun art(o: JSONObject?): String {
+                val u = o?.optJSONObject("dictionary")?.optString("url") ?: o?.optString("url") ?: return ""
+                return u.replace("{w}", "600").replace("{h}", "600").replace("{f}", "jpg").replace("{c}", "bb")
+            }
+            fun walk(x: Any?) {
+                when (x) {
+                    is JSONObject -> {
+                        val t = x.optString("title"); val a = x.optString("artistName")
+                        if (t.isNotEmpty() && a.isNotEmpty() && (x.has("duration") || x.has("trackNumber") || x.optString("contentDescriptor").isNotEmpty() || x.has("artwork"))) {
+                            val d = x.optLong("duration", 0)
+                            val key = (x.optString("id").ifEmpty { "$a|$t" })
+                            if (seen.add(key)) songs.add(OnlineSong("am:$key", t, a, x.optString("albumName"), if (d > 10_000) (d / 1000).toInt() else d.toInt(), art(x.optJSONObject("artwork"))))
+                        }
+                        for (k in x.keys()) walk(x.opt(k))
+                    }
+                    is JSONArray -> for (i in 0 until x.length()) walk(x.opt(i))
+                }
+            }
+            try { walk(org.json.JSONTokener(data).nextValue()) } catch (e: Exception) { }
+        }
+        if (songs.isEmpty()) {
+            // Older pages: the songs' JSON-LD.
+            for (m in Regex("""<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).findAll(html)) {
+                try {
+                    val o = JSONObject(m.groupValues[1])
+                    if (name.isEmpty()) name = o.optString("name")
+                    val tr = o.optJSONArray("track") ?: o.optJSONObject("tracks")?.optJSONArray("itemListElement") ?: continue
+                    for (i in 0 until tr.length()) {
+                        val t = tr.optJSONObject(i)?.let { it.optJSONObject("item") ?: it } ?: continue
+                        val by = t.optJSONObject("byArtist")?.optString("name") ?: t.optJSONArray("byArtist")?.optJSONObject(0)?.optString("name").orEmpty()
+                        val dur = Regex("""PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""").find(t.optString("duration"))?.groupValues?.let {
+                            (it[1].toIntOrNull() ?: 0) * 3600 + (it[2].toIntOrNull() ?: 0) * 60 + (it[3].toIntOrNull() ?: 0) } ?: 0
+                        songs.add(OnlineSong("am:$i", t.optString("name"), by, "", dur))
+                    }
+                } catch (e: Exception) { }
+            }
+        }
+        if (songs.isEmpty()) throw Exception("Apple Music did not give the list. Is the playlist public?")
+        name = name.replace(Regex("""\s+(on|sur) Apple Music$"""), "").ifEmpty { "Apple Music" }
+        return ImportPreview(name, "apple:" + link.substringBefore('?'), songs, cover)
+    }
+
+    private fun unescape(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+
+    /** SoundCloud: a playlist (set) or an artist's songs, read by NewPipe. */
+    private fun soundcloud(link: String): ImportPreview {
+        Online.ready()
+        val sc = ServiceList.SoundCloud
+        val info = PlaylistInfo.getInfo(sc, link)
+        val items = ArrayList<StreamInfoItem>(info.relatedItems)
+        var next = info.nextPage
+        var guard = 0
+        while (next != null && guard++ < 20) {
+            val p = PlaylistInfo.getMoreItems(sc, link, next)
+            items.addAll(p.items); next = p.nextPage
+        }
+        val tracks = items.mapIndexed { i, it ->
+            val n = it.name
+            // "Artist - Title" is common on SoundCloud; otherwise the uploader is the artist.
+            val (a, t) = if (" - " in n) n.substringBefore(" - ").trim() to n.substringAfter(" - ").trim() else (it.uploaderName ?: "") to n
+            OnlineSong("sc:$i:" + it.url, t, a, "", it.duration.toInt().coerceAtLeast(0), it.thumbnails.maxByOrNull { x -> x.height }?.url.orEmpty().replace("-large.", "-t500x500."))
+        }
+        if (tracks.isEmpty()) throw Exception("No song in this SoundCloud list.")
+        return ImportPreview(info.name, "soundcloud:$link", tracks, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty().replace("-large.", "-t500x500."))
     }
 
     private fun fromText(text: String): ImportPreview {

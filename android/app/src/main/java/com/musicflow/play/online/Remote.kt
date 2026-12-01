@@ -147,8 +147,9 @@ object Remote {
                 return t.copy(cover = url, album = dz?.album.orEmpty())
             }
         }
-        val dz = deezer(t) ?: return t
-        return t.copy(cover = dz.cover.ifEmpty { dz.thumb }, album = t.album.ifEmpty { dz.album })
+        // Otherwise the app's shared cover search (the same as for the songs of the phone).
+        val url = com.musicflow.play.media.Covers.url(t.title, t.artist, t.album, t.durationSec)
+        return if (url.isNotEmpty()) t.copy(cover = url) else t
     }
 
     private suspend fun deezer(t: OnlineSong): Deezer.Track? = try {

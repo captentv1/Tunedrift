@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.7.4.0 — 2026-12-01 (Android)
+
+- **Radio, as in 1.x:** about 50 songs like a song or an artist, from Spotify's own radio when your account is
+  connected (otherwise Deezer's). "Song radio" and "Artist radio" in the menu (⋮) of every song, and a Radio box in
+  Import. The radio is kept as a playlist that plays from the internet, can be downloaded and made again.
+- **Apple Music and SoundCloud links** import like the others (playlists and albums, with covers).
+- **Popular playlists in Explore** (of all music or of a genre): open one to see its songs with their covers,
+  play it from the internet, add it to your playlists (synced) or download it.
+- **Your imported playlists** are listed in Import: open, sync again or forget each one. Your Spotify account's
+  playlists show at once (kept from last time) while they are read again.
+- **Send a playlist to Spotify:** the send button of a playlist makes a private playlist in your Spotify account
+  with the songs Spotify finds.
+
 ## 2.7.3.0 — 2026-12-01 (Android)
 
 - **A cover everywhere, for every song.** A song with no picture in its file (many downloads, FLAC files, songs

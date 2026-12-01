@@ -72,7 +72,11 @@ fun ImportScreen(m: AppModel) {
     var filter by remember { mutableStateOf("all") }
 
     var spConnected by remember { mutableStateOf(SpotifyAccount.connected()) }
-    var spLists by remember { mutableStateOf<List<SpotifyAccount.SpList>?>(null) }
+    var spLists by remember { mutableStateOf(if (SpotifyAccount.connected()) SpotifyAccount.cached() else null) }
+    var radioQ by remember { mutableStateOf("") }
+    var radioArtist by remember { mutableStateOf(false) }
+    val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+    val syncing by com.musicflow.play.online.Dynamic.syncing.collectAsStateWithLifecycle()
     var spBusy by remember { mutableStateOf(false) }
     var spError by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf(false) }
@@ -143,6 +147,9 @@ fun ImportScreen(m: AppModel) {
         }
     }
 
+    // The account's playlists show at once (kept from last time) and are read again in the background.
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (spConnected && spLists != null) spRead() }
+
     if (!Online.supported) {
         Column(Modifier.fillMaxSize().padding(contentPadding())) {
             Head("Import", "Not in this version", "Downloads are only in the GitHub version of Tunedrift.")
@@ -182,6 +189,55 @@ fun ImportScreen(m: AppModel) {
                 Spacer(Modifier.height(10.dp))
                 Txt("Songs you already have are linked; the others play from the internet, or are downloaded with tags, cover and lyrics. The playlist follows its source: new songs come in by themselves.",
                     Type.t2, look.muted, maxLines = 4)
+            }
+        }
+
+        item {
+            Section("Radio")
+            Panel {
+                Txt("About 50 songs like a song or an artist: Spotify's own radio when your account is connected, otherwise Deezer's. Also in the menu (⋮) of every song.",
+                    Type.t2, look.muted, maxLines = 3)
+                Spacer(Modifier.height(10.dp))
+                Field(radioQ, { radioQ = it }, if (radioArtist) "An artist" else "A song (Artist - Title)", icon = Ic.wave,
+                    onDone = { if (radioQ.isNotBlank()) open { radioOf(radioQ, radioArtist) } })
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Chip("Song", !radioArtist, { radioArtist = false })
+                    Chip("Artist", radioArtist, { radioArtist = true })
+                    Spacer(Modifier.weight(1f))
+                    Btn("Make the radio", { open { radioOf(radioQ, radioArtist) } }, icon = Ic.wave, kind = BtnKind.Primary, enabled = !busy && radioQ.isNotBlank())
+                }
+            }
+        }
+
+        // The imported playlists: open, sync with their source, forget.
+        val imported = lists.filter { it.dynamic }
+        if (imported.isNotEmpty()) item {
+            Section("Your imported playlists")
+            Panel {
+                imported.forEach { p ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { m.go(Route.Playlist(p.id)) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Art(p.songs.firstOrNull(), 44.dp, icon = Ic.list, url = p.coverUrl)
+                        Column(Modifier.weight(1f)) {
+                            Txt(p.name, Type.t1)
+                            Txt(listOf(plural(p.entries.size, "song"), "${p.songs.size} on the phone",
+                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.syncedAt(p.id).let { if (it > 0) "synced " + agoText(it) else "" })
+                                .filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
+                        }
+                        IconBtn(Ic.refresh, {
+                            scope.launch {
+                                try {
+                                    val r = com.musicflow.play.online.Dynamic.sync(p.id)
+                                    m.say("“${p.name}”: ${r.added} new, ${r.removed} removed")
+                                } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
+                            }
+                        }, size = 36.dp, plain = true, on = p.id in syncing)
+                        IconBtn(Ic.close, {
+                            m.confirm = com.musicflow.play.ui.Confirm("Forget “${p.name}”?", "The playlist goes; the downloaded songs stay on the phone.", "Forget", true) { Td.repo.deletePlaylist(p.id) }
+                        }, size = 36.dp, plain = true)
+                    }
+                }
             }
         }
 
@@ -392,4 +448,17 @@ private fun DlRow(d: DlItem, m: AppModel) {
             else -> Spacer(Modifier.width(38.dp))
         }
     }
+}
+
+/** "Artist - Title" or a title: the radio of that song, or of that artist. */
+private suspend fun radioOf(q: String, ofArtist: Boolean): ImportPreview {
+    val t = q.trim()
+    return if (ofArtist) Importer.radio("", t, true)
+    else if (" - " in t) Importer.radio(t.substringAfter(" - ").trim(), t.substringBefore(" - ").trim(), false)
+    else Importer.radio(t, "", false)
+}
+
+private fun agoText(t: Long): String {
+    val min = ((System.currentTimeMillis() - t) / 60_000).coerceAtLeast(0)
+    return when { min < 1 -> "just now"; min < 60 -> "$min min ago"; min < 48 * 60 -> "${min / 60} h ago"; else -> "${min / 1440} days ago" }
 }

@@ -150,6 +150,18 @@ fun ListScreen(m: AppModel, r: Route) {
                         }
                     })
                 }
+                // Send the playlist to the Spotify account (a new private playlist with the songs Spotify finds).
+                if (pid != null && pl != null && com.musicflow.play.online.Online.supported && songs.isNotEmpty()) IconBtn(Ic.send, {
+                    m.confirm = Confirm("Send “$title” to Spotify?", "A private playlist is made in your Spotify account with the songs Spotify finds.", "Send", false) {
+                        m.say("Sending “$title” to Spotify…")
+                        m.scope.launch {
+                            try {
+                                val (found, total, _) = com.musicflow.play.online.SpotifyAccount.transfer(title, songs.map { it.title to it.artist })
+                                m.say("“$title” is in your Spotify account: $found of $total songs found")
+                            } catch (e: Exception) { m.say(e.message ?: "It could not be sent to Spotify.") }
+                        }
+                    }
+                })
                 val rules = smart
                 if (pid != null && rules != null) {
                     IconBtn(Ic.edit, { m.smartEdit = com.musicflow.play.ui.SmartEdit(pid, title, rules) })
@@ -254,9 +266,12 @@ fun ListScreen(m: AppModel, r: Route) {
 
 /** The name of where an imported playlist comes from. */
 private fun sourceName(source: String) = when {
-    source.startsWith("spotify:") -> "Spotify playlist"
+    source.startsWith("spotify:") -> if (source.startsWith("spotify:artist:")) "Spotify artist" else "Spotify playlist"
     source.startsWith("deezer:") -> "Deezer playlist"
     source.startsWith("youtube:") -> "YouTube playlist"
+    source.startsWith("apple:") -> "Apple Music playlist"
+    source.startsWith("soundcloud:") -> "SoundCloud playlist"
+    source.startsWith("radio:") -> "Radio"
     else -> "Playlist"
 }
 

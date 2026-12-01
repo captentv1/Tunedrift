@@ -154,6 +154,8 @@ fun ExploreScreen(m: AppModel) {
     var error by remember { mutableStateOf("") }
     var fresh by remember { mutableStateOf<List<Deezer.Album>>(emptyList()) }
     var discover by remember { mutableStateOf<List<Deezer.Track>>(emptyList()) }
+    var lists by remember { mutableStateOf<List<Deezer.WebList>>(emptyList()) }
+    LaunchedEffect(genre) { lists = try { WebCache.get("lists:$genre") { Deezer.chartPlaylists(genre) } } catch (e: Exception) { emptyList() } }
     LaunchedEffect(Unit) { genres = try { WebCache.get("genres") { Deezer.genres() } } catch (e: Exception) { emptyList() } }
     LaunchedEffect(genre) {
         chart = null; error = ""
@@ -225,6 +227,17 @@ fun ExploreScreen(m: AppModel) {
                 if (c.third.isNotEmpty()) {
                     item { Section("Popular albums") }
                     item { AlbumShelf(m, c.third) }
+                }
+                if (lists.isNotEmpty()) {
+                    item { Section("Popular playlists") }
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            items(lists.distinctBy { it.id }, key = { "pl:" + it.id }) { l ->
+                                Card(l.title, listOf(l.by, if (l.count > 0) "${l.count} songs" else "").filter { it.isNotBlank() }.joinToString(" · "), null,
+                                    { m.go(Route.WebPlaylist(l.id, l.title)) }, null, icon = Ic.list, width = 140.dp, url = l.cover)
+                            }
+                        }
+                    }
                 }
                 val songs = c.first.distinctBy { it.id }
                 if (songs.isNotEmpty()) {
@@ -388,6 +401,56 @@ fun WebAlbumScreen(m: AppModel, r: Route.WebAlbum) {
         }
         if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this album. $error") }
         a?.let { al -> items(al.tracks.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo) } }
+        item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+/** A popular playlist found online: every song with its cover, played from the internet, added to the library or downloaded. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun WebPlaylistScreen(m: AppModel, r: Route.WebPlaylist) {
+    val look = LocalTd.current
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    var p by remember { mutableStateOf<com.musicflow.play.online.ImportPreview?>(null) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(r.id) {
+        try { p = WebCache.get("playlist:${r.id}") { com.musicflow.play.online.Importer.preview("https://www.deezer.com/playlist/${r.id}") } }
+        catch (e: Exception) { error = e.message ?: "No connection." }
+    }
+    val pl = p
+    val songs = remember(pl) { pl?.tracks?.map { com.musicflow.play.online.RemoteTrack.of(it).asSong() }.orEmpty() }
+    fun add(download: Boolean) {
+        val x = pl ?: return
+        scope.launch {
+            try {
+                val (id, _) = com.musicflow.play.online.Importer.start(x, x.name, download)
+                m.say(if (download) "“${x.name}” added, downloading" else "“${x.name}” added to your playlists")
+                m.go(Route.Playlist(id))
+            } catch (e: Exception) { m.say(e.message ?: "It could not be added.") }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Art(null, 132.dp, shape = RoundedCornerShape(look.radius), icon = Ic.list, url = pl?.cover.orEmpty())
+                Head("Popular playlist", pl?.name ?: r.title.ifEmpty { "…" }, pl?.let { "${it.tracks.size} songs" }, Modifier.weight(1f))
+            }
+        }
+        if (pl != null) item {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (Online.supported) {
+                    Btn("Play", { Preview.stop(); Td.player.play(songs) }, icon = Ic.play, kind = BtnKind.Primary)
+                    Btn("Add to my library", { add(false) }, icon = Ic.plus)
+                    Btn("Download all", { add(true) }, icon = Ic.download)
+                } else Btn("Add to my library", { add(false) }, icon = Ic.plus, kind = BtnKind.Primary)
+            }
+        }
+        if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this playlist. $error") }
+        items(songs.indices.toList(), key = { "s:$it" }) { i ->
+            val s = songs[i]
+            com.musicflow.play.ui.SongRow(s, s.uri == ps.uri, ps.playing, { if (Online.supported) { Preview.stop(); Td.player.play(songs, i) } }, {})
+        }
         item { Spacer(Modifier.height(10.dp)) }
     }
 }
