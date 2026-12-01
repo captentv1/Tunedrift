@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
                 m.smartEdit = com.musicflow.play.ui.SmartEdit(null, "Lossless", com.musicflow.play.data.SmartRules(
                     rules = listOf(com.musicflow.play.data.Rule("format", "is", "flac")), sort = "title"))
             }
+            "settings-downloads" -> m.go(Route.Settings("downloads"))
             "explore" -> m.tab(Route.Explore)
             "dj" -> m.openDj(null, 0)
         }

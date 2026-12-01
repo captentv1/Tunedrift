@@ -95,6 +95,19 @@ for i in range(5):
     s, p = session()
     check(s == 3 and p > 0, f"song {i + 2} plays")
 
+# 3b. Download formats: FFmpeg makes every format (MP3, AAC 256, FLAC, ALAC, WAV, Opus) from a song of the phone.
+adb("logcat", "-c", check=False)
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "convtest", check=False)
+conv = ""
+for _ in range(60):
+    time.sleep(3)
+    conv = adb("logcat", "-d", "-s", "TdConvert:I", check=False)
+    if "done" in conv or "source failed" in conv:
+        break
+print(conv)
+for fmt in ["mp3-320", "mp3-256", "mp3-192", "mp3-128", "aac-256", "flac", "alac", "wav", "opus"]:
+    check(f"format={fmt} ok=true" in conv, f"download format {fmt} is made by FFmpeg")
+
 # 4. Screens.
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "now")
 time.sleep(3)
@@ -107,6 +120,10 @@ time.sleep(1)
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "settings")
 time.sleep(3)
 shot("04-settings")
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "settings-downloads")
+time.sleep(3)
+shot("04b-settings-downloads")
+check(alive(), "the download settings open")
 adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "import")
 time.sleep(2)
