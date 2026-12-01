@@ -154,7 +154,12 @@ object Artwork {
         BitmapFactory.decodeByteArray(b, 0, b.size, o)
         var s = 1
         while (o.outWidth / (s * 2) >= size && o.outHeight / (s * 2) >= size) s *= 2
-        return BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = s })
+        val bmp = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+        // Never much bigger than asked: a 1000 px cover is 4 MB in memory, too big to hand to Android's notification.
+        val side = maxOf(bmp.width, bmp.height)
+        if (side <= size * 5 / 4) return bmp
+        val k = size.toFloat() / side
+        return Bitmap.createScaledBitmap(bmp, maxOf(1, (bmp.width * k).toInt()), maxOf(1, (bmp.height * k).toInt()), true).also { if (it !== bmp) bmp.recycle() }
     }
 
     /** A bright color of the cover, for the backgrounds of the player. */
