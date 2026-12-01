@@ -124,7 +124,7 @@ open class PlayerWidget : AppWidgetProvider() {
                     val b = when {
                         song != null -> art.load(app, song.uri, song.path, 480)
                         uri.startsWith("content:") || uri.startsWith("file:") -> art.load(app, uri, "", 480) ?: art.forStream(app, "", title, artist, "", 480)
-                        else -> art.forStream(app, art.streamCovers[uri].orEmpty(), title, artist, "", 480)
+                        else -> art.forStream(app, try { Td.player.webCover(uri) } catch (e: Exception) { "" }, title, artist, "", 480)
                     }
                     if (coverUri == uri && b != null) { setCover(b); drawNow(context) }
                 }

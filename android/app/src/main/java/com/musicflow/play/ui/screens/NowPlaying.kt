@@ -639,8 +639,10 @@ private fun QueuePane(m: AppModel) {
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f), state = list) {
             itemsIndexed(upcoming, key = { i, q -> "$q-$i" }) { i, qi ->
-                val s = lib.byUri[ps.queue.getOrNull(qi) ?: ""] ?: return@itemsIndexed
-                SongRow(s, false, false, { Td.player.jumpTo(qi) }, { m.menu(s, MenuContext(queueIndex = qi)) }, trailing = {
+                val qu = ps.queue.getOrNull(qi) ?: ""
+                val s = lib.byUri[qu] ?: com.musicflow.play.online.Remote.parse(qu)?.asSong() ?: return@itemsIndexed
+                val web = com.musicflow.play.online.Remote.isRemote(s.uri)
+                SongRow(s, false, false, { Td.player.jumpTo(qi) }, { if (!web) m.menu(s, MenuContext(queueIndex = qi)) }, trailing = {
                     Row {
                         if (!ps.shuffle && i > 0) IconBtn(Ic.up, { Td.player.move(qi, qi - 1) }, plain = true, size = 32.dp, tint = look.muted)
                         IconBtn(Ic.close, { Td.player.removeAt(qi) }, plain = true, size = 32.dp, tint = look.muted)

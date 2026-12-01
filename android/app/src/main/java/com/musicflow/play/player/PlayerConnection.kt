@@ -130,6 +130,9 @@ class PlayerConnection(private val ctx: Context) {
     /** Covers of the songs played from the internet (by their address): shown by the player screens. */
     val streamCovers get() = com.musicflow.play.media.Artwork.streamCovers
 
+    /** The cover found online of a song that is not a file of the phone ("" if none). */
+    fun webCover(uri: String): String = streamCovers[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.cover.orEmpty()
+
     /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
     fun playStream(url: String, title: String, artist: String, album: String, cover: String) = withPlayer { c ->
         if (cover.isNotEmpty()) streamCovers[url] = cover

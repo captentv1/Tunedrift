@@ -27,6 +27,7 @@ object Items {
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .setArtworkUri(com.musicflow.play.online.Remote.parse(s.uri)?.cover?.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) })
                 .setExtras(Bundle().apply { putLong(EXTRA_SONG_ID, s.id); putString(EXTRA_URI, s.uri) })
                 .build()
         )
