@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.1.0 — 2026-12-01 (Android)
+## 2.6.4.0 — 2026-12-01 (Android)
 
 - **The last download options of 1.x are back (GitHub version):**
   - **The right version of a song:** live, cover, remix, karaoke, sped up, slowed, 8D… are avoided unless the
