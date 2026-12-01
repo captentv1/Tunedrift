@@ -82,6 +82,9 @@ object Online {
     @Volatile private var ready = false
     private var worker: kotlinx.coroutines.Job? = null
 
+    /** NewPipe set up (before reading YouTube elsewhere, as the importer does). */
+    fun ready() = init()
+
     private fun init() {
         if (ready) return
         synchronized(this) {

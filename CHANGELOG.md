@@ -15,7 +15,9 @@
   ones go, downloaded files stay); imported playlists older than 12 hours are synced at start. "Download new
   songs" downloads the new ones by themselves.
 - A Spotify playlist link uses your Spotify account when it is connected (every song, with covers), otherwise its
-  public page.
+  public page. Spotify radios (their playlist link) and artists (their popular songs) can be imported too.
+- **More sources:** a YouTube channel's link shows its playlists (and its videos) to pick one, and "Open a file"
+  imports a playlist file: m3u / m3u8, csv (Exportify, TuneMyMusic, Soundiiz…) or txt.
 
 ## 2.5.0.1 — 2026-12-01 (Android)
 

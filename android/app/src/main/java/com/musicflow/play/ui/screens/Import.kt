@@ -99,7 +99,32 @@ fun ImportScreen(m: AppModel) {
         }
     }
 
-    fun load() { if (input.isNotBlank()) open { Importer.preview(input) } }
+    var chLists by remember { mutableStateOf<List<Importer.ChannelList>?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // A playlist file (m3u, csv, txt) from the phone.
+    val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) open {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: uri.lastPathSegment.orEmpty()
+                val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8).removePrefix("\uFEFF") } ?: throw Exception("The file could not be read.")
+                Importer.fromFile(name, text)
+            }
+        }
+    }
+
+    fun load() {
+        if (input.isBlank()) return
+        if (Importer.isChannel(input)) {
+            if (busy) return
+            busy = true; error = null; chLists = null
+            scope.launch {
+                try { chLists = Importer.channelLists(input) } catch (e: Exception) { error = e.message ?: "This channel could not be read." }
+                busy = false
+            }
+        } else open { Importer.preview(input) }
+    }
 
     fun spRead() {
         spBusy = true; spError = null
@@ -128,16 +153,32 @@ fun ImportScreen(m: AppModel) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
-            Head("Import", "Bring your playlists", "Spotify, Deezer, YouTube, YouTube Music, or a list of songs")
+            Head("Import", "Bring your playlists", "Spotify (playlists, radios, artists), Deezer, YouTube channels and playlists, m3u / csv / txt files")
             Panel {
                 Field(input, { input = it }, "Paste a link, or one song per line (Artist - Title)", icon = Ic.download,
                     onDone = { load() }, singleLine = false, minHeight = 96.dp)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Btn(if (busy) "Reading…" else "Read the list", { load() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !busy && input.isNotBlank())
-                    Btn("Search online", { m.go(Route.Search) }, icon = Ic.search)
+                    Btn("Open a file", { try { pickFile.launch(arrayOf("*/*")) } catch (e: Exception) { error = "No file picker on this phone." } }, icon = Ic.folder)
                 }
                 if (error != null) Txt(error!!, Type.t2, look.p.err, Modifier.padding(top = 10.dp), maxLines = 3)
+                // A YouTube channel: its playlists, to pick one.
+                chLists?.let { lists ->
+                    Spacer(Modifier.height(10.dp))
+                    Txt("Playlists of this channel", Type.t1)
+                    lists.forEach { l ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { Importer.preview(l.url) } }.padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Art(null, 40.dp, url = l.cover, icon = Ic.list)
+                            Column(Modifier.weight(1f)) {
+                                Txt(l.name, Type.t1)
+                                if (l.count >= 0) Txt(plural(l.count.toInt(), "video"), Type.t2, look.muted)
+                            }
+                            Ico(Ic.download, look.muted, 18.dp)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Txt("Songs you already have are linked; the others play from the internet, or are downloaded with tags, cover and lyrics. The playlist follows its source: new songs come in by themselves.",
                     Type.t2, look.muted, maxLines = 4)
