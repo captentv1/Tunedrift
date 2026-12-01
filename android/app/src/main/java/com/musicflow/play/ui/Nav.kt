@@ -27,6 +27,10 @@ sealed interface Route {
     data class Genre(val name: String) : Route
     data object Stats : Route
     data object Duplicates : Route
+    /** Online (Deezer catalog): popular now, genres, followed artists, discoveries. */
+    data object Explore : Route
+    data class WebArtist(val id: Long, val name: String = "") : Route
+    data class WebAlbum(val id: Long) : Route
 }
 
 data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)
@@ -56,6 +60,13 @@ class AppModel(val scope: CoroutineScope) {
     /** Set by the activity: asks Android for a permission (write a file), then runs the action again. */
     var askSystem: (IntentSender, () -> Unit) -> Unit = { _, _ -> }
     var openDj: (Song?, Int) -> Unit = { _, _ -> }
+    /** Picks a picture in the gallery; the callback gets it as JPEG bytes (at most 1200 px). */
+    var pickImage: ((ByteArray) -> Unit) -> Unit = { }
+    /** Several songs to edit at once (an album, an artist). */
+    var editMany by mutableStateOf<List<Song>?>(null)
+    /** An album to fix with the info found online. */
+    var fixAlbum by mutableStateOf<List<Song>?>(null)
+    var carMode by mutableStateOf(false)
     var pickFolder: () -> Unit = {}
     var exportBackup: () -> Unit = {}
     var importBackup: () -> Unit = {}
@@ -77,6 +88,9 @@ class AppModel(val scope: CoroutineScope) {
             menuSong != null -> menuSong = null
             addTo != null -> addTo = null
             editSong != null -> editSong = null
+            editMany != null -> editMany = null
+            fixAlbum != null -> fixAlbum = null
+            carMode -> carMode = false
             soundOpen -> soundOpen = false
             lyricsFull -> lyricsFull = false
             nowOpen -> nowOpen = false

@@ -65,7 +65,9 @@ class Biquad(private val channels: Int = 2) {
 
     fun process(x: Double, ch: Int): Double {
         if (bypass) return x
-        val y = b0 * x + b1 * x1[ch] + b2 * x2[ch] - a1 * y1[ch] - a2 * y2[ch]
+        var y = b0 * x + b1 * x1[ch] + b2 * x2[ch] - a1 * y1[ch] - a2 * y2[ch]
+        // A filter that blew up (NaN or huge) would make the rest of the song silent or broken: it starts again.
+        if (y.isNaN() || abs(y) > 64.0) { reset(); y = x }
         x2[ch] = x1[ch]; x1[ch] = x; y2[ch] = y1[ch]; y1[ch] = y
         return y
     }
@@ -100,6 +102,8 @@ class SoundSettings {
     @Volatile var gate = 0f
     @Volatile var gateMs = 125f
     @Volatile var reverb = 0f
+    /** Karaoke: the center (the voice) is removed, the bass kept. */
+    @Volatile var karaoke = false
 
     fun changed() { version++ }
 }
@@ -148,6 +152,8 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
     private var crushHold = DoubleArray(2); private var crushCount = 0
     private var gateClock = 0L
     private var preamp = 1.0
+    private val karaLow = Biquad(1)
+    private var karaL = 0.0; private var karaR = 0.0
     /** After a seek or a loop jump: a few milliseconds of fade in, so the sound does not start with a click. */
     private var fadeLeft = 0
     private var fadeLen = 1
@@ -164,7 +170,16 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         val lens = intArrayOf(1557, 1617, 1491, 1422)
         for (i in 0 until 4) { comb[i] = FloatArray((lens[i] * rate / 44100) * channels); combPos[i] = 0 }
         seen = -1
+        clearState()
         return input
+    }
+
+    /** Nothing of the song before is kept: filters, echoes, karaoke, effects. */
+    private fun clearState() {
+        eqBands.forEach { it.reset() }; bass.reset(); low.reset(); mid.reset(); high.reset(); filt.reset(); filt2.reset(); karaLow.reset()
+        delay.fill(0f); delayPos = 0; flang.fill(0f); flangPos = 0; flangPhase = 0.0
+        comb.forEach { it.fill(0f) }; combPos.fill(0); combStore.fill(0.0)
+        crushHold.fill(0.0); crushCount = 0; gateClock = 0; karaL = 0.0; karaR = 0.0
     }
 
     private fun refresh() {
@@ -187,6 +202,7 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
             else -> { filt.flat(); filt2.flat() }
         }
         preamp = 10.0.pow(s.preampDb / 20.0)
+        karaLow.lowPass(rate, 160.0, 0.7)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -194,10 +210,11 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         if (remaining == 0) return
         refresh()
         val s = settings
-        val out = replaceOutputBuffer(remaining)
+        val out = replaceOutputBuffer(remaining - remaining % (2 * channels))
         val inBuf = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         out.order(ByteOrder.LITTLE_ENDIAN)
         val frames = remaining / (2 * channels)
+        if (frames == 0) { inputBuffer.position(inputBuffer.limit()); return }
         var sum = 0.0; var lowSum = 0.0; var pk = 0.0
         val echoAmt = s.echo.toDouble(); val echoLen = ((s.echoMs / 1000.0) * rate).toInt().coerceIn(1, rate * 2 - 1) * channels
         val flAmt = s.flanger.toDouble(); val crush = s.crush.toDouble(); val gate = s.gate.toDouble()
@@ -206,11 +223,19 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         val crushStep = 1 + (crush * 18).toInt()
         val crushBits = 16 - (crush * 11).toInt()
         val anyEq = !eqBands.all { it.bypass }
+        val kara = s.karaoke && channels == 2
         for (fr in 0 until frames) {
             var mono = 0.0
             val fade = if (fadeLeft > 0) { fadeLeft--; 1.0 - fadeLeft.toDouble() / fadeLen } else 1.0
+            // Karaoke works on the two channels together: read both, write the side signal plus the bass.
+            if (kara) {
+                val l0 = inBuf.short.toDouble() / 32768.0; val r0 = inBuf.short.toDouble() / 32768.0
+                val bassMid = karaLow.process((l0 + r0) / 2, 0)
+                val side = (l0 - r0) * 0.75
+                karaL = side + bassMid; karaR = -side + bassMid
+            }
             for (ch in 0 until channels) {
-                var x = inBuf.short.toDouble() / 32768.0
+                var x = if (kara) (if (ch == 0) karaL else karaR) else inBuf.short.toDouble() / 32768.0
                 x *= preamp
                 if (anyEq) for (b in eqBands) x = b.process(x, ch)
                 x = bass.process(x, ch)
@@ -273,16 +298,17 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
             crushCount = (crushCount + 1) % crushStep
             gateClock++
         }
+        // A piece of a frame at the end (never in a sane stream) is dropped rather than read as the next channel.
+        inputBuffer.position(inputBuffer.limit())
         out.flip()
         meter.feed(sqrt(sum / max(1, frames)), sqrt(lowSum / max(1, frames)), pk)
     }
 
     override fun onFlush() {
-        eqBands.forEach { it.reset() }; bass.reset(); low.reset(); mid.reset(); high.reset(); filt.reset(); filt2.reset()
-        delay.fill(0f); flang.fill(0f); comb.forEach { it.fill(0f) }
+        clearState()
         meter.silence()
         fadeLen = (rate * 0.006).toInt().coerceAtLeast(1); fadeLeft = fadeLen
     }
 
-    override fun onReset() { seen = -1 }
+    override fun onReset() { seen = -1; clearState(); fadeLeft = 0 }
 }

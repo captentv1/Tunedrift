@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.4.0.0 — 2026-12-01 (Android)
+
+Everything of the 1.x versions that the native app had lost is back.
+
+- **Song editor, complete again (⋮ → Edit song info, cover and lyrics):** change the cover (a picture of the
+  phone, or the one found online), **Find online** fills title, artist, album, album artist, track number, year,
+  genre and cover from the Deezer catalog (the same song first), a button shortens long album names, the lyrics
+  can be written or replaced by synced lyrics found online, and the file details (format, quality, length,
+  size, plays, date added, path) are shown.
+- **Edit several songs at once** (album and artist pages) and **fix an album online** (title, year, genre,
+  cover and track numbers of every song).
+- **Ratings** (0 to 5 stars) in the song menu; **karaoke** (voice reduction) and **car mode** (big buttons,
+  swipe for next and previous, screen kept on) from the menu of the song playing.
+- **Explore (new tab):** popular songs, artists and albums, by genre; artist pages online (photo, fans,
+  popular songs, albums and singles, similar artists) and album pages; **follow artists** and see their new
+  releases; **Discover** songs of similar artists that are not on the phone; 30-second previews, and download
+  (GitHub version). Search also shows the artists found online, and an artist of the library opens their page
+  online.
+- **Home:** Song of the day, and Continue listening where the music stopped.
+- **Fixed: a song that started then stopped, or sounded wrong, after a few songs** (fine when played alone). The
+  sound chain now starts clean for every song (filters, echoes and karaoke kept nothing of the song before, and a
+  filter that went wrong resets itself), a song that hits a playback error is played again where it stopped with
+  a fresh decoder before anything is skipped, MP3s without a proper length header get their real length (no
+  early stop, no wrong place), and the DJ analysis always gives its decoder back to Android.
+
 ## 2.3.0.0 — 2026-12-01 (Android)
 
 - **DJ mode, redesigned:** frosted glass panels and pads that glow, each deck in the colors of its song's cover

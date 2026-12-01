@@ -110,10 +110,11 @@ fun AppUi(m: AppModel) {
         AnimatedVisibility(m.nowOpen, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) {
             NowPlaying(m)
         }
+        AnimatedVisibility(m.carMode, enter = fadeIn(), exit = fadeOut()) { com.musicflow.play.ui.screens.CarMode(m) }
         Sheet(m.soundOpen, { m.soundOpen = false }) { SoundSheet(m) }
         Overlays(m)
     }
-    BackHandler(m.nowOpen || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
+    BackHandler(m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
 }
 
 @Composable
@@ -127,6 +128,9 @@ private fun Page(m: AppModel, r: Route) {
         is Route.Settings -> SettingsScreen(m, r.section)
         Route.Stats -> com.musicflow.play.ui.screens.StatsScreen(m)
         Route.Duplicates -> com.musicflow.play.ui.screens.DuplicatesScreen(m)
+        Route.Explore -> com.musicflow.play.ui.screens.ExploreScreen(m)
+        is Route.WebArtist -> com.musicflow.play.ui.screens.WebArtistScreen(m, r)
+        is Route.WebAlbum -> com.musicflow.play.ui.screens.WebAlbumScreen(m, r)
         else -> ListScreen(m, r)
     }
 }
@@ -165,11 +169,13 @@ private fun tabs(): List<Tab> = buildList {
     add(Tab(Route.Home, "Home", Ic.home))
     add(Tab(Route.Library, "Library", Ic.library))
     add(Tab(Route.Playlists, "Playlists", Ic.list))
+    add(Tab(Route.Explore, "Explore", Ic.wave))
     if (!Td.isPlay) add(Tab(Route.Import, "Import", Ic.download)) else add(Tab(Route.Search, "Search", Ic.search))
 }
 
 private fun tabOf(r: Route): Route = when (r) {
     is Route.Artist, is Route.Album, is Route.Folder, is Route.Smart, is Route.Genre, Route.Stats, Route.Duplicates -> Route.Library
+    is Route.WebArtist, is Route.WebAlbum -> Route.Explore
     is Route.Playlist -> Route.Playlists
     else -> r
 }

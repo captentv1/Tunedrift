@@ -74,6 +74,20 @@ fun HomeScreen(m: AppModel) {
                     Tile("Most played", "Your top songs", Ic.chart, { m.go(Route.Smart("top")) }, Modifier.weight(1f), song = lib.mostPlayed.firstOrNull())
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Song of the day: a song of the library, a new one each day.
+                    val today = remember(lib) {
+                        val c = Calendar.getInstance()
+                        val pool = lib.songs.filter { it.rating >= 3 || it.favorite || it.playCount > 0 }.ifEmpty { lib.songs }
+                        pool[((c.get(Calendar.YEAR) * 400 + c.get(Calendar.DAY_OF_YEAR)) * 7919 % pool.size + pool.size) % pool.size]
+                    }
+                    Tile("Song of the day", today.title + " · " + today.artist, Ic.star, { Td.player.play(listOf(today)) }, Modifier.weight(1f), song = today)
+                    // Continue listening: the last song, where it stopped.
+                    val ps by Td.player.state.collectAsStateWithLifecycle()
+                    val last = lib.recentlyPlayed.firstOrNull()
+                    if (ps.uri.isNotEmpty() && !ps.playing) Tile("Continue listening", lib.byUri[ps.uri]?.title ?: "Where you stopped", Ic.play, { Td.player.toggle() }, Modifier.weight(1f), song = lib.byUri[ps.uri])
+                    else Tile("Explore", "Popular now, new releases", Ic.wave, { m.tab(Route.Explore) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Tile("Recently added", "New in the library", Ic.plus, { m.go(Route.Smart("recent")) }, Modifier.weight(1f), song = lib.recentlyAdded.firstOrNull())
                     Tile("Never played", "Discover your music", Ic.star, { m.go(Route.Smart("never")) }, Modifier.weight(1f))
                 }

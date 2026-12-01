@@ -98,6 +98,14 @@ fun SearchScreen(m: AppModel) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(q) { delay(150); debounced = q; online = null; onlineError = "" }
     val songs = remember(lib, debounced) { lib.search(debounced).take(200) }
+    // Artists online (Deezer): photo, popular songs, albums, follow.
+    var webArtists by remember { mutableStateOf<List<com.musicflow.play.online.Deezer.Artist>>(emptyList()) }
+    LaunchedEffect(debounced) {
+        webArtists = emptyList()
+        if (debounced.trim().length < 2) return@LaunchedEffect
+        delay(450)
+        webArtists = try { com.musicflow.play.online.Deezer.searchArtists(debounced.trim()).take(10) } catch (e: Exception) { emptyList() }
+    }
     val artists = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.artists.filter { com.musicflow.play.data.Library.fold(it.name).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
     val albums = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.albums.filter { com.musicflow.play.data.Library.fold(it.title + " " + it.artist).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
     fun searchOnline() {
@@ -131,6 +139,14 @@ fun SearchScreen(m: AppModel) {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(albums, key = { it.key }) { a -> Card(a.title, a.artist, a.songs.firstOrNull(), { m.go(Route.Album(a.key)) }, { Td.player.play(a.songs) }, width = 130.dp) }
+                }
+            }
+        }
+        if (webArtists.isNotEmpty()) {
+            item { Section("Artists online") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(webArtists, key = { "w:" + it.id }) { a -> Card(a.name, if (a.fans > 0) "${"%,d".format(a.fans)} fans" else "Artist", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 110.dp, url = a.picture) }
                 }
             }
         }

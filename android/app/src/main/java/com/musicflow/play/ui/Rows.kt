@@ -148,6 +148,8 @@ fun Card(
     icon: androidx.compose.ui.graphics.vector.ImageVector = Ic.album,
     width: Dp = 158.dp,
     mosaic: List<Song> = emptyList(),
+    /** A cover found online, when there is no song on the phone. */
+    url: String = "",
 ) {
     val look = LocalTd.current
     val shape = if (round) CircleShape else RoundedCornerShape(look.radius - 8.dp)
@@ -159,7 +161,7 @@ fun Card(
                         for (c in 0 until 2) Art(mosaic[r * 2 + c], width / 2, Modifier.weight(1f), RoundedCornerShape(0.dp))
                     }
                 }
-            } else Art(song, width, Modifier.fillMaxSize(), shape, icon)
+            } else Art(song, width, Modifier.fillMaxSize(), shape, icon, url = url)
             if (look.style == com.musicflow.play.ui.theme.Style.LIQUID) Box(Modifier.fillMaxSize().clip(shape).border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .55f), Color.Transparent, Color.White.copy(alpha = .25f))), shape))
             if (onPlay != null) Box(
                 Modifier.align(if (round) Alignment.BottomCenter else Alignment.BottomEnd).padding(8.dp).size(40.dp)
