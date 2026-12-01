@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.0.2 — 2026-12-01 (Android)
+
+- **Fixed: downloads failing with "The page needs to be reloaded."** The YouTube reader (NewPipe Extractor) is
+  updated from 0.24.8 to 0.27.1, which follows YouTube's latest changes. A refused song is asked again twice (a
+  little later each time), then another upload of the same song is tried, and the error, if any, is in plain words.
+
 ## 2.4.0.1 — 2026-12-01 (Android)
 
 - **Fixed: downloaded songs that sounded strange in the first minutes.** YouTube sends its M4A in "fragments"

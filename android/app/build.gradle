@@ -152,6 +152,6 @@ dependencies {
     // Song info (tags) of every format, read and written in Kotlin.
     implementation 'net.jthink:jaudiotagger:3.0.1'
     // Online search and download (GitHub version only; the Play version hides it).
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.24.8'
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1'
 }
