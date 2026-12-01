@@ -3,6 +3,7 @@ package com.musicflow.play
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -154,11 +155,24 @@ class PlaybackService : MediaLibraryService() {
     private fun tick() {
         // A-B loop: back to A as soon as the music reaches B (checked often while a loop is on, rarely otherwise).
         scope.launch {
+            val ab = com.musicflow.play.player.AbLoop
+            var last: Pair<String, com.musicflow.play.player.AbLoop.Loop>? = null
+            var turns = 0
+            var before: androidx.media3.common.PlaybackParameters? = null
             while (isActive) {
-                val l = com.musicflow.play.player.AbLoop.playing
-                if (l != null && player.isPlaying && player.currentMediaItem?.mediaId == l.first) {
-                    val p = player.currentPosition
-                    if (p >= l.second.b) player.seekTo(l.second.a)
+                val l = ab.playing
+                if (l != last) { last = l; turns = 0 }
+                val here = l != null && player.currentMediaItem?.mediaId == l.first
+                // Slower while the loop plays (the voice keeps its pitch), back to normal after.
+                val want = if (here) ab.state.value.speed else 1f
+                if (here && want != 1f) {
+                    if (before == null) before = player.playbackParameters
+                    if (player.playbackParameters.speed != want) player.playbackParameters = androidx.media3.common.PlaybackParameters(want, before!!.pitch)
+                } else before?.let { player.playbackParameters = it; before = null }
+                if (here && player.isPlaying && player.currentPosition >= l!!.second.b) {
+                    turns++
+                    val times = ab.state.value.times
+                    if (times > 0 && turns >= times) ab.finished() else player.seekTo(l.second.a)
                 }
                 delay(if (l != null) 40 else 500)
             }
@@ -257,6 +271,16 @@ class PlaybackService : MediaLibraryService() {
         s.setCustomLayout(ImmutableList.of(favBtn, shuffleBtn))
     }
 
+    private var presses = 0
+    private val pressDone = Runnable {
+        val n = presses; presses = 0
+        when {
+            n >= 3 -> { player.seekToPrevious() }
+            n == 2 -> player.seekToNext()
+            else -> if (player.isPlaying) player.pause() else { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
+        }
+    }
+
     private val callback = object : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
@@ -277,6 +301,23 @@ class PlaybackService : MediaLibraryService() {
                 CMD_REPEAT -> player.repeatMode = (player.repeatMode + 1) % 3
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
+        /**
+         * The button of the headphones (and of a watch that sends it): 1 press = play/pause, 2 presses = next song,
+         * 3 presses = previous song.
+         */
+        override fun onMediaButtonEvent(session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent): Boolean {
+            if (!Td.prefs.headsetClicks.value) return false
+            val ev = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            ev ?: return false
+            if (ev.keyCode != android.view.KeyEvent.KEYCODE_HEADSETHOOK && ev.keyCode != android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return false
+            if (ev.action != android.view.KeyEvent.ACTION_DOWN || ev.repeatCount > 0) return true
+            presses++
+            main.removeCallbacks(pressDone)
+            main.postDelayed(pressDone, 450)
+            return true
         }
 
         /** Android Auto, the assistant and the system send songs by id only: they are found in the library. */

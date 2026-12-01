@@ -76,6 +76,10 @@ import com.musicflow.play.data.Song
 import com.musicflow.play.media.Artwork
 import com.musicflow.play.media.Lyrics
 import com.musicflow.play.player.AbLoop
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.interaction.DragInteraction
 import com.musicflow.play.media.LyricsStore
 import com.musicflow.play.ui.AppModel
@@ -231,6 +235,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             Spacer(Modifier.weight(1f))
             Txt("-" + fmtTime((dur - pos).coerceAtLeast(0)), Type.t2.copy(fontSize = 12.sp), look.muted)
         }
+        LoopRail(ps.uri, dur)
         LoopStrip(m, ps.uri)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -270,6 +275,15 @@ private fun LoopStrip(m: AppModel, uri: String) {
             }
             if (ab.loops.isEmpty()) Txt(if (ab.pendingA >= 0) "A at ${fmtTime(ab.pendingA)} · now B" else "Tap A at the start, B at the end (or a line of the lyrics)", Type.t2.copy(fontSize = 12.sp), look.muted)
         }
+        if (ab.active >= 0) {
+            // Slower loop (to learn a song) and number of turns before the music goes on.
+            Chip(when { ab.speed >= 1f -> "1×"; ab.speed >= .75f -> "0.75×"; else -> "0.5×" }, ab.speed < 1f, {
+                AbLoop.setSpeed(when { ab.speed >= 1f -> .75f; ab.speed >= .75f -> .5f; else -> 1f })
+            })
+            Chip(if (ab.times == 0) "∞" else "${ab.times}×", ab.times > 0, {
+                AbLoop.setTimes(when (ab.times) { 0 -> 2; 2 -> 4; 4 -> 8; else -> 0 })
+            })
+        }
         if (ab.editing) {
             val n = ab.nextNumber
             val aSet = ab.pendingA >= 0
@@ -286,6 +300,61 @@ private fun LoopStrip(m: AppModel, uri: String) {
             }
             IconBtn(Ic.check, { AbLoop.stopEditing() }, size = 36.dp)
         } else IconBtn(Ic.plus, { AbLoop.startEditing(uri) }, size = 36.dp)
+    }
+}
+
+/**
+ * The loops of the song on a thin rail under the progress bar: A and B of each loop are marked, and the handles
+ * of the loop playing can be moved with a finger.
+ */
+@Composable
+private fun LoopRail(uri: String, dur: Long) {
+    val look = LocalTd.current
+    val ab by AbLoop.state.collectAsStateWithLifecycle()
+    if (ab.uri != uri || ab.loops.isEmpty() || dur <= 0) return
+    // While a handle is dragged, the new place is shown here and saved when the finger is lifted.
+    var drag by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val st = rememberUpdatedState(ab)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(22.dp).pointerInput(dur) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val s = st.value
+            val loop = s.current ?: return@awaitEachGesture
+            val w = size.width.toFloat()
+            val ax = loop.a.toFloat() / dur * w; val bx = loop.b.toFloat() / dur * w
+            val which = when {
+                kotlin.math.abs(down.position.x - ax) < 40f -> 0
+                kotlin.math.abs(down.position.x - bx) < 40f -> 1
+                else -> return@awaitEachGesture
+            }
+            down.consume()
+            var a = loop.a; var b = loop.b
+            while (true) {
+                val e = awaitPointerEvent()
+                val ch = e.changes.firstOrNull() ?: break
+                if (!ch.pressed) break
+                val ms = (ch.position.x.coerceIn(0f, w) / w * dur).toLong()
+                if (which == 0) a = ms.coerceAtMost(b - 300) else b = ms.coerceAtLeast(a + 300)
+                drag = a to b
+                ch.consume()
+            }
+            AbLoop.adjust(s.active, a, b)
+            drag = null
+        }
+    }) {
+        val w = size.width; val h = size.height; val mid = h / 2
+        drawLine(look.muted.copy(alpha = .25f), Offset(0f, mid), Offset(w, mid), 2f)
+        ab.loops.forEachIndexed { i, l0 ->
+            val on = i == ab.active
+            val l = if (on) drag?.let { AbLoop.Loop(it.first, it.second) } ?: l0 else l0
+            val x1 = l.a.toFloat() / dur * w; val x2 = l.b.toFloat() / dur * w
+            val c = if (on) look.accent else look.muted.copy(alpha = .6f)
+            drawLine(c.copy(alpha = if (on) .55f else .35f), Offset(x1, mid), Offset(x2, mid), if (on) 6f else 4f, androidx.compose.ui.graphics.StrokeCap.Round)
+            for (x in listOf(x1, x2)) {
+                drawCircle(c, if (on) 9f else 5f, Offset(x, mid))
+                if (on) drawCircle(Color.White, 3.5f, Offset(x, mid))
+            }
+        }
     }
 }
 

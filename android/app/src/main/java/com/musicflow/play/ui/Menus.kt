@@ -140,7 +140,7 @@ fun Overlays(m: AppModel) {
                 close(); com.musicflow.play.player.AbLoop.startEditing(live.uri); m.nowOpen = true
                 m.say("Tap A at the start and B at the end")
             }
-            MenuItem(Ic.dj, "Load in the DJ mode") { close(); m.openDj(live, 0) }
+            if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Load in the DJ mode") { close(); m.openDj(live, 0) }
             MenuItem(Ic.edit, "Edit song info") { close(); m.editSong = live }
             MenuItem(Ic.up, "Share") {
                 close()

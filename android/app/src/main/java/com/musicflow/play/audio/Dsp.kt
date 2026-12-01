@@ -148,6 +148,9 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
     private var crushHold = DoubleArray(2); private var crushCount = 0
     private var gateClock = 0L
     private var preamp = 1.0
+    /** After a seek or a loop jump: a few milliseconds of fade in, so the sound does not start with a click. */
+    private var fadeLeft = 0
+    private var fadeLen = 1
 
     companion object {
         val EQ_FREQS = doubleArrayOf(31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
@@ -205,6 +208,7 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         val anyEq = !eqBands.all { it.bypass }
         for (fr in 0 until frames) {
             var mono = 0.0
+            val fade = if (fadeLeft > 0) { fadeLeft--; 1.0 - fadeLeft.toDouble() / fadeLen } else 1.0
             for (ch in 0 until channels) {
                 var x = inBuf.short.toDouble() / 32768.0
                 x *= preamp
@@ -249,7 +253,11 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
                     val g = if (phase < 0.5) 1.0 else 1.0 - gate * (1.0 - exp(-(phase - 0.5) * 40))
                     x *= g
                 }
-                if (abs(x) > 0.98) x = tanh(x)
+                // Soft limit: smooth above 0.9 and never past 1. (The old "tanh above 0.98" jumped from 0.98 to
+                // 0.76 at once: a crackle on every loud peak.)
+                val ax = abs(x)
+                if (ax > 0.9) x = (if (x < 0) -1.0 else 1.0) * (0.9 + 0.1 * tanh((ax - 0.9) / 0.1))
+                x *= fade
                 val v = (x * 32767.0).toInt().coerceIn(-32768, 32767)
                 out.putShort(v.toShort())
                 mono += x
@@ -273,6 +281,7 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         eqBands.forEach { it.reset() }; bass.reset(); low.reset(); mid.reset(); high.reset(); filt.reset(); filt2.reset()
         delay.fill(0f); flang.fill(0f); comb.forEach { it.fill(0f) }
         meter.silence()
+        fadeLen = (rate * 0.006).toInt().coerceAtLeast(1); fadeLeft = fadeLen
     }
 
     override fun onReset() { seen = -1 }

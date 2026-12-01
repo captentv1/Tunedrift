@@ -78,6 +78,9 @@ fun ListScreen(m: AppModel, r: Route) {
                 "top" -> { title = "Most played"; songs = lib.mostPlayed }
                 "recent" -> { title = "Recently added"; songs = lib.recentlyAdded }
                 "never" -> { title = "Never played"; songs = lib.neverPlayed }
+                "rated" -> { title = "Best rated"; songs = lib.topRated }
+                "forgotten" -> { title = "Forgotten gems"; songs = lib.forgotten }
+                "month" -> { title = "Added this month"; songs = lib.addedThisMonth }
                 else -> { title = "Played lately"; songs = lib.recentlyPlayed }
             }
             cover = songs.firstOrNull(); sub = plural(songs.size, "song")
@@ -101,7 +104,7 @@ fun ListScreen(m: AppModel, r: Route) {
                     IconBtn(Ic.edit, { m.prompt = Prompt("Rename the playlist", title, "Rename", "Name") { Td.repo.renamePlaylist(pid, it) } })
                     IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid); m.back() } })
                 } else if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
-                if (songs.isNotEmpty()) IconBtn(Ic.dj, { m.openDj(songs.first(), 0) })
+                if (songs.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(songs.first(), 0) })
             }
         }
         if (songs.isEmpty()) item { Empty(Ic.note, if (playlistId != null) "This playlist is empty. Add songs from their menu (⋮)." else "Nothing here yet.") }

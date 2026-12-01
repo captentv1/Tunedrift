@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -51,7 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -89,8 +94,11 @@ import kotlin.math.roundToInt
 
 private val Ink = Color(0xFFF2F5FF)
 private val Dim = Color(0xFFF2F5FF).copy(alpha = .55f)
-private val PanelBg = Color.White.copy(alpha = .055f)
-private val PanelLine = Color.White.copy(alpha = .10f)
+private val PanelBg = Color.White.copy(alpha = .06f)
+private val PanelLine = Color.White.copy(alpha = .12f)
+/** Liquid glass: a light frosted fill, brighter at the top, with a thin bright edge. */
+private val GlassFill = Brush.verticalGradient(listOf(Color.White.copy(alpha = .11f), Color.White.copy(alpha = .035f)))
+private val GlassEdge = Brush.verticalGradient(listOf(Color.White.copy(alpha = .32f), Color.White.copy(alpha = .05f)))
 private val HotColors = listOf(0xFFFF4F7B, 0xFF29E0E8, 0xFFFFC53D, 0xFF8C6BFF, 0xFF3DDC84, 0xFFFF8A3D, 0xFF4FA3FF, 0xFFE85CFF).map { Color(it) }
 
 private fun hex(s: String, fallback: Color) = try { Color(android.graphics.Color.parseColor(s)) } catch (e: Exception) { fallback }
@@ -98,8 +106,9 @@ private fun hex(s: String, fallback: Color) = try { Color(android.graphics.Color
 /** The DJ mode: waveforms on top, two turntables, the mixer in the middle, pads under each deck. */
 @Composable
 fun DjScreen(engine: DjEngine, onClose: () -> Unit) {
-    val colorA = remember { hex(Td.prefs.djAccentA.value, Color(0xFF29E0E8)) }
-    val colorB = remember { hex(Td.prefs.djAccentB.value, Color(0xFFFF4F7B)) }
+    val coverColors by Td.prefs.djCoverColors.state.collectAsStateWithLifecycle()
+    val colorA = deckColor(engine.a, hex(Td.prefs.djAccentA.value, Color(0xFF29E0E8)), coverColors)
+    val colorB = deckColor(engine.b, hex(Td.prefs.djAccentB.value, Color(0xFFFF4F7B)), coverColors)
     var loadTo by remember { mutableStateOf(-1) }
     var vinyl by remember { mutableStateOf(true) }
     val frame = remember { mutableLongStateOf(0L) }
@@ -111,6 +120,8 @@ fun DjScreen(engine: DjEngine, onClose: () -> Unit) {
         val compact = maxHeight < 400.dp
         val wide = maxWidth > 820.dp
         DjBackdrop(engine, colorA, colorB, frame)
+        CoverGlow(engine.a, Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(.5f))
+        CoverGlow(engine.b, Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(.5f))
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             TopBar(engine, vinyl, { vinyl = it }, onClose, frame)
             Spacer(Modifier.height(4.dp))
@@ -126,6 +137,10 @@ fun DjScreen(engine: DjEngine, onClose: () -> Unit) {
         }
         LoadSheet(loadTo, if (loadTo == 1) colorB else colorA, onPick = { s ->
             engine.deck(loadTo).load(s)
+            loadTo = -1
+        }, onTakeOver = { s, at ->
+            // The song playing in the app goes on in the deck, from the same moment.
+            engine.deck(loadTo).load(s, autoPlay = true, startMs = at)
             loadTo = -1
         }, onDismiss = { loadTo = -1 })
     }
@@ -145,14 +160,38 @@ private fun DjBackdrop(engine: DjEngine, a: Color, b: Color, frame: androidx.com
     }
 }
 
-private fun Modifier.panel(radius: Dp = 18.dp) = this.clip(RoundedCornerShape(radius)).background(PanelBg).border(1.dp, PanelLine, RoundedCornerShape(radius))
+private fun Modifier.panel(radius: Dp = 18.dp) = this.clip(RoundedCornerShape(radius)).background(GlassFill).border(1.dp, GlassEdge, RoundedCornerShape(radius))
+
+/** The color of a deck: the main color of its cover (made bright enough on black), or the chosen color. */
+@Composable
+private fun deckColor(deck: Deck, fallback: Color, fromCover: Boolean): Color {
+    val cover = rememberCover(deck.song, 96)
+    val target = remember(deck.song?.uri, cover, fromCover) {
+        val s = deck.song
+        if (!fromCover || s == null || cover == null) fallback else {
+            val c = com.musicflow.play.media.Artwork.mainColor(s.uri, cover.asAndroidBitmap())
+            val hsv = FloatArray(3); android.graphics.Color.colorToHSV(c, hsv)
+            hsv[1] = hsv[1].coerceIn(.45f, .9f); hsv[2] = hsv[2].coerceAtLeast(.85f)
+            Color(android.graphics.Color.HSVToColor(hsv))
+        }
+    }
+    return androidx.compose.animation.animateColorAsState(target, androidx.compose.animation.core.tween(700), label = "deck").value
+}
+
+/** The cover of a deck, very blurred behind its side of the screen (Android 12 and newer). */
+@Composable
+private fun CoverGlow(deck: Deck, modifier: Modifier) {
+    if (android.os.Build.VERSION.SDK_INT < 31) return
+    val cover = rememberCover(deck.song, 160) ?: return
+    Image(cover, null, modifier.graphicsLayer { alpha = .22f }.blur(60.dp), contentScale = ContentScale.Crop)
+}
 
 // ---------------------------------------------------------------- top bar
 
 @Composable
 private fun TopBar(engine: DjEngine, vinyl: Boolean, setVinyl: (Boolean) -> Unit, onClose: () -> Unit, frame: androidx.compose.runtime.State<Long>) {
     Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(PanelBg).press({ onClose() }), contentAlignment = Alignment.Center) { Ico(Ic.back, Ink, 18.dp) }
+        Box(Modifier.size(34.dp).clip(CircleShape).background(GlassFill).border(1.dp, GlassEdge, CircleShape).press({ onClose() }), contentAlignment = Alignment.Center) { Ico(Ic.back, Ink, 18.dp) }
         Txt("TUNEDRIFT", Type.wordmark.copy(fontSize = 12.sp), Ink.copy(alpha = .9f))
         Txt("DJ", Type.wordmark.copy(fontSize = 12.sp, fontWeight = FontWeight.Black), Color(0xFF29E0E8))
         Spacer(Modifier.width(4.dp))
@@ -174,8 +213,8 @@ private fun TopBar(engine: DjEngine, vinyl: Boolean, setVinyl: (Boolean) -> Unit
 private fun BarChip(text: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(28.dp).clip(RoundedCornerShape(50))
-            .background(if (on) Brush.horizontalGradient(listOf(Color(0xFF29E0E8), Color(0xFF8C6BFF))) else Brush.horizontalGradient(listOf(PanelBg, PanelBg)))
-            .border(1.dp, if (on) Color.Transparent else PanelLine, RoundedCornerShape(50))
+            .background(if (on) Brush.horizontalGradient(listOf(Color(0xFF29E0E8), Color(0xFF8C6BFF))) else GlassFill)
+            .border(1.dp, if (on) Brush.verticalGradient(listOf(Color.White.copy(alpha = .6f), Color.Transparent)) else GlassEdge, RoundedCornerShape(50))
             .press(onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Txt(text, Type.kicker.copy(fontSize = 10.sp), if (on) Color(0xFF05060C) else Ink) }
@@ -398,8 +437,15 @@ private fun Platter(deck: Deck, color: Color, vinyl: Boolean, frame: androidx.co
                 deck.spin = (deck.spin + deg + 360f) % 360f
                 if (scratch || !deck.player.isPlaying) {
                     // One turn of the record = 1.8 s of music, as a real 33 rpm record.
-                    pending += deg / 360f * 1800f
-                    if (ch.uptimeMillis - lastSeek > 35 && abs(pending) >= 1f) { deck.scratchBy(pending.toLong()); pending = 0f; lastSeek = ch.uptimeMillis }
+                    val ms = deg / 360f * 1800f
+                    if (ms >= 0f && scratch) {
+                        // Forward: the music plays at the speed of the hand (smooth, no jumps).
+                        deck.scratchSpeed(ms / dt * 1000f)
+                    } else {
+                        if (scratch) deck.scratchSpeed(0f)
+                        pending += ms
+                        if (ch.uptimeMillis - lastSeek > 60 && abs(pending) >= 1f) { deck.scratchBy(pending.toLong()); pending = 0f; lastSeek = ch.uptimeMillis }
+                    }
                 } else deck.jogNudge(deg / dt * 0.12f)
                 ch.consume()
             }
@@ -506,10 +552,14 @@ private fun Pads(engine: DjEngine, deck: Deck, color: Color, tab: Int, height: D
 
 @Composable
 private fun RowScope.Pad(text: String, color: Color, on: Boolean, height: Dp, onClick: () -> Unit, onLong: (() -> Unit)? = null) {
+    val shape = RoundedCornerShape(11.dp)
     Box(
-        Modifier.weight(1f).height(height).clip(RoundedCornerShape(9.dp))
-            .background(if (on) color.copy(alpha = .85f) else color.copy(alpha = .10f))
-            .border(1.dp, color.copy(alpha = if (on) 1f else .45f), RoundedCornerShape(9.dp))
+        Modifier.weight(1f).height(height)
+            .then(if (on) Modifier.shadow(10.dp, shape, ambientColor = color, spotColor = color) else Modifier)
+            .clip(shape)
+            .background(if (on) Brush.verticalGradient(listOf(color, color.copy(alpha = .75f)))
+                else Brush.verticalGradient(listOf(color.copy(alpha = .20f), color.copy(alpha = .06f))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (on) .7f else .28f), color.copy(alpha = .35f))), shape)
             .press(onClick, onLong, scaleTo = .9f),
         contentAlignment = Alignment.Center,
     ) { Txt(text, Type.kicker.copy(fontSize = 10.sp, fontWeight = FontWeight.Black), if (on) Color(0xFF05060C) else color, maxLines = 1) }
@@ -625,8 +675,10 @@ private fun CrossFader(engine: DjEngine, ca: Color, cb: Color, modifier: Modifie
 // ---------------------------------------------------------------- loading songs
 
 @Composable
-private fun LoadSheet(deck: Int, color: Color, onPick: (Song) -> Unit, onDismiss: () -> Unit) {
+private fun LoadSheet(deck: Int, color: Color, onPick: (Song) -> Unit, onTakeOver: (Song, Long) -> Unit, onDismiss: () -> Unit) {
     val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    val lists by Td.repo.playlists.collectAsStateWithLifecycle()
     var q by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("all") }
     Box(Modifier.fillMaxSize()) {
@@ -644,14 +696,37 @@ private fun LoadSheet(deck: Int, color: Color, onPick: (Song) -> Unit, onDismiss
                     Txt("Load to deck ${if (deck == 1) "B" else "A"}", Type.h2.copy(fontSize = 17.sp), color, Modifier.weight(1f))
                     Box(Modifier.size(32.dp).clip(CircleShape).press(onDismiss), contentAlignment = Alignment.Center) { Ico(Ic.close, Ink, 18.dp) }
                 }
+                lib.byUri[ps.uri]?.let { now ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = .16f)).border(1.dp, color.copy(alpha = .5f), RoundedCornerShape(14.dp))
+                        .clickable { onTakeOver(now, Td.player.position) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Art(now, 34.dp, shape = RoundedCornerShape(8.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Txt("Take the song playing", Type.kicker.copy(fontSize = 9.sp), color)
+                            Txt(now.title, Type.t1.copy(fontSize = 13.sp), Ink)
+                        }
+                        Ico(Ic.play, color, 18.dp)
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Field(q, { q = it }, "Search a song", icon = Ic.search)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((id, label) in listOf("all" to "All", "fav" to "Favorites", "top" to "Most played", "new" to "New")) BarChip(label, kind == id) { kind = id }
+                    for ((id, label) in listOf("all" to "All", "fav" to "Favorites", "top" to "Most played", "new" to "New", "queue" to "Queue")) BarChip(label, kind == id) { kind = id }
+                }
+                if (lists.isNotEmpty()) Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (p in lists) BarChip(p.name, kind == "pl${p.id}") { kind = "pl${p.id}" }
                 }
                 Spacer(Modifier.height(6.dp))
-                val base = when (kind) { "fav" -> lib.favorites; "top" -> lib.mostPlayed; "new" -> lib.recentlyAdded; else -> lib.songs.sortedBy { it.title.lowercase() } }
+                val base = when {
+                    kind == "fav" -> lib.favorites
+                    kind == "top" -> lib.mostPlayed
+                    kind == "new" -> lib.recentlyAdded
+                    kind == "queue" -> ps.queue.mapNotNull { lib.byUri[it] }
+                    kind.startsWith("pl") -> lists.firstOrNull { "pl${it.id}" == kind }?.songs.orEmpty()
+                    else -> lib.songs.sortedBy { it.title.lowercase() }
+                }
                 val list = if (q.isBlank()) base else lib.search(q).filter { s -> kind == "all" || base.any { it.uri == s.uri } }
                 if (list.isEmpty()) Txt("No song here", Type.t2, Dim, Modifier.padding(16.dp))
                 LazyColumn(Modifier.weight(1f)) {
