@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.1.0 — 2026-12-01 (Android)
+## 2.7.2.0 — 2026-12-01 (Android)
 
 Library and playlists: what Tunedrift 1.x had and the native app had lost.
 
@@ -17,6 +17,32 @@ Library and playlists: what Tunedrift 1.x had and the native app had lost.
 - **More sorts** in Library → Songs: year, genre, recently played and rating, as in 1.x. An artist's page lists
   the songs by album, a genre page by artist.
 - **Go to each artist** of a song ("A feat. B & C": up to 3) from its menu and from the player screen.
+## 2.7.0.2 — 2026-12-01 (Android)
+
+- **Fixed: "Play" from a widget, a shortcut or the headphones did nothing once the queue had played to its end.**
+  The queue now starts over.
+
+## 2.7.0.1 — 2026-12-01 (Android)
+
+- **Fixed: downloads stuck on "queued".** A song added just as the previous downloads ended was never started.
+  Only the songs really downloading show "Starting" now (the others wait as queued, up to the "at once" setting),
+  the same song added twice is downloaded once, and a piece of a download that fails (a short network cut, a busy
+  server) is asked again; when YouTube's address expires halfway, a fresh one is taken and the download restarts.
+- **Fixed: songs played without downloading stopping after a pause.** Their address expires after a few hours:
+  a fresh one is asked and the song goes on at the same second, instead of an error.
+- **Lyrics for songs played without downloading** (and for the songs of imported playlists played from the
+  internet), synced like the others (found by title, artist and length).
+- **Fixed: buttons doing nothing** after Android stopped the player in the background: the app connects again
+  at the next tap.
+- **Fixed: Play on headphones, a car or the lock screen with the app closed** did nothing right after the phone
+  started (the library was not read yet): the last queue comes back, or all the songs shuffled.
+- The queue kept between sessions skips the songs played from the internet (their address does not last) and
+  comes back on the right song even when a song of it was deleted. Songs played from the internet no longer add
+  "unknown" entries to the statistics.
+- **Faster search and start:** online results come by themselves a moment after typing (no Enter needed), a
+  search typed again answers at once, and the first results are made ready to play while you look at them. A tap
+  on a song found online no longer makes a second search before playing (a second or two saved every time).
+- The cover of a song played without downloading also comes from the player itself when it was not kept.
 ## 2.7.0.0 — 2026-12-01 (Android)
 
 - **Dynamic playlists (GitHub version):** a playlist imported from Spotify (link or your account), Deezer or

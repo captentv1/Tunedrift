@@ -52,7 +52,15 @@ class PlayerConnection(private val ctx: Context) {
         if (controller != null || connecting != null) return
         val d = CompletableDeferred<MediaController>()
         connecting = d
-        val future = MediaController.Builder(ctx, SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))).buildAsync()
+        val future = MediaController.Builder(ctx, SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java)))
+            // The player service was stopped (by Android, or after a long pause): the link is dropped, and the next
+            // tap connects again (before, every button did nothing until the app was restarted).
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(c: MediaController) {
+                    if (controller === c) { controller = null; connecting = null }
+                }
+            })
+            .buildAsync()
         future.addListener({
             try {
                 val c = future.get()
@@ -68,7 +76,11 @@ class PlayerConnection(private val ctx: Context) {
     }
 
     private fun withPlayer(block: (MediaController) -> Unit) {
-        controller?.let { block(it); return }
+        controller?.let { c ->
+            if (c.isConnected) { block(c); return }
+            controller = null; connecting = null
+            try { c.release() } catch (e: Exception) { }
+        }
         connect()
         scope.launch { try { block(connecting!!.await()) } catch (e: Exception) { } }
     }
@@ -130,12 +142,15 @@ class PlayerConnection(private val ctx: Context) {
     /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
     /** Covers of the songs played from the internet (by their address): shown by the player screens. */
     val streamCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Their length in seconds (to find their lyrics), by their address. */
+    val streamSeconds = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /** The cover found online of a song that is not a file of the phone ("" if none). */
     fun webCover(uri: String): String = streamCovers[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.cover.orEmpty()
 
-    fun playStream(url: String, title: String, artist: String, album: String, cover: String) = withPlayer { c ->
+    fun playStream(url: String, title: String, artist: String, album: String, cover: String, durationSec: Int = 0) = withPlayer { c ->
         if (cover.isNotEmpty()) streamCovers[url] = cover
+        if (durationSec > 0) streamSeconds[url] = durationSec
         val uri = android.net.Uri.parse(url)
         val item = androidx.media3.common.MediaItem.Builder().setMediaId(url).setUri(uri)
             .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
