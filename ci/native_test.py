@@ -178,8 +178,8 @@ adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 time.sleep(2)
 
 # 6. Swipe the app away while it plays: the music must go on.
-# A fresh queue of every song (the one left by the steps above can be a few seconds from its end: it would end,
-# rightly, while the test waits).
+# A fresh queue: after the steps above the old one can be on its last seconds, and its end (state "stopped" at
+# the song's length) was taken for the service being killed.
 adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "shuffleall", check=False)
 # The music must really be playing (and its notification up, which keeps the service alive) before the app is
 # swiped away: on a slow emulator 3 seconds were sometimes not enough, and the test then killed a paused app.
