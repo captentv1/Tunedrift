@@ -331,6 +331,12 @@ class PlaybackService : MediaLibraryService() {
 
     // ---- Buttons of the notification: favorite, shuffle, repeat ----
 
+    /** The queue played to its end: go back to its first song, so Play plays again. */
+    private fun restartIfEnded() {
+        if (player.playbackState == Player.STATE_ENDED && player.mediaItemCount > 0)
+            player.seekTo(if (player.shuffleModeEnabled) player.currentTimeline.getFirstWindowIndex(true) else 0, 0L)
+    }
+
     private fun currentSong(): Song? = Td.repo.library.value.byUri[player.currentMediaItem?.mediaId ?: ""]
 
     private fun updateButtons() {
@@ -498,9 +504,10 @@ class PlaybackService : MediaLibraryService() {
             player.prepare(); player.play()
         }
         when (cmd) {
-            "play" -> { if (player.mediaItemCount == 0) start(lib.songs, true) else { player.prepare(); player.play() } }
+            // At the end of the queue, Play starts it again from the first song (it did nothing).
+            "play" -> { if (player.mediaItemCount == 0) start(lib.songs, true) else { restartIfEnded(); player.prepare(); player.play() } }
             "pause" -> player.pause()
-            "toggle" -> if (player.isPlaying) player.pause() else { player.prepare(); player.play() }
+            "toggle" -> if (player.isPlaying) player.pause() else { restartIfEnded(); player.prepare(); player.play() }
             "next" -> player.seekToNextMediaItem()
             "back10" -> player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
             "fwd10" -> player.seekTo(player.currentPosition + 10_000)

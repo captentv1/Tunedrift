@@ -18,6 +18,7 @@ Library and playlists: what Tunedrift 1.x had and the native app had lost.
   the songs by album, a genre page by artist.
 - **Go to each artist** of a song ("A feat. B & C": up to 3) from its menu and from the player screen.
 ## 2.7.0.0 — 2026-12-01 (Android)
+- Fixed: at the end of the queue, Play (widget, notification, headset) did nothing; it now starts the queue again.
 
 - **Dynamic playlists (GitHub version):** a playlist imported from Spotify (link or your account), Deezer or
   YouTube now shows in the library **with every song**, in the source's order, not only the ones already on the
