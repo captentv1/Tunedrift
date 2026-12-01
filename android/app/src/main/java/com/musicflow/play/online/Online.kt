@@ -391,7 +391,11 @@ object Online {
                 LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, album, "", "", 0, 0, seconds * 1000L, "", "", 0, 0, false, 0, 0, 0))
                     .firstOrNull { it.synced || !p.lyricsSyncedOnly.value }?.toLrc()
             } catch (e: Exception) { null } else null
-            val cover = if (!p.dlCover.value) null else listOf(dz?.cover.orEmpty(), s.cover, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty())
+            val cover = if (!p.dlCover.value) null else listOf(dz?.cover.orEmpty(),
+                    // The album's square cover rather than YouTube's 16:9 picture with black bars.
+                    s.cover.takeUnless { isVideoPicture(it) }.orEmpty(),
+                    if (dz == null) com.musicflow.play.media.Covers.url(title, artist, album, seconds) else "",
+                    s.cover, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty())
                 .filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { u ->
                     try { http.newCall(okhttp3.Request.Builder().url(u).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size > 1000 } else null } } catch (e: Exception) { null }
                 }
@@ -571,6 +575,8 @@ object Online {
             else -> m.take(120)
         }
     }
+
+    private fun isVideoPicture(u: String) = u.contains("ytimg.com") || u.contains("googleusercontent.com") || u.contains("ggpht.com")
 
     private fun safe(s: String) = s.replace(Regex("""[\\/:*?"<>|]"""), " ").replace(Regex("\\s+"), " ").trim().take(150)
 
