@@ -93,6 +93,11 @@ for i in range(5):
     adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "next", check=False)
     time.sleep(4)
     s, p = session()
+    print(f"song {i + 2}: session state {s}, position {p}")
+    if not (s == 3 and p > 0):
+        # What the player said (errors, a song skipped), to know why.
+        print(adb("logcat", "-d", "-t", "300", "-s", "Tunedrift:*", "ExoPlayerImpl:*", "MediaSessionLegacyStub:*", "AndroidRuntime:*", check=False)[-4000:])
+        print(adb("shell", "dumpsys", "media_session", check=False)[-3000:])
     check(s == 3 and p > 0, f"song {i + 2} plays")
 
 # 3b. Covers: the test songs have no picture in their files; the cover is found online (Deezer) and given to
