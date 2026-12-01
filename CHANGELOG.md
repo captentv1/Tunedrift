@@ -7,7 +7,9 @@
   them. Every download is now rewritten as a normal M4A (same sound, nothing re-encoded) before its info and
   cover are written. The songs downloaded before are checked and repaired once, by themselves, at the next start.
 - A download whose server ignored the parts asked for is downloaded again in one go (never a mix of pieces).
-- Songs start faster: the music begins as soon as half a second of sound is ready.
+- **Fixed: a strange sound in the first seconds of some songs (FLAC, hi-res).** The sound buffer is twice as
+  deep (0.5 to 1.5 s): when a song starts the phone is busy (cover, colors, widgets, lyrics) and big files could
+  run dry for a moment. The tests now play a hi-res FLAC (24 bits, 96 kHz) and a fragmented M4A too.
 
 ## 2.4.0.0 — 2026-12-01 (Android)
 
