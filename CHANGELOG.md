@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.1.0 — 2026-12-01 (Android)
+## 2.6.1.0 — 2026-12-01 (Android)
 
 - **A cover everywhere, for every song.** A song with no picture in its file (many downloads, FLAC files, songs
   copied from a computer) now gets its cover from the internet (Deezer, by title and artist, then by album), kept
@@ -15,6 +15,22 @@
   one at once, in the background, with the progress shown (and a Stop button).
 - A cover that could not load (no network for a moment) is tried again instead of staying a music note until the
   app restarts.
+
+## 2.6.0.0 — 2026-12-01 (Android)
+
+- **The download formats of Tunedrift 1.x are back, and more (GitHub version):** AAC and Opus kept as YouTube
+  gives them (fastest), **MP3 320, 256, 192 and 128 kbps, AAC 256, FLAC, ALAC (Apple Lossless) and WAV**,
+  converted on the phone with FFmpeg as in 1.x. Each format shows what it is for and about how big a song will be.
+  For FLAC, ALAC and WAV: the sample rate of the source (48 kHz, nothing resampled) or 44.1 kHz (CD).
+- **Fixed: the format chosen in the settings was ignored** (every song came as M4A).
+- **The download options of 1.x are back:** one folder per imported playlist, the playlist also written as a
+  .m3u8 file (Samsung Music and other players see it), silences cut at the start and the end, the lyrics in the
+  file and/or as a .lrc file, album info (album, album artist, track number, year, genre) and the full-size cover
+  from Deezer, "(feat. X)" moved to the artist, TITLES IN CAPITALS fixed, versions of the wrong length (live,
+  extended) refused, songs already on the phone skipped or downloaded again.
+- **New download options:** same loudness for every song (never saturated), the best sound or a data saver
+  stream, Wi-Fi only, and the file names (Artist - Title, Title - Artist or Title).
+- If a conversion fails on a phone, the song is kept in its original format instead of being lost.
 
 ## 2.5.0.1 — 2026-12-01 (Android)
 

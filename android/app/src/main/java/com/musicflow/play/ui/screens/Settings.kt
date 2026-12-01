@@ -474,20 +474,99 @@ private fun LyricsSection(m: AppModel) {
 private fun DownloadsSection(m: AppModel) {
     val look = LocalTd.current
     val p = Td.prefs
-    val fmt by p.dlFormat.state.collectAsStateWithLifecycle()
+    val fmtId by p.dlFormat.state.collectAsStateWithLifecycle()
     val folder by p.dlFolder.state.collectAsStateWithLifecycle()
     val lyr by p.dlLyrics.state.collectAsStateWithLifecycle()
+    val lrc by p.dlLrcFile.state.collectAsStateWithLifecycle()
     val par by p.dlParallel.state.collectAsStateWithLifecycle()
-    Panel(title = "Downloads") {
+    val source by p.dlSource.state.collectAsStateWithLifecycle()
+    val rate by p.dlSampleRate.state.collectAsStateWithLifecycle()
+    val trim by p.dlTrimSilence.state.collectAsStateWithLifecycle()
+    val loud by p.dlSameLoudness.state.collectAsStateWithLifecycle()
+    val cover by p.dlCover.state.collectAsStateWithLifecycle()
+    val albumInfo by p.dlAlbumInfo.state.collectAsStateWithLifecycle()
+    val feat by p.dlFeatToArtist.state.collectAsStateWithLifecycle()
+    val case by p.dlFixCase.state.collectAsStateWithLifecycle()
+    val len by p.dlCheckLength.state.collectAsStateWithLifecycle()
+    val skip by p.dlSkipExisting.state.collectAsStateWithLifecycle()
+    val subs by p.dlSubfolders.state.collectAsStateWithLifecycle()
+    val m3u by p.dlM3u.state.collectAsStateWithLifecycle()
+    val naming by p.dlNaming.state.collectAsStateWithLifecycle()
+    val wifi by p.dlWifiOnly.state.collectAsStateWithLifecycle()
+    val fmt = com.musicflow.play.online.Formats.of(fmtId)
+
+    Panel(title = "Download format") {
         Txt("Search online from the search screen and download with one tap; import playlists from the Import tab.", Type.t2, look.muted, maxLines = 3)
         Spacer(Modifier.height(10.dp))
-        Kicker("Format")
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("M4A (AAC)", fmt == "m4a", { p.dlFormat.value = "m4a" })
-            Chip("Opus (WebM)", fmt == "opus", { p.dlFormat.value = "opus" })
+        Kicker("Original (no conversion)")
+        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (f in com.musicflow.play.online.Formats.all.filter { !it.converted }) Chip(f.label, fmt.id == f.id, { p.dlFormat.value = f.id })
         }
+        Kicker("Compressed")
+        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (f in com.musicflow.play.online.Formats.all.filter { it.converted && !it.lossless }) Chip(f.label, fmt.id == f.id, { p.dlFormat.value = f.id })
+        }
+        Kicker("Lossless")
+        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (f in com.musicflow.play.online.Formats.all.filter { it.lossless }) Chip(f.label, fmt.id == f.id, { p.dlFormat.value = f.id })
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp).glass(look, RoundedCornerShape(18.dp)).padding(14.dp)) {
+            Column {
+                Txt(fmt.label + " · ." + fmt.ext, Type.body, look.ink, weight = FontWeight.SemiBold)
+                Txt(fmt.about, Type.t2, look.muted, maxLines = 4)
+                Txt("About %.0f MB for a 4-minute song".format(java.util.Locale.US, fmt.mbPer4Min * (if (fmt.lossless && rate == 44100) 0.92 else 1.0)) +
+                    if (fmt.converted) " · converted on the phone" else " · fastest", Type.t2, look.muted, maxLines = 2)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        SettingRow("Sound downloaded", if (source == "saver") "Data saver: the smallest stream (less mobile data, a bit less detail)." else "Best: the best sound YouTube has for the song.", Ic.wave)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Best", source != "saver", { p.dlSource.value = "best" })
+            Chip("Data saver", source == "saver", { p.dlSource.value = "saver" })
+        }
+        if (fmt.lossless) {
+            Spacer(Modifier.height(6.dp))
+            SettingRow("Sample rate", if (rate == 44100) "44.1 kHz, like a CD (a bit smaller)." else "As the source (48 kHz): nothing resampled, the most faithful.", Ic.eq)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("As the source", rate != 44100, { p.dlSampleRate.value = 0 })
+                Chip("44.1 kHz (CD)", rate == 44100, { p.dlSampleRate.value = 44100 })
+            }
+        }
+    }
+
+    Panel(title = "Sound of downloaded songs") {
+        Txt(if (fmt.converted) "Applied while converting." else "Only for the converted formats (MP3, AAC 256, FLAC, ALAC, WAV): the original formats are kept as they are.", Type.t2, look.muted, maxLines = 3)
+        Spacer(Modifier.height(6.dp))
+        ToggleRow("Cut silences", "Removes the silence at the start and at the end of each song (quiet intros are kept).", trim, Ic.bolt) { p.dlTrimSilence.value = it }
+        ToggleRow("Same loudness", "Every song at about the same volume, like the streaming apps, and never saturated.", loud, Ic.vol) { p.dlSameLoudness.value = it }
+    }
+
+    Panel(title = "Song info") {
+        ToggleRow("Cover", "The album cover (Deezer, up to 1000 × 1000) written into the file.", cover, Ic.album) { p.dlCover.value = it }
+        ToggleRow("Album info", "Album, album artist, track number, year and genre, from Deezer (only when it is surely the same song).", albumInfo, Ic.info) { p.dlAlbumInfo.value = it }
+        ToggleRow("Lyrics in the file", "Synced lyrics from LRCLIB written into the song.", lyr, Ic.lyrics) { p.dlLyrics.value = it }
+        ToggleRow("Lyrics file (.lrc)", "Also saved next to the song, for other players (needs access to all files on some phones).", lrc, Ic.lyrics) { p.dlLrcFile.value = it }
+        ToggleRow("“feat.” in the artist", "“Song (feat. X)” becomes “Song” by “Artist, X”.", feat, Ic.person) { p.dlFeatToArtist.value = it }
+        ToggleRow("Fix capitals", "TITLES IN CAPITALS or all in lowercase are written as Normal Titles.", case, Ic.edit) { p.dlFixCase.value = it }
+        ToggleRow("Check the length", "A version much longer or shorter than the song (live, extended, a clip with an intro) is not taken.", len, Ic.timer) { p.dlCheckLength.value = it }
+    }
+
+    Panel(title = "Files and folders") {
         SettingRow("Folder", folder, Ic.folder, { m.prompt = com.musicflow.play.ui.Prompt("Download folder", folder, "Save", "Music/Tunedrift") { p.dlFolder.value = it.trim('/').ifEmpty { "Music/Tunedrift" } } })
-        ToggleRow("Add the lyrics", "Synced lyrics from LRCLIB saved with each song.", lyr, Ic.lyrics) { p.dlLyrics.value = it }
+        SettingRow("File names", when (naming) { "title-artist" -> "Title - Artist"; "title" -> "Title"; else -> "Artist - Title" }, Ic.edit)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Artist - Title", naming == "artist-title", { p.dlNaming.value = "artist-title" })
+            Chip("Title - Artist", naming == "title-artist", { p.dlNaming.value = "title-artist" })
+            Chip("Title", naming == "title", { p.dlNaming.value = "title" })
+        }
+        Spacer(Modifier.height(6.dp))
+        ToggleRow("One folder per playlist", "Each imported playlist goes into its own folder inside this one.", subs, Ic.folder) { p.dlSubfolders.value = it }
+        ToggleRow("Playlist file (.m3u8)", "An imported playlist is also written as a file: Samsung Music and other players see it.", m3u, Ic.list) { p.dlM3u.value = it }
+        ToggleRow("Skip songs already on the phone", "They are only added to the playlist, never downloaded twice. Off: downloaded again.", skip, Ic.check) { p.dlSkipExisting.value = it }
+    }
+
+    Panel(title = "Speed and data") {
+        ToggleRow("Wi-Fi only", "Downloads wait for Wi-Fi: no mobile data used.", wifi, Ic.download) { p.dlWifiOnly.value = it }
         SettingRow("At the same time", plural(par, "download"), Ic.download)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in 1..4) Chip("$n", par == n, { p.dlParallel.value = n }) }
     }
