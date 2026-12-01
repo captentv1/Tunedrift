@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.3.0.0 — 2026-12-01 (Android)
+
+- **DJ mode, redesigned:** frosted glass panels and pads that glow, each deck in the colors of its song's cover
+  (Settings → DJ mode), the covers glowing behind the decks. Load a deck from a playlist or the queue, or take
+  the song playing in the app where it is. **DJ mode can be hidden:** Settings → DJ mode → off, and the DJ
+  button leaves the main screen and the menus.
+- **Cleaner sound (everywhere):** the limiter that made loud peaks crackle is replaced by a smooth one, and every
+  jump (seek, loop, cue) starts with a tiny fade instead of a click. DJ loops now jump at the exact end of the
+  loop inside the player (no late jump, no gap), IN/OUT snap to the beat, holding the record stops it cleanly,
+  and scratching forward plays at the speed of the hand. A deck that starts pauses the music of the app.
+- **A-B loops, more:** loops are saved with the song, can play slower (0.75× or 0.5×, same pitch) and stop after
+  2, 4 or 8 turns; their A and B handles show on a rail under the progress bar and move with a finger.
+- **Lyrics:** the line being sung fills up word by word (karaoke); a timing setting per song (±0.5 s) for lyrics
+  that come too early or too late; long-press a line to share it as a picture with the cover.
+- **New widgets:** Lyrics (the line being sung and the next one), Played lately (the last four songs) and
+  Playlists (four playlists), all in the colors of the song.
+- **Stats:** your week, month, year: listening time, top artists, top songs, genres, and a recap card.
+- **Smart lists:** Best rated, Forgotten gems (loved once, not heard for 3 months), Added this month, and a
+  **Duplicates** page that keeps the best copy of each song.
+- **Headphone button:** 2 presses for the next song, 3 for the previous one (Settings → Playback).
+
 ## 2.2.0.0 — 2026-12-01 (Android)
 
 - **Widgets in the colors of the song:** every widget now takes its background from the cover playing (its

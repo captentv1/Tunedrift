@@ -25,6 +25,8 @@ sealed interface Route {
     /** favorites, top, recent, never, played */
     data class Smart(val kind: String) : Route
     data class Genre(val name: String) : Route
+    data object Stats : Route
+    data object Duplicates : Route
 }
 
 data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)

@@ -125,6 +125,8 @@ private fun Page(m: AppModel, r: Route) {
         Route.Import -> ImportScreen(m)
         Route.Search -> SearchScreen(m)
         is Route.Settings -> SettingsScreen(m, r.section)
+        Route.Stats -> com.musicflow.play.ui.screens.StatsScreen(m)
+        Route.Duplicates -> com.musicflow.play.ui.screens.DuplicatesScreen(m)
         else -> ListScreen(m, r)
     }
 }
@@ -151,7 +153,7 @@ private fun TopBar(m: AppModel, wide: Boolean) {
         if (m.stack.size > 1) IconBtn(Ic.back, { m.back() })
         if (!wide) Wordmark(Modifier.padding(start = 4.dp).press({ m.tab(Route.Home) }))
         Spacer(Modifier.weight(1f))
-        IconBtn(Ic.dj, { m.openDj(null, 0) })
+        if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(null, 0) })
         IconBtn(Ic.search, { m.go(Route.Search) }, on = m.route == Route.Search)
         IconBtn(Ic.gear, { m.go(Route.Settings()) }, on = m.route is Route.Settings)
     }
@@ -167,7 +169,7 @@ private fun tabs(): List<Tab> = buildList {
 }
 
 private fun tabOf(r: Route): Route = when (r) {
-    is Route.Artist, is Route.Album, is Route.Folder, is Route.Smart, is Route.Genre -> Route.Library
+    is Route.Artist, is Route.Album, is Route.Folder, is Route.Smart, is Route.Genre, Route.Stats, Route.Duplicates -> Route.Library
     is Route.Playlist -> Route.Playlists
     else -> r
 }
@@ -224,7 +226,7 @@ private fun SideNav(m: AppModel) {
             }
         }
         Spacer(Modifier.weight(1f))
-        Row(
+        if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(look.accentBrush).press({ m.openDj(null, 0) }).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) { Ico(Ic.dj, Color.White); Txt("DJ mode", Type.button, Color.White) }

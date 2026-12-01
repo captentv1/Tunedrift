@@ -21,6 +21,10 @@ object AbLoop {
         val pendingA: Long = -1L,
         /** The A and B buttons are shown. */
         val editing: Boolean = false,
+        /** Speed of the music while a loop plays (0.5…1, the voice keeps its pitch). */
+        val speed: Float = 1f,
+        /** Turns before the music goes on past B (0 = forever). */
+        val times: Int = 0,
     ) {
         val current: Loop? get() = loops.getOrNull(active)
         /** The number of the loop being made: 1 for A1/B1, 2 for A2/B2… */
@@ -28,6 +32,34 @@ object AbLoop {
     }
 
     private val perSong = HashMap<String, List<Loop>>()
+    private var loaded = false
+
+    /** The loops are kept in a small file, so they are still there after the app is closed. */
+    private fun file() = java.io.File(com.musicflow.play.Td.app.filesDir, "loops.json")
+
+    private fun loadOnce() {
+        if (loaded) return
+        loaded = true
+        try {
+            val f = file(); if (!f.isFile) return
+            val o = org.json.JSONObject(f.readText())
+            for (k in o.keys()) {
+                val arr = o.getJSONArray(k)
+                perSong[k] = (0 until arr.length()).map { arr.getJSONArray(it).let { p -> Loop(p.getLong(0), p.getLong(1)) } }
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun saveAll() {
+        val snapshot = perSong.filterValues { it.isNotEmpty() }
+        Thread {
+            try {
+                val o = org.json.JSONObject()
+                for ((k, v) in snapshot) o.put(k, org.json.JSONArray(v.map { org.json.JSONArray(listOf(it.a, it.b)) }))
+                file().writeText(o.toString())
+            } catch (e: Exception) { }
+        }.start()
+    }
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
@@ -36,16 +68,20 @@ object AbLoop {
         private set
 
     private fun set(s: State) {
+        loadOnce()
+        val changed = perSong[s.uri].orEmpty() != s.loops
         _state.value = s
         perSong[s.uri] = s.loops
         playing = s.current?.let { s.uri to it }
+        if (changed) saveAll()
     }
 
     /** The song changed: show its loops (none play until one is picked again). */
     @Synchronized fun songChanged(uri: String) {
         val s = _state.value
         if (s.uri == uri) return
-        set(State(uri = uri, loops = perSong[uri].orEmpty(), editing = false))
+        loadOnce()
+        set(State(uri = uri, loops = perSong[uri].orEmpty(), editing = false, speed = s.speed, times = s.times))
     }
 
     @Synchronized fun startEditing(uri: String) {
@@ -82,4 +118,17 @@ object AbLoop {
     }
 
     @Synchronized fun clear() = set(_state.value.copy(loops = emptyList(), active = -1, pendingA = -1L))
+
+    /** The loop reached its number of turns: the music goes on. */
+    @Synchronized fun finished() = set(_state.value.copy(active = -1))
+
+    @Synchronized fun setSpeed(v: Float) = set(_state.value.copy(speed = v.coerceIn(0.5f, 1f)))
+    @Synchronized fun setTimes(n: Int) = set(_state.value.copy(times = n.coerceAtLeast(0)))
+
+    /** Moves A or B of loop [i] (from the handles on the loop rail). */
+    @Synchronized fun adjust(i: Int, a: Long, b: Long) {
+        val s = _state.value
+        if (i !in s.loops.indices || b - a < 300) return
+        set(s.copy(loops = s.loops.mapIndexed { k, l -> if (k == i) Loop(a.coerceAtLeast(0), b) else l }))
+    }
 }

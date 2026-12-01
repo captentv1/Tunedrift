@@ -66,7 +66,8 @@ fun HomeScreen(m: AppModel) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Tile("Shuffle everything", plural(lib.songs.size, "song"), Ic.shuffle, { Td.player.play(lib.songs, 0, true) }, Modifier.weight(1f), big = true)
-                    Tile("DJ mode", "Two decks, mix", Ic.dj, { m.openDj(null, 0) }, Modifier.weight(1f), big = true)
+                    if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) Tile("DJ mode", "Two decks, mix", Ic.dj, { m.openDj(null, 0) }, Modifier.weight(1f), big = true)
+                    else Tile("Your stats", "Top artists and songs", Ic.chart, { m.go(Route.Stats) }, Modifier.weight(1f), big = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Tile("Favorites", plural(lib.favorites.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
@@ -75,6 +76,14 @@ fun HomeScreen(m: AppModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Tile("Recently added", "New in the library", Ic.plus, { m.go(Route.Smart("recent")) }, Modifier.weight(1f), song = lib.recentlyAdded.firstOrNull())
                     Tile("Never played", "Discover your music", Ic.star, { m.go(Route.Smart("never")) }, Modifier.weight(1f))
+                }
+                // Smart lists: a row of glass chips.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { com.musicflow.play.ui.Chip("Your stats", false, { m.go(Route.Stats) }, icon = Ic.chart) }
+                    if (lib.topRated.isNotEmpty()) item { com.musicflow.play.ui.Chip("Best rated · ${lib.topRated.size}", false, { m.go(Route.Smart("rated")) }, icon = Ic.star) }
+                    if (lib.forgotten.isNotEmpty()) item { com.musicflow.play.ui.Chip("Forgotten gems · ${lib.forgotten.size}", false, { m.go(Route.Smart("forgotten")) }, icon = Ic.heart) }
+                    if (lib.addedThisMonth.isNotEmpty()) item { com.musicflow.play.ui.Chip("Added this month · ${lib.addedThisMonth.size}", false, { m.go(Route.Smart("month")) }, icon = Ic.plus) }
+                    if (lib.duplicates.isNotEmpty()) item { com.musicflow.play.ui.Chip("Duplicates · ${lib.duplicates.size}", false, { m.go(Route.Duplicates) }, icon = Ic.album) }
                 }
             }
         }

@@ -74,6 +74,8 @@ class Prefs(ctx: Context) {
     val gapless = Pref("gapless", true)
     val crossfadeSec = Pref("crossfade", 0)
     val resumeOnHeadset = Pref("resume_headset", false)
+    /** The button of wired or Bluetooth headphones: 1 press play/pause, 2 next, 3 previous. */
+    val headsetClicks = Pref("headset_clicks", true)
     val pauseOnDisconnect = Pref("pause_disconnect", true)
     val skipSilence = Pref("skip_silence", false)
     val speed = Pref("speed", 1f)
@@ -88,6 +90,8 @@ class Prefs(ctx: Context) {
     val lyricsOnline = Pref("lyrics_online", true)
     /** Synced lyrics only: plain text lyrics are not shown (a button still shows them for one song). */
     val lyricsSyncedOnly = Pref("lyrics_synced_only", true)
+    /** The line being sung fills up word by word (karaoke). */
+    val lyricsKaraoke = Pref("lyrics_karaoke", true)
     /** Seconds before the lyrics follow the song again after a scroll by hand. */
     val lyricsFreeScroll = Pref("lyrics_free_scroll", 5)
     val lyricsSize = Pref("lyrics_size", 26)
@@ -108,6 +112,10 @@ class Prefs(ctx: Context) {
     val djAutomixSec = Pref("dj_automix_sec", 10)
     val djAccentA = Pref("dj_accent_a", "#29E0E8")
     val djAccentB = Pref("dj_accent_b", "#FF4F7B")
+    /** The DJ button is shown on the main screens (Home, top bar, menus). */
+    val djShow = Pref("dj_show", true)
+    /** The colors of each deck follow the cover of its song. */
+    val djCoverColors = Pref("dj_cover_colors", true)
 
     // State
     val lastQueue = Pref("last_queue", "")

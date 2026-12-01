@@ -6,5 +6,8 @@
     <string name="widget_card_desc">Card: cover, progress, controls, shuffle, repeat and favorite, in the colors of the song</string>
     <string name="widget_big_desc">Large: the song playing, ±10 s, up next, lyrics, queue, DJ and shortcuts</string>
     <string name="widget_now_desc">Cover: a big cover in the colors of the song, progress and controls</string>
+    <string name="widget_lyrics_desc">Lyrics: the line being sung and the next one, in the colors of the song</string>
+    <string name="widget_recent_desc">Played lately: the last four songs, one tap plays one</string>
+    <string name="widget_lists_desc">Playlists: four of your playlists, one tap plays one</string>
     <string name="widget_shortcuts_desc">Shortcuts: shuffle everything, favorites, most played, recently added</string>
 </resources>

@@ -112,6 +112,7 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
     fun setRating(uri: String, stars: Int) = scope.launch { editMeta(uri) { it.copy(rating = stars.coerceIn(0, 5)) } }
 
     fun recordPlay(uri: String) = scope.launch {
+        PlayLog.add(uri)
         editMeta(uri) { it.copy(playCount = it.playCount + 1, lastPlayedMs = System.currentTimeMillis()) }
     }
 

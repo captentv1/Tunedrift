@@ -268,6 +268,7 @@ private fun PlaybackSection() {
     val speed by p.speed.state.collectAsStateWithLifecycle()
     val skip by p.skipSilence.state.collectAsStateWithLifecycle()
     val noisy by p.pauseOnDisconnect.state.collectAsStateWithLifecycle()
+    val clicks by p.headsetClicks.state.collectAsStateWithLifecycle()
     val sleep by PlaybackService.sleepAt.collectAsStateWithLifecycle()
     Panel(title = "Speed") {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -292,6 +293,7 @@ private fun PlaybackSection() {
     }
     Panel(title = "Behavior") {
         ToggleRow("Pause when headphones are unplugged", "Also when a Bluetooth headset disconnects. Applies at the next start of the player.", noisy, Ic.headphones) { p.pauseOnDisconnect.value = it }
+        ToggleRow("Headphone button", "1 press: play or pause · 2 presses: next song · 3 presses: previous song.", clicks, Ic.headphones) { p.headsetClicks.value = it }
         ToggleRow("Skip silences", "Jumps over the silent parts of songs. Applies at the next start of the player.", skip, Ic.bolt) { p.skipSilence.value = it }
         SettingRow("Gapless playback", "Albums play without a gap between songs (always on).", Ic.wave)
     }
@@ -425,6 +427,7 @@ private fun LyricsSection(m: AppModel) {
     val toFile by p.lyricsSaveToFile.state.collectAsStateWithLifecycle()
     val screen by p.keepScreenOnLyrics.state.collectAsStateWithLifecycle()
     val syncedOnly by p.lyricsSyncedOnly.state.collectAsStateWithLifecycle()
+    val karaoke by p.lyricsKaraoke.state.collectAsStateWithLifecycle()
     val free by p.lyricsFreeScroll.state.collectAsStateWithLifecycle()
     Panel(title = "Lyrics") {
         ToggleRow("Find lyrics online", "When a song has none, LRCLIB is searched (same title, artist and length only).", online, Ic.search) { p.lyricsOnline.value = it }
@@ -436,6 +439,7 @@ private fun LyricsSection(m: AppModel) {
             try { java.io.File(ctx.filesDir, "lyrics").deleteRecursively(); java.io.File(ctx.filesDir, "lyrics2").deleteRecursively() } catch (e: Exception) { }
             m.say("Lyrics will be looked for again")
         })
+        ToggleRow("Word by word", "The line being sung fills up as it is sung (karaoke).", karaoke, Ic.mic) { p.lyricsKaraoke.value = it }
         ToggleRow("Synced lyrics only", "Lyrics without timing (plain text) are not shown; the app looks online for synced ones instead.", syncedOnly, Ic.lyrics) { p.lyricsSyncedOnly.value = it }
         ToggleRow("Screen stays on (full screen lyrics)", null, screen, Ic.expand) { p.keepScreenOnLyrics.value = it }
         SettingRow("Free scrolling", "After you scroll the lyrics by hand, they follow the song again after ${free} s.", Ic.lyrics)
@@ -479,9 +483,16 @@ private fun DjSection(m: AppModel) {
     val curve by p.djCrossCurve.state.collectAsStateWithLifecycle()
     val range by p.djPitchRange.state.collectAsStateWithLifecycle()
     val auto by p.djAutomixSec.state.collectAsStateWithLifecycle()
+    val show by p.djShow.state.collectAsStateWithLifecycle()
+    val coverColors by p.djCoverColors.state.collectAsStateWithLifecycle()
     Panel(title = "DJ mode") {
-        Btn("Open the DJ mode", { m.openDj(null, 0) }, icon = Ic.dj, kind = BtnKind.Primary, big = true)
+        ToggleRow("DJ mode", "Shows the DJ button on the main screen and in the menus. Off: it disappears.", show, Ic.dj) { p.djShow.value = it }
+        if (show) {
+            Spacer(Modifier.height(6.dp))
+            Btn("Open the DJ mode", { m.openDj(null, 0) }, icon = Ic.dj, kind = BtnKind.Primary, big = true)
+        }
         Spacer(Modifier.height(10.dp))
+        ToggleRow("Deck colors from the covers", "Each deck takes the main color of its song's cover.", coverColors, Ic.palette) { p.djCoverColors.value = it }
         ToggleRow("Key lock", "Changing the tempo keeps the voice at its pitch.", keyLock, Ic.mic) { p.djKeyLock.value = it }
         SettingRow("Crossfader", null, Ic.sync)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

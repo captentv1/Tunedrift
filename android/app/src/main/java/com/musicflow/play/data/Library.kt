@@ -55,6 +55,25 @@ class Library(val songs: List<Song>) {
     val recentlyAdded: List<Song> by lazy { songs.sortedByDescending { it.dateAdded }.take(60) }
     val mostPlayed: List<Song> by lazy { songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(60) }
     val recentlyPlayed: List<Song> by lazy { songs.filter { it.lastPlayedMs > 0 }.sortedByDescending { it.lastPlayedMs }.take(60) }
+    /** Smart lists. */
+    val topRated: List<Song> by lazy { songs.filter { it.rating >= 4 }.sortedWith(compareByDescending<Song> { it.rating }.thenByDescending { it.playCount }) }
+    /** Loved once (played 3 times or more), not heard for 3 months. */
+    val forgotten: List<Song> by lazy {
+        val old = System.currentTimeMillis() - 90L * 24 * 3600_000
+        songs.filter { it.playCount >= 3 && it.lastPlayedMs in 1 until old }.sortedByDescending { it.playCount }
+    }
+    val addedThisMonth: List<Song> by lazy {
+        val from = System.currentTimeMillis() - 30L * 24 * 3600_000
+        songs.filter { (if (it.dateAdded < 10_000_000_000L) it.dateAdded * 1000 else it.dateAdded) >= from }.sortedByDescending { it.dateAdded }
+    }
+    /** The same song more than once (same title and artist, about the same length): the best file first in each group. */
+    val duplicates: List<List<Song>> by lazy {
+        songs.groupBy { fold(it.title).replace(Regex("[^\\p{L}\\p{N}]"), "") + "|" + fold(it.mainArtist).replace(Regex("[^\\p{L}\\p{N}]"), "") }
+            .values.flatMap { g -> g.groupBy { it.durationMs / 4000 }.values }
+            .filter { it.size > 1 }
+            .map { g -> g.sortedByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size } }
+            .sortedBy { fold(it.first().title) }
+    }
     val neverPlayed: List<Song> by lazy { songs.filter { it.playCount == 0 }.shuffled().take(60) }
 
     fun search(q: String): List<Song> {

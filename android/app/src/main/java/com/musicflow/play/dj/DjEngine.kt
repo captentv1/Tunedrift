@@ -74,6 +74,10 @@ class Deck(ctx: Context, val index: Int, private val engine: DjEngine) {
     /** A short tempo push from the jog wheel. */
     private var nudge = 0f
     private var brakeJob: Job? = null
+    /** The loop jump, placed in the player itself at the exact end of the loop (no late jump, no gap). */
+    private var loopMsg: androidx.media3.exoplayer.PlayerMessage? = null
+    /** Scratching: the record was playing before the finger touched it. */
+    private var wasPlaying = false
 
     init {
         val renderers = object : DefaultRenderersFactory(ctx) {
@@ -103,13 +107,14 @@ class Deck(ctx: Context, val index: Int, private val engine: DjEngine) {
     val beatMs: Float get() = analysis?.beatMs ?: 0f
     val remaining: Long get() = (duration - position).coerceAtLeast(0)
 
-    fun load(s: Song, autoPlay: Boolean = false) {
+    fun load(s: Song, autoPlay: Boolean = false, startMs: Long = 0L) {
         song = s; analysis = null; analyzing = 0f
-        position = 0; duration = s.durationMs; cue = 0; looping = false; loopIn = -1; loopOut = -1
+        position = startMs; duration = s.durationMs; cue = 0; looping = false; loopIn = -1; loopOut = -1; armLoop()
         for (i in hot.indices) hot[i] = -1L
         player.setMediaItem(MediaItem.Builder().setUri(Uri.parse(s.uri)).setMediaId(s.uri).build())
         player.prepare()
-        if (autoPlay) player.play()
+        if (startMs > 0) player.seekTo(startMs)
+        if (autoPlay) { engine.pauseMainPlayer(); player.play() }
         applyRate()
         engine.scope.launch {
             val saved = try { Td.db.dj().analysis(s.uri) } catch (e: Exception) { null }
@@ -130,7 +135,10 @@ class Deck(ctx: Context, val index: Int, private val engine: DjEngine) {
 
     fun toggle() {
         if (song == null) return
-        if (player.isPlaying || player.playWhenReady) player.pause() else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(cue); player.play() }
+        if (player.isPlaying || player.playWhenReady) player.pause() else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(cue)
+            engine.pauseMainPlayer(); player.play()
+        }
     }
 
     fun seek(ms: Long) {
@@ -180,16 +188,34 @@ class Deck(ctx: Context, val index: Int, private val engine: DjEngine) {
         val here = player.currentPosition
         val start = analysis?.snap(here)?.let { if (it > here + 20) (it - b).toLong() else it } ?: here
         loopIn = start.coerceAtLeast(0); loopOut = (start + b * beats).toLong(); loopBeats = beats; looping = true
+        armLoop()
     }
 
-    fun setLoopIn() { loopIn = player.currentPosition; if (loopOut <= loopIn) { loopOut = -1; looping = false } }
+    /** IN and OUT snap to the beat when the beats are known (a loop on the beat sounds clean). */
+    private fun snapped(ms: Long): Long = analysis?.snap(ms)?.takeIf { abs(it - ms) < 70 } ?: ms
+
+    fun setLoopIn() { loopIn = snapped(player.currentPosition); if (loopOut <= loopIn) { loopOut = -1; looping = false }; armLoop() }
     fun setLoopOut() {
-        val here = player.currentPosition
-        if (loopIn in 0 until here - 40) { loopOut = here; loopBeats = if (beatMs > 0) (here - loopIn) / beatMs else 0f; looping = true }
+        val here = snapped(player.currentPosition)
+        if (loopIn in 0 until here - 40) { loopOut = here; loopBeats = if (beatMs > 0) (here - loopIn) / beatMs else 0f; looping = true; armLoop() }
     }
-    fun exitLoop() { if (looping) looping = false else if (loopIn >= 0 && loopOut > loopIn) { looping = true; seek(loopIn) } }
-    fun halveLoop() { if (loopOut > loopIn && loopIn >= 0) { loopOut = loopIn + (loopOut - loopIn) / 2; loopBeats /= 2 } }
-    fun doubleLoop() { if (loopOut > loopIn && loopIn >= 0) { loopOut = loopIn + (loopOut - loopIn) * 2; loopBeats *= 2 } }
+    fun exitLoop() { if (looping) looping = false else if (loopIn >= 0 && loopOut > loopIn) { looping = true; seek(loopIn) }; armLoop() }
+    fun halveLoop() { if (loopOut > loopIn && loopIn >= 0) { loopOut = loopIn + (loopOut - loopIn) / 2; loopBeats /= 2; armLoop() } }
+    fun doubleLoop() { if (loopOut > loopIn && loopIn >= 0) { loopOut = loopIn + (loopOut - loopIn) * 2; loopBeats *= 2; armLoop() } }
+
+    /** Puts the jump back to IN inside the player, at OUT exactly; it fires again on every turn. */
+    fun armLoop() {
+        loopMsg?.cancel(); loopMsg = null
+        if (!looping || loopIn < 0 || loopOut <= loopIn) return
+        val inMs = loopIn
+        loopMsg = try {
+            player.createMessage { _, _ -> if (looping) player.seekTo(inMs) }
+                .setLooper(android.os.Looper.getMainLooper())
+                .setPosition(0, loopOut)
+                .setDeleteAfterDelivery(false)
+                .send()
+        } catch (e: Exception) { null }
+    }
 
     // ---- Tempo ----
 
@@ -204,10 +230,27 @@ class Deck(ctx: Context, val index: Int, private val engine: DjEngine) {
 
     fun jogNudge(amount: Float) { nudge = amount.coerceIn(-0.3f, 0.3f); applyRate() }
 
-    /** A finger on the record: it nearly stops, as a real one held by the hand. */
+    /**
+     * A finger on the record: the music stops cleanly (no slowed-down noise), and plays again when it is let go.
+     */
     fun hold(on: Boolean) {
-        if (braking) return
-        if (on && player.isPlaying) player.playbackParameters = PlaybackParameters(0.05f, 0.05f) else applyRate()
+        if (braking || song == null) return
+        if (on) { wasPlaying = player.playWhenReady; if (wasPlaying) player.pause() }
+        else { applyRate(); if (wasPlaying) player.play(); wasPlaying = false }
+    }
+
+    /**
+     * Turning the held record: forward, the music plays at the speed of the hand (pitch follows, as on vinyl);
+     * backward, it steps back. Stopping the hand stops the sound.
+     */
+    fun scratchSpeed(msPerSec: Float) {
+        if (song == null) return
+        val v = msPerSec / 1000f
+        if (v > 0.08f) {
+            val r = v.coerceIn(0.1f, 3f)
+            player.playbackParameters = PlaybackParameters(r, r)
+            if (!player.playWhenReady) player.play()
+        } else if (player.playWhenReady) player.pause()
     }
 
     fun scratchBy(ms: Long) { if (song != null) seek(player.currentPosition + ms) }
@@ -283,14 +326,15 @@ class Deck(ctx: Context, val index: Int, private val engine: DjEngine) {
 
     fun tick(dtMs: Long) {
         val pos = player.currentPosition
-        if (looping && loopOut > loopIn && loopIn >= 0 && pos >= loopOut) { player.seekTo(loopIn); position = loopIn }
+        // Safety net only: the jump is normally done by the player at OUT exactly (armLoop).
+        if (looping && loopOut > loopIn && loopIn >= 0 && pos >= loopOut + 120) { player.seekTo(loopIn); position = loopIn }
         else position = pos
         if (player.duration > 0) duration = player.duration
         if (playing || touching) spin = (spin + dtMs / 1800f * 360f * (if (braking) 0.4f else player.playbackParameters.speed)) % 360f
         if (!player.isPlaying) meter.silence()
     }
 
-    fun release() { brakeJob?.cancel(); player.release() }
+    fun release() { brakeJob?.cancel(); loopMsg?.cancel(); player.release() }
 }
 
 /** The two decks, the crossfader, the master volume, the sampler and the automix. */
@@ -315,6 +359,9 @@ class DjEngine(ctx: Context) {
     private var nextSongs = ArrayDeque<Song>()
 
     fun deck(i: Int) = if (i == 0) a else b
+
+    /** The DJ mode plays alone: the music of the app pauses when a deck starts. */
+    fun pauseMainPlayer() { try { if (Td.player.state.value.playing) Td.player.pause() } catch (e: Exception) { } }
     fun other(d: Deck) = if (d === a) b else a
 
     fun start() {
@@ -371,7 +418,7 @@ class DjEngine(ctx: Context) {
                 val d = if (cross <= 0f) a else b
                 if (d.song == null) nextSongs.removeFirstOrNull()?.let { d.load(it) }
                 cross = if (d === a) -1f else 1f; applyVolumes()
-                d.player.play()
+                pauseMainPlayer(); d.player.play()
             }
         } else { auto?.cancel(); automixing = false }
     }
