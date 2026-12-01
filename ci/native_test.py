@@ -91,9 +91,15 @@ check(pos2 > pos1 or (state2 == 3 and pos2 > 0), "the position moves")
 # 3. Every format plays: next song five times, the position must move each time.
 for i in range(5):
     adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "next", check=False)
-    time.sleep(4)
-    s, p = session()
+    # Up to 12 seconds to start (a busy emulator can take a while to open a big FLAC), checked every second.
+    for _ in range(12):
+        time.sleep(1)
+        s, p = session()
+        if s == 3 and p > 0:
+            break
     check(s == 3 and p > 0, f"song {i + 2} plays")
+    if not (s == 3 and p > 0):
+        print(f"  session: {s} at {p} ms")
 
 # 3b. Download formats: FFmpeg makes every format (MP3, AAC 256, FLAC, ALAC, WAV, Opus) from a song of the phone.
 adb("logcat", "-c", check=False)
@@ -130,6 +136,23 @@ time.sleep(2)
 shot("05-import")
 check(alive(), "the screens open without a crash")
 
+# 4a. Library sorts, playlists with the mixes, and the smart playlist editor (rules).
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "library")
+time.sleep(2)
+shot("05a-library")
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "playlists")
+time.sleep(2)
+shot("05a-playlists")
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "smart")
+time.sleep(3)
+shot("05a-smart-editor")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+time.sleep(1)
+bad = crashes()
+for b in bad:
+    print(b[:3000])
+check(alive() and not bad, "the library, the playlists and the smart playlist editor open without a crash")
+
 # 4b. Explore (Deezer, online): charts, genres, discoveries. Must not crash or freeze.
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "explore")
 time.sleep(12)
@@ -149,15 +172,23 @@ time.sleep(2)
 
 # 6. Swipe the app away while it plays: the music must go on.
 adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "play", check=False)
-time.sleep(3)
+# The music must really be playing (and its notification up, which keeps the service alive) before the app is
+# swiped away: on a slow emulator 3 seconds were sometimes not enough, and the test then killed a paused app.
+for _ in range(20):
+    time.sleep(1)
+    if session()[0] == 3:
+        break
+time.sleep(2)
 adb("shell", "input", "keyevent", "KEYCODE_HOME", check=False)
-time.sleep(1)
+time.sleep(3)
 adb("shell", "am", "kill", PACKAGE, check=False)  # only kills a background app with no foreground service
 time.sleep(4)
 s, p1 = session()
 time.sleep(4)
 s2, p2 = session()
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
+if not (s2 == 3 and p2 > p1):
+    print(f"  session before: {s} at {p1} ms, after: {s2} at {p2} ms")
 
 c = crashes()
 for b in c:

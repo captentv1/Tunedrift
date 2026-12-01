@@ -585,10 +585,15 @@ class PlaybackService : MediaLibraryService() {
             player.setMediaItems((if (shuffled) list.shuffled() else list).map { Items.of(it) }, 0, 0)
             player.prepare(); player.play()
         }
+        // Play again: a queue played to its end starts over (it stayed silent, from a widget or a shortcut).
+        fun resume() {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0, 0)
+            player.prepare(); player.play()
+        }
         when (cmd) {
-            "play" -> { if (player.mediaItemCount == 0) start(lib.songs, true) else { player.prepare(); player.play() } }
+            "play" -> { if (player.mediaItemCount == 0) start(lib.songs, true) else resume() }
             "pause" -> player.pause()
-            "toggle" -> if (player.isPlaying) player.pause() else { player.prepare(); player.play() }
+            "toggle" -> if (player.isPlaying) player.pause() else resume()
             "next" -> player.seekToNextMediaItem()
             "back10" -> player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
             "fwd10" -> player.seekTo(player.currentPosition + 10_000)
