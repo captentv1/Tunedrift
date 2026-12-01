@@ -34,6 +34,7 @@ import com.musicflow.play.ui.Art
 import com.musicflow.play.ui.Btn
 import com.musicflow.play.ui.BtnKind
 import com.musicflow.play.ui.Card
+import com.musicflow.play.ui.press
 import com.musicflow.play.ui.Empty
 import com.musicflow.play.ui.Field
 import com.musicflow.play.ui.Head
@@ -171,7 +172,8 @@ fun OnlineRow(o: OnlineSong, m: AppModel) {
     val look = LocalTd.current
     val dl by Online.queue.collectAsStateWithLifecycle()
     val item = dl.lastOrNull { it.song.id == o.id }
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // A tap plays the whole song from the internet, without downloading it.
+    Row(Modifier.fillMaxWidth().press({ Stream.play(m, o.title, o.artist, o.album, o.durationSec, o.cover, o.url) }).padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Art(null, 48.dp, url = o.cover)
         Column(Modifier.weight(1f)) {
             Txt(o.title, Type.t1)

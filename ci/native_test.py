@@ -113,6 +113,15 @@ time.sleep(2)
 shot("05-import")
 check(alive(), "the screens open without a crash")
 
+# 4b. Explore (Deezer, online): charts, genres, discoveries. Must not crash or freeze.
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "explore")
+time.sleep(12)
+shot("05b-explore")
+bad = crashes()
+for b in bad:
+    print(b[:3000])
+check(alive() and not bad, "Explore opens without a crash")
+
 # 5. DJ mode (landscape, full screen).
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "dj")
 time.sleep(6)

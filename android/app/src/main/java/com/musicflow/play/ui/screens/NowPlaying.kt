@@ -225,8 +225,8 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Txt(song?.title ?: "Nothing playing", Type.h2.copy(fontSize = 23.sp), maxLines = 2)
-                Txt(listOfNotNull(song?.artist, song?.album?.takeIf { it.isNotBlank() }).joinToString(" · "), Type.body.copy(fontSize = 15.sp), look.muted,
+                Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { "Nothing playing" }, Type.h2.copy(fontSize = 23.sp), maxLines = 2)
+                Txt(listOfNotNull(song?.artist ?: com.musicflow.play.PlaybackService.artist.ifEmpty { null }, song?.album?.takeIf { it.isNotBlank() }).joinToString(" · "), Type.body.copy(fontSize = 15.sp), look.muted,
                     Modifier.padding(top = 5.dp).clickable { song?.let { m.go(Route.Artist(it.mainArtist.lowercase())) } })
             }
             if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, tint = if (song.favorite) look.p.fav else look.ink)
