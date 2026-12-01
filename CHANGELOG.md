@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0.1 — 2026-12-01 (Android)
+
+- **Songs played without downloading show their cover** in the player, the bar, car mode and the notification,
+  with the player's colors taken from it (it was a music note).
+- **They start faster:** the first songs of Explore and of an artist page are looked for in the background as soon
+  as the page opens, so a tap plays them at once; a song found once is remembered for 3 hours, and two taps on the
+  same song never ask YouTube twice.
+
 ## 2.5.0.0 — 2026-12-01 (Android)
 
 - **Listen without downloading (GitHub version):** a tap on a song found online (Search → Online, Explore,
