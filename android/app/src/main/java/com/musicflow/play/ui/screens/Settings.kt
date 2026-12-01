@@ -336,6 +336,8 @@ fun Equalizer() {
     val bands = bandsStr.split(',').map { it.toFloatOrNull() ?: 0f }.let { l -> List(10) { l.getOrElse(it) { 0f } } }
     fun save(b: List<Float>, name: String = "custom") { p.eqBands.value = b.joinToString(",") { "%.1f".format(java.util.Locale.US, it) }; p.eqPreset.value = name; Td.applySound() }
     ToggleRow("Equalizer", "Tunedrift's own equalizer (10 bands), the same on every phone.", on, Ic.eq) { p.eqOn.value = it; Td.applySound() }
+    val kara by Td.player.karaoke.collectAsStateWithLifecycle()
+    ToggleRow("Karaoke", "Lowers the voice in the middle of the song; the music and the bass stay.", kara, Ic.mic) { Td.player.setKaraoke(it) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         items(PRESETS.keys.toList()) { k -> Chip(k.replaceFirstChar { it.uppercase() }, preset == k && on, { p.eqOn.value = true; save(PRESETS[k]!!.split(',').map { it.toFloat() }, k) }) }
     }

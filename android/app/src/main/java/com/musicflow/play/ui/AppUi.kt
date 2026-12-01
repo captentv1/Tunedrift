@@ -110,10 +110,11 @@ fun AppUi(m: AppModel) {
         AnimatedVisibility(m.nowOpen, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) {
             NowPlaying(m)
         }
+        AnimatedVisibility(m.carMode, enter = fadeIn(), exit = fadeOut()) { com.musicflow.play.ui.screens.CarMode(m) }
         Sheet(m.soundOpen, { m.soundOpen = false }) { SoundSheet(m) }
         Overlays(m)
     }
-    BackHandler(m.nowOpen || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
+    BackHandler(m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
 }
 
 @Composable

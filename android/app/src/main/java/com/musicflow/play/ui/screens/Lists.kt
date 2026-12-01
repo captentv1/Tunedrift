@@ -104,6 +104,9 @@ fun ListScreen(m: AppModel, r: Route) {
                     IconBtn(Ic.edit, { m.prompt = Prompt("Rename the playlist", title, "Rename", "Name") { Td.repo.renamePlaylist(pid, it) } })
                     IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid); m.back() } })
                 } else if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
+                // Album and artist pages: edit the info of all their songs, or fix the album with what is found online.
+                if (songs.size > 1 && (r is Route.Album || r is Route.Artist)) IconBtn(Ic.edit, { m.editMany = songs })
+                if (r is Route.Album && songs.isNotEmpty()) IconBtn(Ic.search, { m.fixAlbum = songs })
                 if (songs.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(songs.first(), 0) })
             }
         }

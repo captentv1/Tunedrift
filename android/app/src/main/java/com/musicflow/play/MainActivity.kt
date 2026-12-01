@@ -68,6 +68,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var afterImage: ((ByteArray) -> Unit)? = null
+    private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val then = afterImage; afterImage = null
+        if (uri != null && then != null) lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    val raw = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
+                    var sample = 1
+                    while (o.outWidth / (sample * 2) >= 1200) sample *= 2
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                    java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+                } catch (e: Exception) { null }
+            }
+            if (bytes != null) then(bytes) else m.say("This picture can't be read")
+        }
+    }
+
     private val pickTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             // "primary:Music/Rap" → "Music/Rap/", the form the scanner compares with.
@@ -96,6 +115,10 @@ class MainActivity : ComponentActivity() {
             })
         }
         m.pickFolder = { try { pickTree.launch(null) } catch (e: Exception) { } }
+        m.pickImage = { then ->
+            afterImage = then
+            try { pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } catch (e: Exception) { afterImage = null }
+        }
         m.exportBackup = {
             val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             try { saveBackup.launch("Tunedrift-$day.json") } catch (e: Exception) { }

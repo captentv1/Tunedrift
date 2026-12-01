@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -124,6 +126,13 @@ fun Overlays(m: AppModel) {
             Column(Modifier.weight(1f)) { Txt(live.title, Type.t1); Txt(live.artist, Type.t2, look.muted) }
             IconBtn(if (live.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(live.uri) }, tint = if (live.favorite) look.p.fav else null)
         }
+        // Rating, 1 to 5 stars (tap the same star again to remove it).
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (k in 1..5) Box(Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable { Td.repo.setRating(live.uri, if (live.rating == k) 0 else k) }, contentAlignment = Alignment.Center) {
+                Ico(if (k <= live.rating) Ic.starFilled else Ic.star, if (k <= live.rating) look.p.fav else look.muted, 22.dp)
+            }
+            Txt(if (live.rating > 0) "${live.rating}/5" else "Rate", Type.t2, look.muted, Modifier.padding(start = 6.dp))
+        }
         Spacer(Modifier.height(6.dp))
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             fun close() { m.menuSong = null }
@@ -141,7 +150,12 @@ fun Overlays(m: AppModel) {
                 m.say("Tap A at the start and B at the end")
             }
             if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Load in the DJ mode") { close(); m.openDj(live, 0) }
-            MenuItem(Ic.edit, "Edit song info") { close(); m.editSong = live }
+            MenuItem(Ic.edit, "Edit song info, cover and lyrics") { close(); m.editSong = live }
+            if (live.album.isNotBlank()) MenuItem(Ic.search, "Fix the album online") { close(); m.fixAlbum = Td.repo.library.value.album(live.albumKey)?.songs ?: listOf(live) }
+            if (live.uri == Td.player.state.value.uri) {
+                MenuItem(Ic.mic, if (Td.player.karaoke.value) "Karaoke off" else "Karaoke (lower the voice)") { close(); Td.player.setKaraoke(!Td.player.karaoke.value) }
+                MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
+            }
             MenuItem(Ic.up, "Share") {
                 close()
                 try {
@@ -191,6 +205,18 @@ fun Overlays(m: AppModel) {
             }
         }
     }
+
+    // ---- Several songs at once ----
+    val many = m.editMany
+    var lastMany by remember { mutableStateOf<List<Song>>(emptyList()) }
+    if (many != null) lastMany = many
+    Sheet(many != null, { m.editMany = null }) { ManyEditor(lastMany, m) }
+
+    // ---- Fix an album online ----
+    val fix = m.fixAlbum
+    var lastFix by remember { mutableStateOf<List<Song>>(emptyList()) }
+    if (fix != null) lastFix = fix
+    Sheet(fix != null, { m.fixAlbum = null }) { AlbumFixer(lastFix, m) }
 
     // ---- Song info editor ----
     val edit = m.editSong
@@ -253,24 +279,116 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
     val scope = rememberCoroutineScope()
     var e by remember(song.uri) { mutableStateOf<TagEdit?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // A new cover: picked in the gallery (bytes) or found online (address, downloaded when saving).
+    var newCover by remember(song.uri) { mutableStateOf<ByteArray?>(null) }
+    var coverUrl by remember(song.uri) { mutableStateOf("") }
+    var found by remember(song.uri) { mutableStateOf<List<com.musicflow.play.online.Deezer.Track>?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var lyricsFound by remember(song.uri) { mutableStateOf<List<com.musicflow.play.media.Lyrics>?>(null) }
+    var details by remember(song.uri) { mutableStateOf(false) }
     LaunchedEffect(song.uri) { e = Tags.read(ctx, song) }
     Txt("Song info", Type.h2, modifier = Modifier.padding(horizontal = 6.dp))
     Txt("Written into the file, seen by every app.", Type.t2, look.muted, Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
     val cur = e
     if (cur == null) { Txt("Reading…", Type.body, look.muted, Modifier.padding(16.dp)); return }
-    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        @Composable
-        fun f(label: String, v: String, set: (String) -> Unit) {
-            Column { Kicker(label, Modifier.padding(start = 8.dp, bottom = 4.dp)); Field(v, set, label) }
+    Column(Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The cover: the file's, or the new one.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val picked = newCover
+            if (picked != null) {
+                val img = remember(picked) { try { android.graphics.BitmapFactory.decodeByteArray(picked, 0, picked.size)?.asImageBitmap() } catch (x: Exception) { null } }
+                Box(Modifier.size(92.dp).clip(RoundedCornerShape(16.dp)).background(look.chip)) { if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            } else if (coverUrl.isNotEmpty()) Art(null, 92.dp, shape = RoundedCornerShape(16.dp), url = coverUrl)
+            else Art(song, 92.dp, shape = RoundedCornerShape(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Kicker(if (newCover != null || coverUrl.isNotEmpty()) "New cover · saved with Save" else "Cover")
+                Btn("Pick a picture", { m.pickImage { bytes -> newCover = bytes; coverUrl = "" } }, icon = Ic.album)
+                if (newCover != null || coverUrl.isNotEmpty()) Btn("Keep the old one", { newCover = null; coverUrl = "" })
+            }
         }
-        f("Title", cur.title) { e = cur.copy(title = it) }
-        f("Artist", cur.artist) { e = cur.copy(artist = it) }
-        f("Album", cur.album) { e = cur.copy(album = it) }
-        f("Album artist", cur.albumArtist) { e = cur.copy(albumArtist = it) }
+        @Composable
+        fun f(label: String, v: String, modifier: Modifier, set: (String) -> Unit) {
+            Column(modifier) { Kicker(label, Modifier.padding(start = 8.dp, bottom = 4.dp)); Field(v, set, label) }
+        }
+        f("Title", cur.title, Modifier) { e = cur.copy(title = it) }
+        f("Artist", cur.artist, Modifier) { e = cur.copy(artist = it) }
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            f("Album", cur.album, Modifier.weight(1f)) { e = cur.copy(album = it) }
+            Btn("Shorten", {
+                val short = shortAlbum(cur.album)
+                if (short == cur.album) m.say("This name has nothing to remove") else e = cur.copy(album = short)
+            })
+        }
+        f("Album artist", cur.albumArtist, Modifier) { e = cur.copy(albumArtist = it) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) { f("Genre", cur.genre) { e = cur.copy(genre = it) } }
-            Box(Modifier.weight(.6f)) { f("Year", cur.year) { e = cur.copy(year = it.filter { c -> c.isDigit() }.take(4)) } }
-            Box(Modifier.weight(.5f)) { f("Track", cur.track) { e = cur.copy(track = it.filter { c -> c.isDigit() }.take(3)) } }
+            Box(Modifier.weight(1f)) { f("Genre", cur.genre, Modifier) { e = cur.copy(genre = it) } }
+            Box(Modifier.weight(.6f)) { f("Year", cur.year, Modifier) { e = cur.copy(year = it.filter { c -> c.isDigit() }.take(4)) } }
+            Box(Modifier.weight(.5f)) { f("Track", cur.track, Modifier) { e = cur.copy(track = it.filter { c -> c.isDigit() }.take(3)) } }
+        }
+
+        // Find the song online (Deezer): a tap fills the fields and offers its cover.
+        Btn(if (searching) "Searching online…" else "Find online", {
+            if (searching) return@Btn
+            searching = true
+            scope.launch {
+                found = try { com.musicflow.play.online.Deezer.searchTracks(cur.title, cur.artist, (song.durationMs / 1000).toInt()) } catch (x: Exception) { m.say(x.message ?: "Not reachable"); emptyList() }
+                searching = false
+            }
+        }, icon = Ic.search, kind = BtnKind.Primary)
+        found?.let { list ->
+            if (list.isEmpty()) Txt("Nothing found online. Change the title or the artist and try again.", Type.t2, look.muted, maxLines = 2)
+            for (t in list.take(8)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (t.sure) look.accent.copy(alpha = .10f) else Color.Transparent).clickable {
+                    scope.launch {
+                        val full = com.musicflow.play.online.Deezer.full(t)
+                        e = (e ?: cur).copy(title = full.title, artist = full.artist, album = full.album,
+                            albumArtist = full.albumArtist.ifEmpty { (e ?: cur).albumArtist }, genre = full.genre.ifEmpty { (e ?: cur).genre },
+                            year = full.year.ifEmpty { (e ?: cur).year }, track = if (full.trackNo > 0) "${full.trackNo}" else (e ?: cur).track)
+                        if (full.cover.isNotEmpty()) { coverUrl = full.cover; newCover = null }
+                        found = null
+                        m.say("Filled in: check, then Save")
+                    }
+                }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Art(null, 46.dp, url = t.thumb)
+                    Column(Modifier.weight(1f)) {
+                        Txt(t.title + if (t.sure) "  · same song" else "", Type.t1, if (t.sure) look.accent else look.ink)
+                        Txt(listOf(t.artist, t.album, fmtTime(t.durationSec * 1000L)).filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
+                    }
+                }
+            }
+        }
+
+        // Lyrics in the file: typed, pasted or found (synced) online.
+        Kicker("Lyrics", Modifier.padding(start = 8.dp, top = 6.dp))
+        Field(cur.lyrics.orEmpty(), { e = cur.copy(lyrics = it) }, "Lyrics (plain or [mm:ss.xx] synced)", singleLine = false, minHeight = 120.dp)
+        Btn("Find synced lyrics", {
+            scope.launch {
+                lyricsFound = try { com.musicflow.play.media.LyricsStore.search(cur.title + " " + cur.artist, song) } catch (x: Exception) { emptyList() }
+                if (lyricsFound.isNullOrEmpty()) m.say("No lyrics found online")
+            }
+        }, icon = Ic.lyrics)
+        lyricsFound?.take(5)?.forEach { l ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (l.checked) look.accent.copy(alpha = .10f) else Color.Transparent)
+                .clickable { e = (e ?: cur).copy(lyrics = l.toLrc()); lyricsFound = null }.padding(10.dp)) {
+                Kicker((if (l.synced) "Synced" else "Plain") + (if (l.checked) " · same song" else "") + (if (l.forSec > 0) " · " + fmtTime(l.forSec * 1000L) else ""))
+                Txt(l.forTitle + " · " + l.forArtist, Type.t1)
+            }
+        }
+
+        // The file itself.
+        Txt(if (details) "Hide the file details" else "File details", Type.button, look.accent, Modifier.clip(RoundedCornerShape(8.dp)).clickable { details = !details }.padding(8.dp))
+        if (details) {
+            val kbps = if (song.durationMs > 0) song.size * 8 / song.durationMs else 0
+            val rows = listOf(
+                "Format" to song.ext.uppercase().ifEmpty { song.mime },
+                "Quality" to "≈ $kbps kbps",
+                "Length" to fmtTime(song.durationMs),
+                "Size" to "%.1f MB".format(song.size / 1048576.0),
+                "Plays" to "${song.playCount}",
+                "Added" to java.text.DateFormat.getDateInstance().format(java.util.Date(if (song.dateAdded < 10_000_000_000L) song.dateAdded * 1000 else song.dateAdded)),
+                "File" to song.path.ifEmpty { song.uri },
+            )
+            for ((k, v) in rows) Row { Txt(k, Type.t2, look.muted, Modifier.width(80.dp)); Txt(v, Type.t2, look.ink, Modifier.weight(1f), maxLines = 3) }
         }
     }
     Spacer(Modifier.height(14.dp))
@@ -281,12 +399,17 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
             busy = true
             fun save() {
                 scope.launch {
-                    when (val r = Tags.write(ctx, song, e ?: cur)) {
+                    val cover = newCover ?: if (coverUrl.isNotEmpty()) com.musicflow.play.online.Deezer.bytes(coverUrl) else null
+                    val ed = (e ?: cur).copy(cover = cover)
+                    when (val r = Tags.write(ctx, song, ed)) {
                         is TagResult.Ok -> {
-                            val ed = e ?: cur
                             Td.repo.rowOf(song.id)?.let { row ->
                                 Td.repo.updateRow(row.copy(title = ed.title, artist = ed.artist, album = ed.album, albumArtist = ed.albumArtist,
                                     genre = ed.genre, year = ed.year.toIntOrNull() ?: 0, trackNo = ed.track.toIntOrNull() ?: 0))
+                            }
+                            // New lyrics are shown at once (the saved copy comes before the file's).
+                            ed.lyrics?.takeIf { it.isNotBlank() && it != cur.lyrics }?.let { text ->
+                                com.musicflow.play.media.Lyrics.parse(text, "Edited")?.let { com.musicflow.play.media.LyricsStore.save(ctx, song, it, false) }
                             }
                             Artwork.forget(song.uri)
                             busy = false; m.editSong = null; m.say("Song info saved")
@@ -297,6 +420,150 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
                 }
             }
             save()
+        }, kind = BtnKind.Primary)
+    }
+}
+
+private val SHORT_WORDS = Regex("""soundtrack|motion picture|original score|music from|songs from|from the|inspired by|bande originale|\bost\b|du film|de la s[ée]rie|deluxe|edition|[ée]dition|remaster|expanded|anniversary|bonus|version|special|collector|super|complete|\bvol\b""", RegexOption.IGNORE_CASE)
+
+/** "Album (Original Motion Picture Soundtrack)" → "Album": removes the endings that only describe the release. */
+fun shortAlbum(a: String): String {
+    var out = a
+    while (true) {
+        val n = out.replace(Regex("""\s*[(\[]([^()\[\]]*)[)\]]\s*$""")) { if (SHORT_WORDS.containsMatchIn(it.groupValues[1])) "" else it.value }
+            .replace(Regex("""\s+[-–—:]\s+([^-–—:]*)$""")) { if (SHORT_WORDS.containsMatchIn(it.groupValues[1])) "" else it.value }
+        if (n == out) return out.trim().ifEmpty { a }
+        out = n
+    }
+}
+
+
+/** Writes a change into many songs, one after the other (Android is asked once for all of them first). */
+private fun writeAll(ctx: android.content.Context, m: AppModel, songs: List<Song>, change: (Song, TagEdit) -> TagEdit?, cover: ByteArray? = null, done: (Int) -> Unit) {
+    fun run() {
+        m.scope.launch {
+            var n = 0
+            for (s in songs) {
+                val old = Tags.read(ctx, s)
+                val ed = change(s, old) ?: continue
+                when (Tags.write(ctx, s, ed.copy(cover = cover))) {
+                    is TagResult.Ok -> {
+                        n++
+                        Td.repo.rowOf(s.id)?.let { row ->
+                            Td.repo.updateRow(row.copy(title = ed.title, artist = ed.artist, album = ed.album, albumArtist = ed.albumArtist,
+                                genre = ed.genre, year = ed.year.toIntOrNull() ?: 0, trackNo = ed.track.toIntOrNull() ?: 0))
+                        }
+                        if (cover != null) Artwork.forget(s.uri)
+                    }
+                    else -> {}
+                }
+            }
+            done(n)
+        }
+    }
+    val ask = Tags.writeRequest(ctx, songs)
+    if (ask != null) m.askSystem(ask) { run() } else run()
+}
+
+/** Album, album artist, artist, genre and year of many songs at once: only the fields changed are written. */
+@Composable
+private fun ColumnScope.ManyEditor(songs: List<Song>, m: AppModel) {
+    val ctx = LocalContext.current
+    val look = LocalTd.current
+    fun same(get: (Song) -> String): String { val x = songs.firstOrNull()?.let(get).orEmpty(); return if (songs.all { get(it) == x }) x else "" }
+    val start = remember(songs) { listOf(same { it.album }, same { it.albumArtist }, same { it.artist }, same { it.genre }, same { if (it.year > 0) "${it.year}" else "" }) }
+    var v by remember(songs) { mutableStateOf(start) }
+    var busy by remember { mutableStateOf(false) }
+    Txt("Edit ${songs.size} songs", Type.h2, modifier = Modifier.padding(horizontal = 6.dp))
+    Txt("Only the fields you change are written, in all these songs. Empty fields differ between the songs and stay as they are.", Type.t2, look.muted, Modifier.padding(6.dp), maxLines = 3)
+    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf("Album", "Album artist", "Artist", "Genre", "Year").forEachIndexed { i, label ->
+            Column { Kicker(label, Modifier.padding(start = 8.dp, bottom = 4.dp)); Field(v[i], { t -> v = v.toMutableList().also { it[i] = if (i == 4) t.filter { c -> c.isDigit() }.take(4) else t } }, label) }
+        }
+        Btn("Shorten the album name", { v = v.toMutableList().also { it[0] = shortAlbum(it[0]) } })
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+        Btn("Cancel", { m.editMany = null })
+        Btn(if (busy) "Saving…" else "Save", {
+            if (busy) return@Btn
+            val changed = v.indices.filter { v[it] != start[it] }
+            if (changed.isEmpty()) { m.editMany = null; return@Btn }
+            busy = true
+            writeAll(ctx, m, songs, { _, e ->
+                var x = e
+                for (i in changed) x = when (i) { 0 -> x.copy(album = v[0]); 1 -> x.copy(albumArtist = v[1]); 2 -> x.copy(artist = v[2]); 3 -> x.copy(genre = v[3]); else -> x.copy(year = v[4]) }
+                x
+            }) { n -> busy = false; m.editMany = null; m.say("$n songs saved") }
+        }, kind = BtnKind.Primary)
+    }
+}
+
+/**
+ * An album fixed with what is found online: its track list is compared with the songs, then the album name,
+ * album artist, year, genre, track numbers and cover are written into the songs found on it.
+ */
+@Composable
+private fun ColumnScope.AlbumFixer(songs: List<Song>, m: AppModel) {
+    val ctx = LocalContext.current
+    val look = LocalTd.current
+    val first = songs.firstOrNull() ?: return
+    var albums by remember(songs) { mutableStateOf<List<com.musicflow.play.online.Deezer.Album>?>(null) }
+    var pick by remember(songs) { mutableStateOf<com.musicflow.play.online.Deezer.Album?>(null) }
+    var short by remember { mutableStateOf(true) }
+    var useCover by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val key: (String) -> String = { com.musicflow.play.data.Library.fold(com.musicflow.play.media.LyricsStore.cleanTitle(it)).replace(Regex("""[^\p{L}\p{N}]"""), "") }
+    LaunchedEffect(songs) {
+        try {
+            val found = com.musicflow.play.online.Deezer.searchAlbums(shortAlbum(first.album), first.albumArtist.ifBlank { first.mainArtist })
+            // Each album with its tracks, best match first.
+            val full = found.take(5).mapNotNull { a -> try { com.musicflow.play.online.Deezer.album(a.id) } catch (e: Exception) { null } }
+            albums = full.sortedByDescending { a -> songs.count { s -> a.tracks.any { key(it.title) == key(s.title) } } }
+            pick = albums?.firstOrNull()
+        } catch (e: Exception) { error = e.message ?: "Not reachable"; albums = emptyList() }
+    }
+    Txt("Fix this album online", Type.h2, modifier = Modifier.padding(horizontal = 6.dp))
+    Txt("“${first.album}” · ${songs.size} songs", Type.t2, look.muted, Modifier.padding(6.dp))
+    val list = albums
+    if (list == null) { Txt("Searching online and comparing the songs…", Type.body, look.muted, Modifier.padding(16.dp)); return }
+    if (list.isEmpty()) { Txt(error.ifEmpty { "This album was not found online." }, Type.body, look.muted, Modifier.padding(16.dp)); return }
+    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (a in list) {
+            val matched = songs.count { s -> a.tracks.any { key(it.title) == key(s.title) } }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (pick?.id == a.id) look.accent.copy(alpha = .14f) else Color.Transparent)
+                .clickable { pick = a }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Art(null, 52.dp, url = a.cover)
+                Column(Modifier.weight(1f)) {
+                    Txt(a.title, Type.t1)
+                    Txt(listOf(a.artist, a.year, "${a.tracks.size} songs").filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
+                    Txt("$matched of your ${songs.size} songs are on it", Type.t2, if (matched == songs.size) look.accent else look.muted)
+                }
+            }
+        }
+        val p = pick
+        if (p != null) {
+            if (shortAlbum(p.title) != p.title) ToggleRow("Short name: “${shortAlbum(p.title)}”", null, short, Ic.edit) { short = it }
+            if (p.cover.isNotEmpty()) ToggleRow("Use its cover", null, useCover, Ic.album) { useCover = it }
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+        Btn("Cancel", { m.fixAlbum = null })
+        Btn(if (busy) "Writing…" else "Apply", {
+            val a = pick ?: return@Btn
+            if (busy) return@Btn
+            busy = true
+            m.scope.launch {
+                val cover = if (useCover && a.cover.isNotEmpty()) com.musicflow.play.online.Deezer.bytes(a.cover) else null
+                val name = if (short) shortAlbum(a.title) else a.title
+                writeAll(ctx, m, songs, { s, e ->
+                    val hit = a.tracks.firstOrNull { key(it.title) == key(s.title) } ?: return@writeAll null
+                    e.copy(album = name, albumArtist = a.artist.ifBlank { e.albumArtist }, year = a.year.ifBlank { e.year }, genre = a.genre.ifBlank { e.genre },
+                        track = if (hit.trackNo > 0) "${hit.trackNo}" else e.track)
+                }, cover) { n -> busy = false; m.fixAlbum = null; m.say("$n songs updated") }
+            }
         }, kind = BtnKind.Primary)
     }
 }

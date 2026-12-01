@@ -167,6 +167,10 @@ class PlayerConnection(private val ctx: Context) {
         if (i > 0) c.removeMediaItems(0, i)
     }
     fun setSpeed(speed: Float) = withPlayer { it.setPlaybackSpeed(speed); Td.prefs.speed.value = speed }
+
+    /** Karaoke: the voice in the middle of the mix is lowered, the music stays. */
+    val karaoke = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun setKaraoke(on: Boolean) { karaoke.value = on; Td.sound.karaoke = on; Td.sound.changed() }
     fun stop() = withPlayer { it.pause(); it.clearMediaItems() }
     fun currentItem(): MediaItem? = controller?.currentMediaItem
 }

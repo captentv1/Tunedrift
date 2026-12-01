@@ -100,6 +100,8 @@ class SoundSettings {
     @Volatile var gate = 0f
     @Volatile var gateMs = 125f
     @Volatile var reverb = 0f
+    /** Karaoke: the center (the voice) is removed, the bass kept. */
+    @Volatile var karaoke = false
 
     fun changed() { version++ }
 }
@@ -148,6 +150,8 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
     private var crushHold = DoubleArray(2); private var crushCount = 0
     private var gateClock = 0L
     private var preamp = 1.0
+    private val karaLow = Biquad(1)
+    private var karaL = 0.0; private var karaR = 0.0
     /** After a seek or a loop jump: a few milliseconds of fade in, so the sound does not start with a click. */
     private var fadeLeft = 0
     private var fadeLen = 1
@@ -187,6 +191,7 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
             else -> { filt.flat(); filt2.flat() }
         }
         preamp = 10.0.pow(s.preampDb / 20.0)
+        karaLow.lowPass(rate, 160.0, 0.7)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -206,11 +211,19 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         val crushStep = 1 + (crush * 18).toInt()
         val crushBits = 16 - (crush * 11).toInt()
         val anyEq = !eqBands.all { it.bypass }
+        val kara = s.karaoke && channels == 2
         for (fr in 0 until frames) {
             var mono = 0.0
             val fade = if (fadeLeft > 0) { fadeLeft--; 1.0 - fadeLeft.toDouble() / fadeLen } else 1.0
+            // Karaoke works on the two channels together: read both, write the side signal plus the bass.
+            if (kara) {
+                val l0 = inBuf.short.toDouble() / 32768.0; val r0 = inBuf.short.toDouble() / 32768.0
+                val bassMid = karaLow.process((l0 + r0) / 2, 0)
+                val side = (l0 - r0) * 0.75
+                karaL = side + bassMid; karaR = -side + bassMid
+            }
             for (ch in 0 until channels) {
-                var x = inBuf.short.toDouble() / 32768.0
+                var x = if (kara) (if (ch == 0) karaL else karaR) else inBuf.short.toDouble() / 32768.0
                 x *= preamp
                 if (anyEq) for (b in eqBands) x = b.process(x, ch)
                 x = bass.process(x, ch)

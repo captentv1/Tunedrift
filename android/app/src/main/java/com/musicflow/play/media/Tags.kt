@@ -133,6 +133,11 @@ object Tags {
         }
     }
 
+    /** Asks once for the right to change several songs (Android 11 and newer), before a batch of writes. */
+    fun writeRequest(ctx: Context, songs: List<Song>): IntentSender? =
+        if (Build.VERSION.SDK_INT >= 30 && songs.any { it.path.isEmpty() || !File(it.path).canWrite() })
+            MediaStore.createWriteRequest(ctx.contentResolver, songs.map { Uri.parse(it.uri) }).intentSender else null
+
     /** Deletes songs (Android asks the person first on recent versions). */
     fun deleteRequest(ctx: Context, uris: List<String>): IntentSender? =
         if (Build.VERSION.SDK_INT >= 30) MediaStore.createDeleteRequest(ctx.contentResolver, uris.map { Uri.parse(it) }).intentSender else null
