@@ -138,6 +138,34 @@ object Deezer {
         (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.map { Artist(it.optLong("id"), it.optString("name"), it.optString("picture_xl"), it.optInt("nb_fan"), 0) }
     }
 
+    /** A playlist found online (popular now on Deezer). */
+    data class WebList(val id: Long, val title: String, val cover: String, val count: Int, val by: String)
+
+    /** The popular playlists of the moment (of a genre, or of all). */
+    suspend fun chartPlaylists(genreId: Long = 0): List<WebList> = withContext(Dispatchers.IO) {
+        val a = get("/chart/$genreId/playlists?limit=24").optJSONArray("data")
+        (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.map {
+            WebList(it.optLong("id"), it.optString("title"), it.optString("picture_xl"), it.optInt("nb_tracks"), it.optJSONObject("user")?.optString("name").orEmpty())
+        }
+    }
+
+    /** A radio of an artist: songs of the artist and of artists alike (about 50). */
+    suspend fun radio(artistId: Long): List<Track> = withContext(Dispatchers.IO) {
+        val out = LinkedHashMap<Long, Track>()
+        try { tracks(get("/artist/$artistId/radio?limit=50").optJSONArray("data")).forEach { out.putIfAbsent(it.id, it) } } catch (e: Exception) { }
+        if (out.size < 40) {
+            // Not enough: popular songs of the artist and of similar artists, mixed.
+            val more = ArrayList<Track>()
+            try { more += tracks(get("/artist/$artistId/top?limit=10").optJSONArray("data")) } catch (e: Exception) { }
+            val near = try { get("/artist/$artistId/related?limit=10").optJSONArray("data") } catch (e: Exception) { null }
+            for (i in 0 until minOf(8, near?.length() ?: 0)) {
+                try { more += tracks(get("/artist/${near!!.getJSONObject(i).optLong("id")}/top?limit=5").optJSONArray("data")) } catch (e: Exception) { }
+            }
+            more.shuffled().forEach { if (out.size < 50) out.putIfAbsent(it.id, it) }
+        }
+        out.values.toList()
+    }
+
     /** Popular now: songs, artists and albums of the chart. */
     suspend fun chart(genreId: Long = 0): Triple<List<Track>, List<Artist>, List<Album>> = withContext(Dispatchers.IO) {
         val o = get("/chart/$genreId")

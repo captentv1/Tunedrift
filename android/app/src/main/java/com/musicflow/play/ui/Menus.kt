@@ -149,6 +149,12 @@ fun Overlays(m: AppModel) {
             else for (n in names) MenuItem(Ic.person, "Go to $n") { close(); m.go(Route.Artist(n.lowercase())) }
             if (live.album.isNotBlank()) MenuItem(Ic.album, "Go to the album") { close(); m.go(Route.Album(live.albumKey)) }
             MenuItem(Ic.folder, "Open the folder") { close(); m.go(Route.Folder(live.folder)) }
+            // A radio: about 50 songs like this one (Spotify's own radio with the account, otherwise Deezer's), as a
+            // playlist that plays from the internet.
+            if (com.musicflow.play.online.Online.supported) {
+                MenuItem(Ic.wave, "Song radio") { close(); startRadio(m, live.title, live.artist, false) }
+                MenuItem(Ic.person, "Artist radio") { close(); startRadio(m, live.title, live.mainArtist, true) }
+            }
             if (live.uri == Td.player.state.value.uri) MenuItem(Ic.repeat, "Loop A-B") {
                 close(); com.musicflow.play.player.AbLoop.startEditing(live.uri); m.nowOpen = true
                 m.say("Tap A at the start and B at the end")
@@ -575,5 +581,19 @@ private fun ColumnScope.AlbumFixer(songs: List<Song>, m: AppModel) {
                 }, cover) { n -> busy = false; m.fixAlbum = null; m.say("$n songs updated") }
             }
         }, kind = BtnKind.Primary)
+    }
+}
+
+/** Makes the radio of a song or an artist, keeps it in the playlists and plays it. */
+fun startRadio(m: AppModel, title: String, artist: String, ofArtist: Boolean) {
+    m.say("Making the radio of “${if (ofArtist) artist else title}”…")
+    m.scope.launch {
+        try {
+            val p = com.musicflow.play.online.Importer.radio(title, artist, ofArtist)
+            val (id, _) = com.musicflow.play.online.Importer.start(p, p.name, false)
+            kotlinx.coroutines.delay(400)
+            Td.repo.playlists.value.firstOrNull { it.id == id }?.let { Td.player.play(it.entries.map { e -> e.song }) }
+            m.go(Route.Playlist(id))
+        } catch (e: Exception) { m.say(e.message ?: "The radio could not be made.") }
     }
 }

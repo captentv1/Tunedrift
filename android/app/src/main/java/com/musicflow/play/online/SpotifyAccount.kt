@@ -21,6 +21,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlin.coroutines.resume
 
 /**
@@ -66,6 +68,7 @@ object SpotifyAccount {
         }
         cm.flush()
         bearer = ""; tokenAt = 0L
+        Td.prefs.sp.edit().remove("sp_lists_cache").apply()
         main.launch { releaseBot() }
     }
 
@@ -149,14 +152,63 @@ object SpotifyAccount {
 
     private class ApiError(msg: String, val code: Int) : Exception(msg)
 
-    private suspend fun api(path: String): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun api(path: String, post: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val t = token()
         if (t.isEmpty()) throw ApiError("Spotify did not open your session. Connect again.", 401)
         val url = if (path.startsWith("http")) path else API + path
-        Online.http.newCall(okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $t").build()).execute().use { r ->
+        val b = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $t").header("App-Platform", "WebPlayer")
+        if (post != null) b.post(post.toString().toRequestBody("application/json".toMediaType()))
+        Online.http.newCall(b.build()).execute().use { r ->
             if (!r.isSuccessful) throw ApiError("Spotify: error ${r.code}", r.code)
-            JSONObject(r.body!!.string())
+            val body = r.body!!.string()
+            if (body.isBlank()) JSONObject() else JSONObject(body)
         }
+    }
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    /**
+     * Spotify's own radio of a song or an artist (about 50 songs), as the web player's "Go to radio": the song or
+     * artist is found, then the radio playlist Spotify makes for it is read.
+     */
+    suspend fun radio(title: String, artist: String, ofArtist: Boolean): ImportPreview {
+        if (!connected()) throw Exception("Connect your Spotify account first.")
+        val kind = if (ofArtist) "artist" else "track"
+        val q = if (ofArtist) artist else listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+        val found = api("/search?q=${enc(q)}&type=$kind&limit=1").optJSONObject(kind + "s")?.optJSONArray("items")?.optJSONObject(0)
+            ?: throw Exception("Spotify did not find “$q”.")
+        val uri = found.optString("uri")
+        val mix = api("https://spclient.wg.spotify.com/inspiredby-mix/v2/seed_to_playlist/$uri?response-format=json")
+        val pl = mix.optJSONArray("mediaItems")?.optJSONObject(0)?.optString("uri").orEmpty().substringAfterLast(':')
+        if (pl.isEmpty()) throw Exception("Spotify has no radio for “$q”.")
+        val p = preview(pl)
+        return p.copy(name = "Radio · " + (if (ofArtist) found.optString("name").ifEmpty { artist } else found.optString("name").ifEmpty { title }),
+            source = "spotify:playlist:$pl")
+    }
+
+    /**
+     * Sends a playlist to the Spotify account: a new private playlist with the songs Spotify finds.
+     * Returns how many were found and the playlist's link.
+     */
+    suspend fun transfer(name: String, songs: List<Pair<String, String>>, progress: (Int) -> Unit = {}): Triple<Int, Int, String> {
+        if (!connected()) throw Exception("Connect your Spotify account first (Import → Your Spotify account).")
+        val me = api("/me").optString("id").ifEmpty { throw Exception("Spotify did not give your account.") }
+        val uris = ArrayList<String>()
+        for ((i, s) in songs.withIndex()) {
+            progress(i)
+            val (title, artist) = s
+            val q = if (artist.isNotBlank()) "track:\"$title\" artist:\"${artist.substringBefore(',')}\"" else title
+            val hit = try {
+                api("/search?q=${enc(q)}&type=track&limit=1").optJSONObject("tracks")?.optJSONArray("items")?.optJSONObject(0)
+                    ?: api("/search?q=${enc("$title $artist")}&type=track&limit=1").optJSONObject("tracks")?.optJSONArray("items")?.optJSONObject(0)
+            } catch (e: Exception) { null }
+            hit?.optString("uri")?.takeIf { it.startsWith("spotify:track:") }?.let { if (it !in uris) uris.add(it) }
+        }
+        if (uris.isEmpty()) throw Exception("Spotify found none of these songs.")
+        val made = api("/users/${enc(me)}/playlists", JSONObject().put("name", name).put("public", false).put("description", "From Tunedrift"))
+        val id = made.optString("id").ifEmpty { throw Exception("Spotify did not create the playlist.") }
+        for (part in uris.chunked(100)) api("/playlists/$id/tracks", JSONObject().put("uris", JSONArray(part)))
+        return Triple(uris.size, songs.size, "$WEB/playlist/$id")
     }
 
     private suspend fun paged(path: String, limit: Int = 80): List<JSONObject> {
@@ -187,7 +239,21 @@ object SpotifyAccount {
 
     // ---------------------------------------------------------------- lists
 
-    suspend fun playlists(): List<SpList> = lock.withLock {
+    /** The account's playlists as read last time: shown at once, while they are read again. */
+    fun cached(): List<SpList>? = try {
+        val a = JSONArray(Td.prefs.sp.getString("sp_lists_cache", null) ?: return null)
+        (0 until a.length()).map { a.getJSONObject(it) }.map { SpList(it.optString("id"), it.optString("name"), it.optInt("count", -1), it.optString("image")) }
+    } catch (e: Exception) { null }
+
+    private fun keep(lists: List<SpList>) {
+        val a = JSONArray()
+        lists.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("count", it.count).put("image", it.image)) }
+        Td.prefs.sp.edit().putString("sp_lists_cache", a.toString()).apply()
+    }
+
+    suspend fun playlists(): List<SpList> = readPlaylists().also { if (it.size > 1) keep(it) }
+
+    private suspend fun readPlaylists(): List<SpList> = lock.withLock {
         if (!connected()) throw Exception("Connect your Spotify account first.")
         val liked = SpList("liked", "Liked Songs", -1, "")
         try {

@@ -154,6 +154,8 @@ fun ExploreScreen(m: AppModel) {
     var error by remember { mutableStateOf("") }
     var fresh by remember { mutableStateOf<List<Deezer.Album>>(emptyList()) }
     var discover by remember { mutableStateOf<List<Deezer.Track>>(emptyList()) }
+    var lists by remember { mutableStateOf<List<Deezer.WebList>>(emptyList()) }
+    LaunchedEffect(genre) { lists = try { WebCache.get("lists:$genre") { Deezer.chartPlaylists(genre) } } catch (e: Exception) { emptyList() } }
     LaunchedEffect(Unit) { genres = try { WebCache.get("genres") { Deezer.genres() } } catch (e: Exception) { emptyList() } }
     LaunchedEffect(genre) {
         chart = null; error = ""
@@ -185,6 +187,21 @@ fun ExploreScreen(m: AppModel) {
             }
         } catch (e: Exception) { emptyList() }
     }
+    // Search inside the category shown (all music or a genre): its artists, albums, playlists and songs, then the
+    // songs found online for the same words.
+    var q by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Deezer.Track>>(emptyList()) }
+    LaunchedEffect(q) {
+        found = emptyList()
+        if (q.trim().length < 2) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        found = try { Deezer.searchTracks(q.trim(), "").take(15) } catch (e: Exception) { emptyList() }
+    }
+    fun hit(vararg texts: String): Boolean {
+        val w = com.musicflow.play.data.Library.fold(q.trim())
+        return w.isEmpty() || texts.any { com.musicflow.play.data.Library.fold(it).contains(w) }
+    }
+    val genreName = genres.firstOrNull { it.id == genre }?.name ?: "all music"
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item { Head("Explore", "Popular now", "Songs, artists and albums everyone listens to, new releases of the artists you follow, and what to discover") }
         if (genres.isNotEmpty()) item {
@@ -193,7 +210,11 @@ fun ExploreScreen(m: AppModel) {
                 items(genres.distinctBy { it.id }, key = { it.id }) { g -> Chip(g.name, genre == g.id, { genre = g.id }) }
             }
         }
-        if (followed.isNotEmpty()) {
+        item {
+            com.musicflow.play.ui.Field(q, { q = it }, "Search in $genreName", icon = Ic.search)
+            Spacer(Modifier.height(6.dp))
+        }
+        if (q.isBlank() && followed.isNotEmpty()) {
             item { Section("Artists you follow") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -201,11 +222,11 @@ fun ExploreScreen(m: AppModel) {
                 }
             }
         }
-        if (fresh.isNotEmpty()) {
+        if (q.isBlank() && fresh.isNotEmpty()) {
             item { Section("New from the artists you follow") }
             item { AlbumShelf(m, fresh) }
         }
-        if (discover.isNotEmpty()) {
+        if (q.isBlank() && discover.isNotEmpty()) {
             item { Section("Discover") }
             items(discover, key = { "d:" + it.id }) { t -> WebTrackRow(m, t, lib.songs) }
         }
@@ -214,22 +235,43 @@ fun ExploreScreen(m: AppModel) {
             error.isNotEmpty() && c == null -> item { Empty(Ic.wave, "Explore needs the internet. $error") { Btn("Try again", { val g = genre; genre = -1; genre = g }, icon = Ic.refresh) } }
             c == null -> item { Txt("Loading…", Type.body, look.muted, Modifier.padding(vertical = 20.dp)) }
             else -> {
-                if (c.second.isNotEmpty()) {
+                val artists = c.second.filter { hit(it.name) }
+                val albums = c.third.filter { hit(it.title, it.artist) }
+                val shownLists = lists.filter { hit(it.title, it.by) }
+                if (artists.isNotEmpty()) {
                     item { Section("Popular artists") }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(c.second.distinctBy { it.id }, key = { it.id }) { a -> Card(a.name, "Artist", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 120.dp, url = a.picture) }
+                            items(artists.distinctBy { it.id }, key = { it.id }) { a -> Card(a.name, "Artist", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 120.dp, url = a.picture) }
                         }
                     }
                 }
-                if (c.third.isNotEmpty()) {
+                if (albums.isNotEmpty()) {
                     item { Section("Popular albums") }
-                    item { AlbumShelf(m, c.third) }
+                    item { AlbumShelf(m, albums) }
                 }
-                val songs = c.first.distinctBy { it.id }
+                if (shownLists.isNotEmpty()) {
+                    item { Section("Popular playlists") }
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            items(shownLists.distinctBy { it.id }, key = { "pl:" + it.id }) { l ->
+                                Card(l.title, listOf(l.by, if (l.count > 0) "${l.count} songs" else "").filter { it.isNotBlank() }.joinToString(" · "), null,
+                                    { m.go(Route.WebPlaylist(l.id, l.title)) }, null, icon = Ic.list, width = 140.dp, url = l.cover)
+                            }
+                        }
+                    }
+                }
+                val songs = c.first.distinctBy { it.id }.filter { hit(it.title, it.artist, it.album) }
                 if (songs.isNotEmpty()) {
                     item { Section("Popular songs") }
                     items(songs, key = { "c:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = songs.indexOf(t) + 1) }
+                }
+                if (q.isNotBlank()) {
+                    val more = found.filter { f -> songs.none { it.id == f.id } }.distinctBy { it.id }
+                    if (more.isNotEmpty()) {
+                        item { Section("Found online") }
+                        items(more, key = { "f:" + it.id }) { t -> WebTrackRow(m, t, lib.songs) }
+                    } else if (songs.isEmpty() && artists.isEmpty() && albums.isEmpty() && shownLists.isEmpty()) item { Empty(Ic.search, "Nothing for “${q.trim()}” here.") }
                 }
             }
         }
@@ -388,6 +430,56 @@ fun WebAlbumScreen(m: AppModel, r: Route.WebAlbum) {
         }
         if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this album. $error") }
         a?.let { al -> items(al.tracks.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo) } }
+        item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+/** A popular playlist found online: every song with its cover, played from the internet, added to the library or downloaded. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun WebPlaylistScreen(m: AppModel, r: Route.WebPlaylist) {
+    val look = LocalTd.current
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    var p by remember { mutableStateOf<com.musicflow.play.online.ImportPreview?>(null) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(r.id) {
+        try { p = WebCache.get("playlist:${r.id}") { com.musicflow.play.online.Importer.preview("https://www.deezer.com/playlist/${r.id}") } }
+        catch (e: Exception) { error = e.message ?: "No connection." }
+    }
+    val pl = p
+    val songs = remember(pl) { pl?.tracks?.map { com.musicflow.play.online.RemoteTrack.of(it).asSong() }.orEmpty() }
+    fun add(download: Boolean) {
+        val x = pl ?: return
+        scope.launch {
+            try {
+                val (id, _) = com.musicflow.play.online.Importer.start(x, x.name, download)
+                m.say(if (download) "“${x.name}” added, downloading" else "“${x.name}” added to your playlists")
+                m.go(Route.Playlist(id))
+            } catch (e: Exception) { m.say(e.message ?: "It could not be added.") }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Art(null, 132.dp, shape = RoundedCornerShape(look.radius), icon = Ic.list, url = pl?.cover.orEmpty())
+                Head("Popular playlist", pl?.name ?: r.title.ifEmpty { "…" }, pl?.let { "${it.tracks.size} songs" }, Modifier.weight(1f))
+            }
+        }
+        if (pl != null) item {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (Online.supported) {
+                    Btn("Play", { Preview.stop(); Td.player.play(songs) }, icon = Ic.play, kind = BtnKind.Primary)
+                    Btn("Add to my library", { add(false) }, icon = Ic.plus)
+                    Btn("Download all", { add(true) }, icon = Ic.download)
+                } else Btn("Add to my library", { add(false) }, icon = Ic.plus, kind = BtnKind.Primary)
+            }
+        }
+        if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this playlist. $error") }
+        items(songs.indices.toList(), key = { "s:$it" }) { i ->
+            val s = songs[i]
+            com.musicflow.play.ui.SongRow(s, s.uri == ps.uri, ps.playing, { if (Online.supported) { Preview.stop(); Td.player.play(songs, i) } }, {})
+        }
         item { Spacer(Modifier.height(10.dp)) }
     }
 }

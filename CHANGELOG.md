@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.5.0 — 2026-12-01 (Android)
+## 2.7.6.0 — 2026-12-01 (Android)
 
 Playback and settings of the 1.x back in the native app (audit, part E), and the settings that showed but did nothing.
 
@@ -21,6 +21,19 @@ Playback and settings of the 1.x back in the native app (audit, part E), and the
 - The sound panel of the player now holds everything: mute, same volume, speed and tone, crossfade, equalizer,
   karaoke, sleep timer.
 - Settings that were stored but never used are removed (gapless "always on" row, old unused keys).
+- **Radio, as in 1.x:** about 50 songs like a song or an artist, from Spotify's own radio when your account is
+  connected (otherwise Deezer's). "Song radio" and "Artist radio" in the menu (⋮) of every song, and a Radio box in
+  Import. The radio is kept as a playlist that plays from the internet, can be downloaded and made again.
+- **Apple Music and SoundCloud links** import like the others (playlists and albums, with covers).
+- **Popular playlists in Explore** (of all music or of a genre): open one to see its songs with their covers,
+  play it from the internet, add it to your playlists (synced) or download it.
+- **Your imported playlists** are listed in Import: open, sync again or forget each one. Your Spotify account's
+  playlists show at once (kept from last time) while they are read again.
+- **Send a playlist to Spotify or YouTube:** the send button of a playlist makes a private playlist in your Spotify
+  account or in your YouTube / YouTube Music account (connect it once in Import) with the songs found there.
+- **Search in Explore:** a search box looks inside the category shown (all music or a genre): its artists, albums,
+  playlists and songs, then the songs found online.
+
 ## 2.7.4.0 — 2026-12-01 (Android)
 
 - **The last download options of 1.x are back (GitHub version):**
