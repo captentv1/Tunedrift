@@ -237,6 +237,19 @@ object SpotifyAccount {
         )
     }
 
+    /**
+     * The song as Spotify knows it (exact title, every artist, album, its cover), when an account is connected.
+     * Null when not connected, not found, or Spotify does not answer.
+     */
+    suspend fun searchTrack(title: String, artist: String): OnlineSong? {
+        if (!connected()) return null
+        return try {
+            val q = java.net.URLEncoder.encode(if (artist.isNotBlank()) "track:$title artist:$artist" else title, "UTF-8")
+            val items = lock.withLock { api("/search?type=track&limit=5&q=$q") }.optJSONObject("tracks")?.optJSONArray("items") ?: return null
+            (0 until items.length()).mapNotNull { track(items.optJSONObject(it)) }.firstOrNull()
+        } catch (e: Exception) { null }
+    }
+
     // ---------------------------------------------------------------- lists
 
     /** The account's playlists as read last time: shown at once, while they are read again. */

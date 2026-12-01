@@ -91,20 +91,116 @@ object Covers {
 
     private val noAlbum = setOf("", "tunedrift", "unknown", "unknown album", "<unknown>", "youtube", "music", "single")
 
+    /** Same song? Title and artist alike, length within 4 s when both are known. */
+    fun sameSong(title: String, artist: String, durationSec: Int, t2: String, a2: String, d2: Int): Boolean {
+        val a = norm(title); val b = norm(t2)
+        val titleOk = a.isNotEmpty() && (a == b || (b.startsWith(a) && a.length >= b.length * .6) || (a.startsWith(b) && b.length >= a.length * .6))
+        val x = norm(artist); val y = norm(a2)
+        val artistOk = x.isEmpty() || y.isEmpty() || x.contains(y) || y.contains(x)
+        val lenOk = durationSec <= 0 || d2 <= 0 || kotlin.math.abs(d2 - durationSec) <= 4
+        return titleOk && artistOk && lenOk
+    }
+
+    private fun sameAlbum(want: String, got: String): Boolean {
+        val a = norm(want); val b = norm(got)
+        val sa = norm(com.musicflow.play.media.AlbumNames.short(want)); val sb = norm(com.musicflow.play.media.AlbumNames.short(got))
+        return a.isNotEmpty() && (a == b || sa == sb || b.startsWith(a) || a.startsWith(b) || sb.startsWith(sa) || sa.startsWith(sb))
+    }
+
+    /** The sources of covers, in the order chosen in the settings (the biggest first by default). */
+    private fun sources(): List<String> = when (com.musicflow.play.Td.prefs.coverSource.value) {
+        "itunes" -> listOf("itunes", "deezer", "spotify")
+        "deezer" -> listOf("deezer", "itunes", "spotify")
+        "spotify" -> listOf("spotify", "itunes", "deezer")
+        else -> listOf("itunes", "deezer", "spotify")
+    }
+
+    private fun itunesJson(q: String, entity: String): org.json.JSONArray? = try {
+        com.musicflow.play.online.Online.http.newCall(okhttp3.Request.Builder()
+            .url("https://itunes.apple.com/search?media=music&entity=$entity&limit=15&term=" + java.net.URLEncoder.encode(q, "UTF-8"))
+            .header("User-Agent", "Tunedrift").build()).execute().use { r ->
+            if (r.isSuccessful) org.json.JSONObject(r.body!!.string()).optJSONArray("results") else null
+        }
+    } catch (e: Exception) { null }
+
+    /** iTunes's covers exist up to 3000 px: asked at 1400 × 1400 (sharp on any screen, about 300 KB). */
+    private fun itunesBig(u: String) = u.replace(Regex("""/\d+x\d+bb\."""), "/1400x1400bb.")
+
+    /** The cover of a song on iTunes (HD), the same song only. */
+    private suspend fun itunesTrack(title: String, artist: String, durationSec: Int): String = withContext(Dispatchers.IO) {
+        val a = itunesJson("$artist $title".trim(), "song") ?: return@withContext ""
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            if (sameSong(title, artist, durationSec, o.optString("trackName"), o.optString("artistName"), o.optInt("trackTimeMillis") / 1000))
+                return@withContext itunesBig(o.optString("artworkUrl100"))
+        }
+        ""
+    }
+
+    private suspend fun itunesAlbum(album: String, artist: String): String = withContext(Dispatchers.IO) {
+        val a = itunesJson("$artist ${AlbumNames.short(album)}".trim(), "album") ?: return@withContext ""
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val ar = norm(o.optString("artistName")); val want = norm(artist)
+            if (sameAlbum(album, o.optString("collectionName")) && (want.isEmpty() || ar.contains(want) || want.contains(ar)))
+                return@withContext itunesBig(o.optString("artworkUrl100"))
+        }
+        ""
+    }
+
+    private suspend fun spotifyTrack(title: String, artist: String, durationSec: Int): String {
+        val t = com.musicflow.play.online.SpotifyAccount.searchTrack(title, artist) ?: return ""
+        return if (sameSong(title, artist, durationSec, t.title, t.artist, t.durationSec)) t.cover else ""
+    }
+
     private suspend fun coverUrl(title: String, artist: String, album: String, durationSec: Int): String {
         val clean = LyricsStore.cleanTitle(title)
-        // 1. The same song (title, artist, length): its album's cover.
-        val found = try { Deezer.searchTracks(clean, artist, durationSec) } catch (e: Exception) { emptyList() }
-        found.firstOrNull { it.sure }?.cover?.takeIf { it.isNotEmpty() }?.let { return it }
-        // 2. Its album, when the file says which.
-        if (norm(album) !in noAlbum && artist.isNotBlank()) {
-            val al = try { Deezer.searchAlbums(album, artist) } catch (e: Exception) { emptyList() }
-            al.firstOrNull { norm(it.title) == norm(album) || norm(it.title).startsWith(norm(album)) || norm(album).startsWith(norm(it.title)) }
-                ?.cover?.takeIf { it.isNotEmpty() }?.let { return it }
+        var dz: List<Deezer.Track>? = null
+        suspend fun deezer(): List<Deezer.Track> = dz ?: (try { Deezer.searchTracks(clean, artist, durationSec) } catch (e: Exception) { emptyList() }).also { dz = it }
+        // 1. The same song (title, artist, length), from the sources in the order chosen.
+        for (src in sources()) {
+            val u = try {
+                when (src) {
+                    "itunes" -> itunesTrack(clean, artist, durationSec)
+                    "spotify" -> spotifyTrack(clean, artist, durationSec)
+                    else -> deezer().firstOrNull { it.sure }?.cover.orEmpty()
+                }
+            } catch (e: Exception) { "" }
+            if (u.isNotEmpty()) return u
         }
+        // 2. Its album, when the file says which.
+        if (norm(album) !in noAlbum && artist.isNotBlank()) albumUrl(album, artist).takeIf { it.isNotEmpty() }?.let { return it }
         // 3. Same title and artist, any length (a live or a remaster has the same cover more often than not).
-        if (artist.isNotBlank()) found.firstOrNull { Deezer.same(it, clean, artist, 0) }?.cover?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (artist.isNotBlank()) deezer().firstOrNull { Deezer.same(it, clean, artist, 0) }?.cover?.takeIf { it.isNotEmpty() }?.let { return it }
         return ""
+    }
+
+    /** The original cover of an album (HD when iTunes has it, else Deezer), "" when not found. */
+    suspend fun albumUrl(album: String, artist: String): String {
+        if (norm(album) in noAlbum) return ""
+        val order = sources().filter { it != "spotify" }
+        for (src in order) {
+            val u = try {
+                if (src == "itunes") itunesAlbum(album, artist)
+                else Deezer.searchAlbums(AlbumNames.short(album), artist).firstOrNull { sameAlbum(album, it.title) }?.cover.orEmpty()
+            } catch (e: Exception) { "" }
+            if (u.isNotEmpty()) return u
+        }
+        return ""
+    }
+
+    /** The album's original cover as a picture file, kept on the phone (one search per album). */
+    suspend fun albumBytes(ctx: Context, album: String, artist: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (norm(album) in noAlbum) return@withContext null
+        val raw = "album|" + norm(artist) + "|" + norm(AlbumNames.short(album))
+        val k = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+        val f = File(dir(ctx), "al-$k.jpg")
+        if (f.length() > 0) return@withContext try { f.readBytes() } catch (e: Exception) { null }
+        val u = albumUrl(album, artist)
+        if (u.isEmpty()) return@withContext null
+        val b = Deezer.bytes(u)?.takeIf { it.size > 512 } ?: return@withContext null
+        try { f.writeBytes(b) } catch (e: Exception) { }
+        b
     }
 
     /**
