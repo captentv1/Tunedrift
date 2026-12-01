@@ -186,9 +186,16 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             val lib = waitForLibrary()
             val uris = Td.prefs.lastQueue.value.split('\n').filter { it.isNotBlank() }
-            val items = uris.mapNotNull { itemOf(lib, it) }
+            val saved = Td.prefs.lastIndex.value
+            val items = ArrayList<MediaItem>()
+            var idx = 0
+            // A song deleted since: the index is counted among the songs still there, so the right one comes back.
+            for ((i, u) in uris.withIndex()) {
+                val mi = itemOf(lib, u) ?: continue
+                if (i <= saved) idx = items.size
+                items.add(mi)
+            }
             if (items.isNotEmpty() && player.mediaItemCount == 0) {
-                val idx = Td.prefs.lastIndex.value.coerceIn(0, items.lastIndex)
                 player.setMediaItems(items, idx, Td.prefs.lastPosition.value)
                 player.prepare()
             }
@@ -207,10 +214,68 @@ class PlaybackService : MediaLibraryService() {
     private fun saveQueue() {
         val n = player.mediaItemCount
         if (n == 0) return
-        val uris = (0 until minOf(n, 3000)).joinToString("\n") { player.getMediaItemAt(it).mediaId }
-        Td.prefs.lastQueue.value = uris
-        Td.prefs.lastIndex.value = player.currentMediaItemIndex
-        Td.prefs.lastPosition.value = player.currentPosition
+        // Songs played from the internet are not kept: their address only works a few hours. The index is counted
+        // among the songs kept, so the right song comes back.
+        val cur = player.currentMediaItemIndex
+        val kept = ArrayList<String>()
+        var idx = 0
+        for (i in 0 until minOf(n, 3000)) {
+            val id = player.getMediaItemAt(i).mediaId
+            if (isStream(id)) continue
+            if (i <= cur) idx = kept.size
+            kept.add(id)
+        }
+        if (kept.isEmpty()) return
+        val onStream = isStream(player.currentMediaItem?.mediaId.orEmpty())
+        Td.prefs.lastQueue.value = kept.joinToString("\n")
+        Td.prefs.lastIndex.value = idx
+        Td.prefs.lastPosition.value = if (onStream) 0L else player.currentPosition
+    }
+
+    private fun isStream(id: String) = id.startsWith("http://") || id.startsWith("https://")
+
+    /**
+     * A song played from the internet whose address stopped working (it expires after a few hours, after a long
+     * pause for instance): a fresh address is asked, and the song goes on where it was.
+     */
+    private var refreshing = ""
+    private val refreshes = HashMap<String, Int>()
+    private fun refreshStream(at: Long): Boolean {
+        val item = player.currentMediaItem ?: return false
+        val id = item.mediaId
+        if (!isStream(id) || refreshing == id) return false
+        val md = item.mediaMetadata
+        val title = md.title?.toString().orEmpty()
+        val artist = md.artist?.toString().orEmpty()
+        if (title.isEmpty()) return false
+        // Twice at most for a song: a song that fails with a fresh address has another problem.
+        val tries = refreshes.merge("$artist|$title", 1, Int::plus) ?: 1
+        if (tries > 2) return false
+        refreshing = id
+        val index = player.currentMediaItemIndex
+        val wasPlaying = player.playWhenReady
+        scope.launch {
+            try {
+                com.musicflow.play.online.Online.forgetStream(title, artist)
+                val sec = Td.player.streamSeconds[id] ?: 0
+                val fresh = com.musicflow.play.online.Online.stream(title, artist, sec)
+                if (player.currentMediaItemIndex != index || player.currentMediaItem?.mediaId != id) return@launch
+                Td.player.streamCovers[id]?.let { Td.player.streamCovers[fresh] = it }
+                if (sec > 0) Td.player.streamSeconds[fresh] = sec
+                val u = android.net.Uri.parse(fresh)
+                val next = item.buildUpon().setMediaId(fresh).setUri(u)
+                    .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(u).build()).build()
+                player.replaceMediaItem(index, next)
+                player.seekTo(index, at)
+                player.prepare()
+                if (wasPlaying) player.play()
+                failing = fresh; stage = 0
+            } catch (e: Exception) {
+                lastProblem.value = "$title: ${e.message ?: "can't be played now"}"
+                player.pause()
+            } finally { refreshing = "" }
+        }
+        return true
     }
 
     /** Once a second: plays counted, sleep timer, saved position. */
@@ -247,7 +312,9 @@ class PlaybackService : MediaLibraryService() {
                 val item = player.currentMediaItem
                 if (item != null && player.isPlaying && countedUri != item.mediaId && player.currentPosition > 15_000) {
                     countedUri = item.mediaId
-                    Td.repo.recordPlay(item.mediaId)
+                    // Songs played from the internet are not in the library: their passing address is not counted
+                    // (it filled the statistics with unknown songs).
+                    if (!isStream(item.mediaId)) Td.repo.recordPlay(item.mediaId)
                 }
                 val at = sleepAt.value
                 if (at > 0 && System.currentTimeMillis() >= at) {
@@ -309,9 +376,11 @@ class PlaybackService : MediaLibraryService() {
             if (here != failing) { failing = here; stage = 0 }
             stage++
             val at = player.currentPosition
-            val name = Td.repo.library.value.byUri[here]?.title ?: com.musicflow.play.online.Remote.parse(here)?.title ?: "This song"
+            val name = Td.repo.library.value.byUri[here]?.title ?: com.musicflow.play.online.Remote.parse(here)?.title ?: player.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This song"
             lastProblem.value = "$name: ${error.errorCodeName}" + (error.cause?.message?.let { " (${it.take(100)})" } ?: "")
             android.util.Log.w("Tunedrift", "Playback error on $here at $at ms, stage $stage", error)
+            // Played from the internet: most errors mean the address expired. A new one is asked first.
+            if (stage <= 2 && refreshStream(at)) return
             // 1st: the same place again with a fresh decoder (most errors don't come back).
             // 2nd: 2 seconds further, past the broken piece of the file, instead of playing the same seconds again.
             // Then the next song. A song never starts over from the beginning by itself (that made the first seconds
@@ -417,11 +486,30 @@ class PlaybackService : MediaLibraryService() {
             return Futures.immediateFuture(out)
         }
 
+        /**
+         * Play pressed on headphones, a car or the lock screen with the app closed: the last queue comes back. The
+         * library is waited for (right after the phone starts it is not read yet, and nothing played).
+         */
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val lib = Td.repo.library.value
-            val items = Td.prefs.lastQueue.value.split('\n').mapNotNull { itemOf(lib, it) }
-            val idx = Td.prefs.lastIndex.value.coerceIn(0, maxOf(0, items.lastIndex))
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, idx, Td.prefs.lastPosition.value))
+            val out = com.google.common.util.concurrent.SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            scope.launch {
+                val lib = waitForLibrary()
+                val uris = Td.prefs.lastQueue.value.split('\n').filter { it.isNotBlank() }
+                val saved = Td.prefs.lastIndex.value
+                val items = ArrayList<MediaItem>()
+                var idx = 0
+                for ((i, u) in uris.withIndex()) {
+                    val mi = itemOf(lib, u) ?: continue
+                    if (i <= saved) idx = items.size
+                    items.add(mi)
+                }
+                // Nothing kept: all the songs, shuffled, rather than silence.
+                if (items.isEmpty() && lib.songs.isNotEmpty()) {
+                    player.shuffleModeEnabled = true
+                    out.set(MediaSession.MediaItemsWithStartPosition(lib.songs.shuffled().take(500).map { Items.of(it) }, 0, 0L))
+                } else out.set(MediaSession.MediaItemsWithStartPosition(items, idx, if (items.isEmpty()) 0L else Td.prefs.lastPosition.value))
+            }
+            return out
         }
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
