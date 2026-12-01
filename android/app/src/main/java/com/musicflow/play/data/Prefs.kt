@@ -61,6 +61,8 @@ class Prefs(ctx: Context) {
     /** Fewer effects to save battery (no blur, no moving background). */
     val batterySaver = Pref("battery_saver", false)
     val coverBackground = Pref("cover_background", true)
+    /** Size of everything on screen (text and buttons): 0.9 small, 1 normal, 1.12 large, 1.25 very large. */
+    val textSize = Pref("text_size", 1f)
 
     // Library
     /** Folders shown (relative paths like "Music/", "Download/"); empty: every song of the phone. */
@@ -68,22 +70,27 @@ class Prefs(ctx: Context) {
     val minDurationSec = Pref("min_duration", 20)
     val libraryTab = Pref("library_tab", "songs")
     val songSort = Pref("song_sort", "title")
-    val libraryTree = Pref("library_tree", "")
 
     // Playback
-    val gapless = Pref("gapless", true)
+    /** Between two songs, the end of one fades into the start of the next for this many seconds (0: off). */
     val crossfadeSec = Pref("crossfade", 0)
+    /** Headphones plugged in or a Bluetooth headset connected: the music starts again by itself. */
     val resumeOnHeadset = Pref("resume_headset", false)
     /** The button of wired or Bluetooth headphones: 1 press play/pause, 2 next, 3 previous. */
     val headsetClicks = Pref("headset_clicks", true)
     val pauseOnDisconnect = Pref("pause_disconnect", true)
     val skipSilence = Pref("skip_silence", false)
     val speed = Pref("speed", 1f)
+    /** Tone in half steps (-6 … +6), without changing the speed. */
+    val pitch = Pref("pitch", 0)
     val eqOn = Pref("eq_on", false)
     val eqPreset = Pref("eq_preset", "flat")
     val eqBands = Pref("eq_bands", "0,0,0,0,0,0,0,0,0,0")
     val bassBoost = Pref("bass_boost", 0f)
-    val replayGain = Pref("normalize", false)
+    /** "Same volume": quiet songs a bit louder, loud ones a bit softer, so they all play at about the same level. */
+    val sameVolume = Pref("normalize", false)
+    /** On the player's cover: one tap for the next song, two taps for the lyrics. */
+    val coverTaps = Pref("cover_taps", true)
     val keepScreenOnLyrics = Pref("lyrics_screen_on", true)
 
     // Lyrics
@@ -104,6 +111,8 @@ class Prefs(ctx: Context) {
     val dlParallel = Pref("dl_parallel", 2)
     /** The link of a computer's Tunedrift (http://192.168.x.x:5091/?t=…), for imports over Wi-Fi. */
     val pcLink = Pref("pc_link", "")
+    /** Look for a new version of Tunedrift once a day (GitHub version). */
+    val autoUpdates = Pref("auto_updates", true)
 
     // DJ
     val djKeyLock = Pref("dj_keylock", true)
@@ -127,7 +136,4 @@ class Prefs(ctx: Context) {
     val lastPosition = Pref("last_position", 0L)
     val shuffle = Pref("shuffle", false)
     val repeat = Pref("repeat", 0)
-    val searchHistory = Pref("search_history", "")
-    val lastVersion = Pref("last_version", "")
-    val sleepEndOfSong = Pref("sleep_end_song", false)
 }

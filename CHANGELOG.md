@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.2.0 — 2026-12-01 (Android)
+
+Playback and settings of the 1.x back in the native app (audit, part E), and the settings that showed but did nothing.
+
+- **Crossfade between songs** (Settings → Playback, and the player's sound panel): no gap, or 2, 4, 6, 8 or 12 s.
+  The end of a song keeps playing on a second player, with the same equalizer, and fades out while the next one
+  fades in. Off with repeat one, an A-B loop, "stop at the end of the song" and very short songs.
+- **Tone** in half steps (−6 … +6), next to the speed; the speed no longer changes the tone and the tone no
+  longer changes the speed. A button puts both back to normal.
+- **Same volume**: every song plays at about the same loudness (quiet ones louder, loud ones softer), slowly and
+  without pumping; the sound is never pushed up in silences or fades.
+- **Mute button** on the player (and in the sound panel): the song goes on without sound, with no click.
+- **Cover gestures** back: swipe up for the lyrics, down to close the player, one tap for the next song, two taps
+  for the lyrics (the taps can be turned off). Swipe left or right still changes the song.
+- **Play when headphones are connected** (wired, USB, Bluetooth): the setting existed but did nothing.
+- **Text size** (Settings → Look): small, normal, large, very large; text and buttons grow together.
+- **Updates**: the daily check can be turned off (Settings → About).
+- "Skip silences" and "Pause when headphones are unplugged" apply at once (they waited for the player to restart).
+- The sound panel of the player now holds everything: mute, same volume, speed and tone, crossfade, equalizer,
+  karaoke, sleep timer.
+- Settings that were stored but never used are removed (gapless "always on" row, old unused keys).
+
 ## 2.5.0.1 — 2026-12-01 (Android)
 
 - **Songs played without downloading show their cover** in the player, the bar, car mode and the notification,

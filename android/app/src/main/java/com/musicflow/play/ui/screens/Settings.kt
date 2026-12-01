@@ -148,7 +148,7 @@ private fun ColumnScope.SectionBody(m: AppModel, sec: String) {
     when (sec) {
         "look" -> LookSection()
         "playback" -> PlaybackSection()
-        "sound" -> Panel(title = "Equalizer") { Equalizer() }
+        "sound" -> SoundSection()
         "library" -> LibrarySection(m)
         "lyrics" -> LyricsSection(m)
         "downloads" -> DownloadsSection(m)
@@ -187,6 +187,14 @@ private fun LookSection() {
             for ((_, list) in groups) for (t in list) {
                 ThemeTile(t.id, t.name, t.group, listOf(t.bg, t.blobs[0].copy(alpha = 1f), t.blobs[1].copy(alpha = 1f)), pal == t.id, Modifier.weight(1f)) { p.palette.value = t.id }
             }
+        }
+    }
+    Panel(title = "Text size") {
+        val zoom by p.textSize.state.collectAsStateWithLifecycle()
+        Txt("Text and buttons get bigger or smaller together, on every screen.", Type.t2, look.muted, maxLines = 2)
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((v, name) in listOf(0.9f to "Small", 1f to "Normal", 1.12f to "Large", 1.25f to "Very large")) Chip(name, kotlin.math.abs(zoom - v) < 0.01f, { p.textSize.value = v })
         }
     }
     Panel(title = "Motion") {
@@ -265,20 +273,14 @@ private fun ThemeTile(id: String, name: String, group: String, colors: List<Colo
 private fun PlaybackSection() {
     val look = LocalTd.current
     val p = Td.prefs
-    val speed by p.speed.state.collectAsStateWithLifecycle()
     val skip by p.skipSilence.state.collectAsStateWithLifecycle()
+    val resume by p.resumeOnHeadset.state.collectAsStateWithLifecycle()
+    val taps by p.coverTaps.state.collectAsStateWithLifecycle()
     val noisy by p.pauseOnDisconnect.state.collectAsStateWithLifecycle()
     val clicks by p.headsetClicks.state.collectAsStateWithLifecycle()
     val sleep by PlaybackService.sleepAt.collectAsStateWithLifecycle()
-    Panel(title = "Speed") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt("%.2f×".format(speed), Type.h2, modifier = Modifier.width(76.dp))
-            Slide((speed - .5f) / 1.5f, { val v = Math.round((.5f + it * 1.5f) * 20) / 20f; Td.player.setSpeed(v) }, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (v in listOf(.75f, 1f, 1.25f, 1.5f)) Chip("${v}×", speed == v, { Td.player.setSpeed(v) })
-        }
-    }
+    Panel(title = "Speed and tone") { SpeedAndTone() }
+    Panel(title = "Between songs") { BetweenSongs() }
     Panel(title = "Sleep timer") {
         Txt(if (sleep == 0L) "The music stops by itself after the time chosen (it fades out)." else "On.", Type.t2, look.muted, maxLines = 2)
         Spacer(Modifier.height(10.dp))
@@ -292,12 +294,13 @@ private fun PlaybackSection() {
         SleepChip()
     }
     Panel(title = "Behavior") {
-        ToggleRow("Pause when headphones are unplugged", "Also when a Bluetooth headset disconnects. Applies at the next start of the player.", noisy, Ic.headphones) { p.pauseOnDisconnect.value = it }
+        ToggleRow("Pause when headphones are unplugged", "Also when a Bluetooth headset disconnects.", noisy, Ic.headphones) { p.pauseOnDisconnect.value = it }
+        ToggleRow("Play when headphones are connected", "Wired, USB or Bluetooth: the music starts again where it was.", resume, Ic.headphones) { p.resumeOnHeadset.value = it }
         ToggleRow("Headphone button", "1 press: play or pause · 2 presses: next song · 3 presses: previous song.", clicks, Ic.headphones) { p.headsetClicks.value = it }
-        ToggleRow("Skip silences", "Jumps over real silences only (quiet intros are kept). Applies at the next start of the player.", skip, Ic.bolt) { p.skipSilence.value = it }
+        ToggleRow("Skip silences", "Jumps over real silences only (quiet intros are kept).", skip, Ic.bolt) { p.skipSilence.value = it }
+        ToggleRow("Tap the cover", "One tap: next song · two taps: the lyrics. (Swipes always work.)", taps, Ic.album) { p.coverTaps.value = it }
         val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
         if (problem.isNotEmpty()) SettingRow("Last playback problem", problem, Ic.info)
-        SettingRow("Gapless playback", "Albums play without a gap between songs (always on).", Ic.wave)
     }
 }
 
@@ -310,20 +313,93 @@ private val PRESETS = linkedMapOf(
 )
 
 @Composable
+private fun SoundSection() {
+    Panel(title = "Volume") { SameVolume(); MuteRow() }
+    Panel(title = "Equalizer") { Equalizer() }
+}
+
+/** The sound panel of the player (the equalizer button): everything that changes the sound, in one place. */
+@Composable
 fun SoundSheet(m: AppModel) {
     Column(Modifier.fillMaxWidth().padding(6.dp)) {
         Txt("Sound", Type.h2)
         Spacer(Modifier.height(8.dp))
+        MuteRow()
+        SameVolume()
+        Spacer(Modifier.height(10.dp))
+        Kicker("Speed and tone")
+        Spacer(Modifier.height(6.dp))
+        SpeedAndTone()
+        Spacer(Modifier.height(10.dp))
+        Kicker("Between songs")
+        Spacer(Modifier.height(6.dp))
+        BetweenSongs()
+        Spacer(Modifier.height(10.dp))
         Equalizer()
         Spacer(Modifier.height(10.dp))
         Kicker("Sleep timer")
         Spacer(Modifier.height(6.dp))
         val sleep by PlaybackService.sleepAt.collectAsStateWithLifecycle()
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf(15, 30, 45, 60)) { min -> Chip("$min min", false, { PlaybackService.sleepAt.value = System.currentTimeMillis() + min * 60_000L; m.say("The music stops in $min min") }) }
+            items(listOf(15, 30, 45, 60, 90)) { min -> Chip("$min min", false, { PlaybackService.sleepAt.value = System.currentTimeMillis() + min * 60_000L; m.say("The music stops in $min min") }) }
             item { Chip("End of song", sleep == -1L, { PlaybackService.sleepAt.value = -1L }) }
             item { if (sleep != 0L) Chip("Off", false, { PlaybackService.sleepAt.value = 0L }) }
         }
+        Spacer(Modifier.height(6.dp))
+        SleepChip()
+    }
+}
+
+@Composable
+private fun MuteRow() {
+    val muted by Td.player.muted.collectAsStateWithLifecycle()
+    ToggleRow("Mute", "The song goes on without sound. Also on the player (speaker button).", muted, if (muted) Ic.mute else Ic.vol) { Td.player.setMuted(it) }
+}
+
+@Composable
+private fun SameVolume() {
+    val on by Td.prefs.sameVolume.state.collectAsStateWithLifecycle()
+    ToggleRow("Same volume", "Every song plays at about the same volume: quiet ones louder, loud ones softer.", on, Ic.wave) {
+        Td.prefs.sameVolume.value = it; Td.applySound()
+    }
+}
+
+/** Speed (the voice keeps its tone) and tone in half steps (the speed stays). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpeedAndTone() {
+    val look = LocalTd.current
+    val speed by Td.prefs.speed.state.collectAsStateWithLifecycle()
+    val pitch by Td.prefs.pitch.state.collectAsStateWithLifecycle()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Txt("Speed", Type.t2, look.muted, Modifier.width(54.dp))
+        Slide((speed - .5f) / 1.5f, { val v = Math.round((.5f + it * 1.5f) * 20) / 20f; Td.player.setSpeed(v) }, Modifier.weight(1f))
+        Txt("%.2f×".format(speed), Type.button, modifier = Modifier.width(58.dp).padding(start = 8.dp))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Txt("Tone", Type.t2, look.muted, Modifier.width(54.dp))
+        Slide((pitch + 6) / 12f, { Td.player.setPitch(Math.round(it * 12f) - 6) }, Modifier.weight(1f))
+        Txt((if (pitch > 0) "+" else "") + pitch, Type.button, modifier = Modifier.width(58.dp).padding(start = 8.dp))
+    }
+    Txt("The speed keeps the voice at its tone; the tone (in half steps) keeps the speed.", Type.t2.copy(fontSize = 12.sp), look.muted, maxLines = 2)
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (v in listOf(.75f, 1f, 1.25f, 1.5f)) Chip("${v}×", speed == v, { Td.player.setSpeed(v) })
+        if (speed != 1f || pitch != 0) Chip("Normal speed and tone", false, { Td.player.setSpeed(1f); Td.player.setPitch(0) }, icon = Ic.refresh)
+    }
+}
+
+/** Crossfade: the end of a song fades into the start of the next. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BetweenSongs() {
+    val look = LocalTd.current
+    val xf by Td.prefs.crossfadeSec.state.collectAsStateWithLifecycle()
+    Txt(if (xf == 0) "Songs follow each other without a gap (albums play as one)." else "The last $xf seconds of a song fade into the next one.", Type.t2, look.muted, maxLines = 2)
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("No gap", xf == 0, { Td.prefs.crossfadeSec.value = 0 })
+        for (v in listOf(2, 4, 6, 8, 12)) Chip("Crossfade $v s", xf == v, { Td.prefs.crossfadeSec.value = v })
     }
 }
 
@@ -554,6 +630,8 @@ private fun AboutSection(m: AppModel) {
         Txt("Version ${BuildConfig.VERSION_NAME}" + if (Td.isPlay) " · Google Play" else "", Type.body, look.muted)
         Txt("Your music, on your phone. 100 % native Android.", Type.t2, look.muted)
         if (!Td.isPlay) {
+            val auto by Td.prefs.autoUpdates.state.collectAsStateWithLifecycle()
+            ToggleRow("Look for updates by itself", "Once a day; a new version is downloaded, then offered.", auto, Ic.refresh) { Td.prefs.autoUpdates.value = it }
             Spacer(Modifier.height(12.dp))
             Btn(if (update.isEmpty()) "Check for updates" else update, {
                 update = "Checking…"
@@ -563,6 +641,6 @@ private fun AboutSection(m: AppModel) {
     }
     if (news.isNotEmpty()) Panel(title = "What's new") { Txt(news.lines().drop(1).joinToString("\n").trim(), Type.t2, look.ink, maxLines = 60) }
     Panel(title = "Gestures") {
-        Txt("Mini player: swipe up to open, left or right for the next or previous song.\nCover: swipe left or right for the next or previous song.\nA long press on a song opens its menu.", Type.t2, look.muted, maxLines = 8)
+        Txt("Mini player: swipe up to open, left or right for the next or previous song.\nCover: swipe left or right for the next or previous song, up for the lyrics, down to close the player; one tap for the next song, two taps for the lyrics.\nA long press on a song opens its menu.", Type.t2, look.muted, maxLines = 10)
     }
 }

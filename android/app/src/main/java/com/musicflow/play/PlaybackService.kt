@@ -82,6 +82,8 @@ class PlaybackService : MediaLibraryService() {
     /** The song that hit errors, and how many times (see onPlayerError). */
     private var failing = ""
     private var stage = 0
+    private lateinit var crossfade: com.musicflow.play.player.Crossfade
+    private lateinit var headset: com.musicflow.play.player.HeadsetResume
 
     override fun onCreate() {
         super.onCreate()
@@ -126,9 +128,10 @@ class PlaybackService : MediaLibraryService() {
             .build()
         player.shuffleModeEnabled = Td.prefs.shuffle.value
         player.repeatMode = Td.prefs.repeat.value
-        player.setPlaybackSpeed(Td.prefs.speed.value.coerceIn(0.5f, 2f))
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(Td.prefs.speed.value.coerceIn(0.5f, 2f), com.musicflow.play.player.pitchOf(Td.prefs.pitch.value))
         player.addListener(listener)
         exo = player
+        playbackExtras()
 
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "now"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -147,6 +150,18 @@ class PlaybackService : MediaLibraryService() {
         running = true
         tick()
         PlayerWidget.draw(this)
+    }
+
+    /**
+     * Settings → Playback and Sound that act on the player itself: crossfade, resume on headphones, and the ones
+     * that apply at once when changed (skip silences, pause when headphones are unplugged).
+     */
+    private fun playbackExtras() {
+        crossfade = com.musicflow.play.player.Crossfade(this, player, scope)
+        headset = com.musicflow.play.player.HeadsetResume(this, player).also { it.start() }
+        scope.launch { while (isActive) { crossfade.tick(); delay(100) } }
+        scope.launch { Td.prefs.skipSilence.state.collect { player.skipSilenceEnabled = it } }
+        scope.launch { Td.prefs.pauseOnDisconnect.state.collect { player.setHandleAudioBecomingNoisy(it) } }
     }
 
     // ---- The queue is kept, so the music resumes where it was ----
@@ -200,7 +215,7 @@ class PlaybackService : MediaLibraryService() {
                 if (here && want != 1f) {
                     if (before == null) before = player.playbackParameters
                     if (player.playbackParameters.speed != want) player.playbackParameters = androidx.media3.common.PlaybackParameters(want, before!!.pitch)
-                } else before?.let { player.playbackParameters = it; before = null }
+                } else before?.let { player.playbackParameters = androidx.media3.common.PlaybackParameters(Td.prefs.speed.value, com.musicflow.play.player.pitchOf(Td.prefs.pitch.value)); before = null }
                 if (here && player.isPlaying && player.currentPosition >= l!!.second.b) {
                     turns++
                     val times = ab.state.value.times
@@ -510,6 +525,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         exo = null
+        if (::crossfade.isInitialized) crossfade.release()
+        if (::headset.isInitialized) headset.stop()
         saveQueue()
         running = false
         playing = false

@@ -140,6 +140,8 @@ fun NowPlaying(m: AppModel) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconBtn(Ic.down, { m.nowOpen = false })
                 Kicker("Now playing", Modifier.weight(1f).padding(start = 8.dp))
+                val muted by Td.player.muted.collectAsStateWithLifecycle()
+                IconBtn(if (muted) Ic.mute else Ic.vol, { Td.player.setMuted(!muted); m.say(if (muted) "Sound on" else "Muted") }, on = muted)
                 IconBtn(Ic.expand, { m.lyricsFull = true })
                 IconBtn(Ic.eq, { m.soundOpen = true })
                 IconBtn(Ic.more, { song?.let { m.menu(it) } })
@@ -149,7 +151,7 @@ fun NowPlaying(m: AppModel) {
                 if (landscape) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Column(Modifier.weight(.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                            CoverArt(song, ps.playing, Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally), webCover)
+                            CoverArt(m, song, ps.playing, Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally), webCover)
                             Spacer(Modifier.height(10.dp))
                             Controls(m, song, ps)
                         }
@@ -162,7 +164,7 @@ fun NowPlaying(m: AppModel) {
                     Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             AnimatedContent(m.nowPane, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "pane") { pane ->
-                                if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(song, ps.playing, Modifier.widthIn(max = 420.dp), webCover) }
+                                if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(m, song, ps.playing, Modifier.widthIn(max = 420.dp), webCover) }
                                 else Pane(m, song, lyrics, pane)
                             }
                         }
@@ -191,25 +193,42 @@ fun KeepScreenOn(on: Boolean) {
     }
 }
 
-/** The cover; swipe left/right for next/previous, double tap for the lyrics. It breathes with the music. */
+/**
+ * The cover. It breathes with the music. Gestures: swipe left/right for the next/previous song, up for the lyrics,
+ * down to close the player; one tap for the next song, two taps for the lyrics (the taps can be turned off in
+ * Settings → Playback).
+ */
 @Composable
-private fun CoverArt(song: Song?, playing: Boolean, modifier: Modifier, url: String = "") {
+private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modifier, url: String = "") {
     val look = LocalTd.current
     val pulse = rememberPulse()
-    var dx by remember { mutableFloatStateOf(0f) }
+    var drag by remember { mutableStateOf(Offset.Zero) }
+    val taps by Td.prefs.coverTaps.state.collectAsStateWithLifecycle()
     val scale by animateFloatAsState(if (playing) 1f else .94f, tween(300), label = "cover")
     val shape = RoundedCornerShape(26.dp)
     Box(
         modifier.fillMaxWidth().aspectRatio(1f)
             .graphicsLayer { val s = scale * (1f + pulse.kick * .015f); scaleX = s; scaleY = s }
-            .offset { IntOffset(dx.roundToInt(), 0) }
+            .offset { IntOffset(drag.x.roundToInt(), drag.y.coerceAtLeast(0f).roundToInt()) }
             .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = .5f), spotColor = Color.Black.copy(alpha = .55f))
             .pointerInput(song?.uri) {
-                var total = 0f
-                detectDragGestures(onDragStart = { total = 0f }, onDragEnd = {
-                    if (total < -120) Td.player.next() else if (total > 120) Td.player.previous()
-                    dx = 0f
-                }, onDragCancel = { dx = 0f }) { ch, d -> ch.consume(); total += d.x; dx = total * .6f }
+                var total = Offset.Zero
+                detectDragGestures(onDragStart = { total = Offset.Zero }, onDragEnd = {
+                    val ax = kotlin.math.abs(total.x); val ay = kotlin.math.abs(total.y)
+                    when {
+                        ax >= ay && total.x < -120 -> Td.player.next()
+                        ax >= ay && total.x > 120 -> Td.player.previous()
+                        ay > ax && total.y > 140 -> m.nowOpen = false
+                        ay > ax && total.y < -140 -> m.nowPane = "lyrics"
+                    }
+                    drag = Offset.Zero
+                }, onDragCancel = { drag = Offset.Zero }) { ch, d ->
+                    ch.consume(); total += d
+                    drag = if (kotlin.math.abs(total.x) >= kotlin.math.abs(total.y)) Offset(total.x * .6f, 0f) else Offset(0f, total.y * .5f)
+                }
+            }
+            .pointerInput(taps) {
+                if (taps) detectTapGestures(onDoubleTap = { m.nowPane = "lyrics" }, onTap = { Td.player.next() })
             }
     ) {
         Art(song, 420.dp, Modifier.fillMaxSize(), shape, url = url)

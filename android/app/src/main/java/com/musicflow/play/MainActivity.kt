@@ -153,6 +153,9 @@ class MainActivity : ComponentActivity() {
             "lyrics" -> { m.nowOpen = true; m.nowPane = "lyrics" }
             "download", "import" -> if (!Td.isPlay) m.tab(Route.Import)
             "settings" -> m.go(Route.Settings())
+            "settings-playback" -> m.go(Route.Settings("playback"))
+            "settings-sound" -> m.go(Route.Settings("sound"))
+            "sound" -> { m.nowOpen = true; m.soundOpen = true }
             "explore" -> m.tab(Route.Explore)
             "dj" -> m.openDj(null, 0)
         }
@@ -198,8 +201,8 @@ class MainActivity : ComponentActivity() {
         Td.repo.scanNow()
         Td.repo.watchMediaStore()
         Td.player.connect()
-        if (!Td.isPlay && !BuildConfig.CI_TEST) lifecycleScope.launch {
-            // Once a day at most: a newer version is downloaded quietly, then offered.
+        if (!Td.isPlay && !BuildConfig.CI_TEST && Td.prefs.autoUpdates.value) lifecycleScope.launch {
+            // Once a day at most (can be turned off in Settings → About): a newer version is downloaded quietly, then offered.
             val last = Td.prefs.sp.getLong("updateCheckedAt", 0L)
             if (System.currentTimeMillis() - last > 20 * 3600_000L) {
                 Td.prefs.sp.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
