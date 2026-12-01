@@ -343,10 +343,14 @@ fun ImportScreen(m: AppModel) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Section("Downloads", Modifier.weight(1f))
+                val paused by Online.paused.collectAsStateWithLifecycle()
+                if (paused) IconBtn(Ic.play, { Online.control("resume") }, size = 38.dp, on = true)
+                else if (dl.any { it.state == "queued" || it.state == "working" }) IconBtn(Ic.pause, { Online.control("pause") }, size = 38.dp, plain = true)
                 if (dl.any { it.state == "error" || it.state == "stopped" }) IconBtn(Ic.refresh, { Online.control("retry") }, size = 38.dp, plain = true)
                 if (dl.any { it.state == "queued" }) IconBtn(Ic.close, { Online.control("stop") }, size = 38.dp, plain = true)
                 if (dl.any { it.state == "done" || it.state == "error" || it.state == "stopped" }) IconBtn(Ic.trash, { Online.control("clear") }, size = 38.dp, plain = true)
             }
+            if (Online.paused.collectAsStateWithLifecycle().value) Txt("Paused: nothing downloads until you press play. The songs started go on from where they were.", Type.t2, look.muted, maxLines = 3)
             if (dl.isEmpty()) {
                 Txt("Nothing is downloading. Import a list, or search a song online.", Type.t2, look.muted, maxLines = 3)
             } else {

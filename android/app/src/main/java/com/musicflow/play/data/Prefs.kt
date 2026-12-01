@@ -134,6 +134,16 @@ class Prefs(ctx: Context) {
     val dlNaming = Pref("dl_naming", "artist-title")
     /** Downloads wait for Wi-Fi (no mobile data). */
     val dlWifiOnly = Pref("dl_wifi_only", false)
+    /** A song whose sound hits the maximum all the time (saturated at the source) is shown with a warning. */
+    val dlCheckClipping = Pref("dl_check_clipping", true)
+    /** When YouTube Music has nothing usable: plain YouTube videos, then SoundCloud. */
+    val dlFallback = Pref("dl_fallback", true)
+    /** Live, cover, remix, karaoke, sped up… versions are avoided unless the title asks for one. */
+    val dlAvoidVersions = Pref("dl_avoid_versions", true)
+    /** Imported playlists: track numbers in the playlist's order, album = the playlist's name. */
+    val dlNumberTracks = Pref("dl_number_tracks", false)
+    /** How many imported playlists download side by side (1: one after the other). */
+    val dlPlaylistsAtOnce = Pref("dl_playlists_at_once", 1)
     /** The link of a computer's Tunedrift (http://192.168.x.x:5091/?t=…), for imports over Wi-Fi. */
     val pcLink = Pref("pc_link", "")
 
