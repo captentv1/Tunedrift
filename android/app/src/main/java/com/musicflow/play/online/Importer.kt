@@ -10,7 +10,7 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
-data class ImportPreview(val name: String, val source: String, val tracks: List<OnlineSong>)
+data class ImportPreview(val name: String, val source: String, val tracks: List<OnlineSong>, val cover: String = "")
 
 /** Playlists from a link (Spotify, Deezer, YouTube, YouTube Music) or a list of "Artist - Title" lines. */
 object Importer {
@@ -20,11 +20,38 @@ object Importer {
         val link = Regex("""https?://\S+""").find(text)?.value
         when {
             link == null -> fromText(text)
-            "spotify" in link -> spotify(link)
+            "spotify" in link -> spotifyAny(link)
             "deezer" in link -> deezer(link)
             "youtu" in link -> youtube(link)
             else -> throw Exception("This link is not known: Spotify, Deezer, YouTube or YouTube Music.")
         }
+    }
+
+    /** The source of an imported playlist read again (to sync it). */
+    suspend fun refetch(source: String): ImportPreview {
+        val parts = source.split(':')
+        return when {
+            source.startsWith("spotify:account:") -> SpotifyAccount.preview(parts.getOrElse(2) { "" })
+            source.startsWith("spotify:") && parts.size >= 3 -> withContext(Dispatchers.IO) { spotifyAny("https://open.spotify.com/${parts[1]}/${parts[2]}") }
+            source.startsWith("deezer:") && parts.size >= 3 -> withContext(Dispatchers.IO) { deezer("https://www.deezer.com/${parts[1]}/${parts[2]}") }
+            source.startsWith("youtube:") -> withContext(Dispatchers.IO) { youtube("https://www.youtube.com/playlist?list=" + source.removePrefix("youtube:")) }
+            else -> throw Exception("This playlist can't be synced.")
+        }.let { p -> if (source.startsWith("spotify:account:")) p else p.copy(source = source) }
+    }
+
+    /**
+     * A Spotify playlist: with the person's account when connected (every song, with covers), otherwise its public
+     * page (songs without covers: they are found after).
+     */
+    private suspend fun spotifyAny(link: String): ImportPreview {
+        val m = Regex("""playlist[/:]([A-Za-z0-9]{10,})""").find(link)
+        if (m != null && SpotifyAccount.connected()) {
+            try {
+                val p = SpotifyAccount.preview(m.groupValues[1])
+                return p.copy(source = "spotify:playlist:" + m.groupValues[1])
+            } catch (e: Exception) { }
+        }
+        return withContext(Dispatchers.IO) { spotify(link) }
     }
 
     private fun fromText(text: String): ImportPreview {
@@ -59,7 +86,12 @@ object Importer {
                 if (kind == "album") name else "", (t.optLong("duration", 0) / 1000).toInt())
         }.filter { it.title.isNotBlank() }
         if (tracks.isEmpty()) throw Exception("No song in this Spotify list.")
-        return ImportPreview(name, "spotify:$kind:$id", tracks)
+        val cover = entity.optJSONObject("coverArt")?.optJSONArray("sources")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.maxByOrNull { it.optInt("width") }?.optString("url")
+        } ?: entity.opt("visualIdentity")?.toString()?.let { Regex("""https://i\.scdn\.co/image/[A-Za-z0-9]+""").find(it)?.value }
+        // An album: its cover is every song's cover.
+        val all = if (kind == "album" && !cover.isNullOrEmpty()) tracks.map { it.copy(cover = cover) } else tracks
+        return ImportPreview(name, "spotify:$kind:$id", all, cover.orEmpty())
     }
 
     private fun deezer(link: String): ImportPreview {
@@ -86,7 +118,7 @@ object Importer {
             val next = page.optString("next")
             page = if (next.startsWith("https://api.deezer.com/")) JSONObject(get(next)) else null
         }
-        return ImportPreview(name, "deezer:$kind:$id", out)
+        return ImportPreview(name, "deezer:$kind:$id", out, o.optString("picture_xl").ifEmpty { o.optString("cover_xl") })
     }
 
     private fun youtube(link: String): ImportPreview {
@@ -104,26 +136,14 @@ object Importer {
             if (" - " in s.title && (s.artist.isEmpty() || s.artist.endsWith("VEVO", true))) s.copy(artist = s.title.substringBefore(" - ").trim(), title = s.title.substringAfter(" - ").trim())
             else s
         }
-        return ImportPreview(info.name, "youtube:" + info.id, tracks)
+        return ImportPreview(info.name, "youtube:" + info.id, tracks, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty())
     }
 
-    /** Creates (or updates) the playlist: songs already on the phone are linked, the others are downloaded. */
-    suspend fun start(p: ImportPreview, name: String): Pair<Int, Int> {
-        val lib = Td.repo.library.value
-        val have = ArrayList<String>()
-        val missing = ArrayList<OnlineSong>()
-        for (t in p.tracks) {
-            val tt = Library.fold(t.title)
-            val ta = Library.fold(Library.splitArtists(t.artist).firstOrNull() ?: t.artist)
-            val s = lib.songs.firstOrNull { Library.fold(it.title) == tt && (ta.isEmpty() || Library.fold(it.artist).contains(ta)) }
-                ?: lib.songs.firstOrNull { Library.fold(it.title).startsWith(tt.take(18)) && ta.isNotEmpty() && Library.fold(it.artist).contains(ta) }
-            if (s != null) have.add(s.uri) else missing.add(t)
-        }
-        val existing = if (p.source.isNotEmpty()) Td.db.playlists().bySource(p.source) else null
-        val id = if (existing != null) {
-            Td.repo.addToPlaylist(existing.id, have); existing.id
-        } else Td.repo.createPlaylist(name, have, p.source)
-        if (Online.supported) Online.download(missing, id)
-        return have.size to missing.size
-    }
+    /**
+     * Creates (or updates) the playlist: songs already on the phone are linked, the others stay in it to play from the
+     * internet, and are downloaded when [download] (always for a computer's songs: they are copied over Wi-Fi).
+     * Returns the playlist and how many songs are not on the phone.
+     */
+    suspend fun start(p: ImportPreview, name: String, download: Boolean): Pair<Long, Int> =
+        Dynamic.create(p, name, download || p.source.startsWith("pc:"))
 }

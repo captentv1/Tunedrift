@@ -49,6 +49,8 @@ data class OnlineSong(
     val url: String = "",
     /** A file to copy as it is (from a computer's Tunedrift): its extension. */
     val ext: String = "",
+    /** The tdstream address this song has in a playlist (see RemoteTrack): the file takes its place once downloaded. */
+    val ref: String = "",
 )
 
 data class DlItem(
@@ -231,7 +233,7 @@ object Online {
             val lib = Td.repo.library.value
             val have = lib.songs.firstOrNull { Library.fold(it.title) == Library.fold(s.title) && Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) }
             if (have != null) {
-                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(have.uri)) }
+                placed(item, have.uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
                 return
             }
@@ -243,7 +245,7 @@ object Online {
                 val mime = when (ext) { "mp3" -> "audio/mpeg"; "m4a", "aac", "mp4" -> "audio/mp4"; "flac" -> "audio/flac"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"; else -> "audio/*" }
                 val uri = save(ctx, tmp, safe("${s.artist} - ${s.title}".trim(' ', '-')) + ".$ext", mime)
                 tmp.delete()
-                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+                placed(item, uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
             Td.repo.scanNow()
                 return
@@ -301,12 +303,18 @@ object Online {
             val uri = save(ctx, tmp, name, if (ext == "m4a") "audio/mp4" else "audio/webm")
             tmp.delete()
             if (lyrics != null) try { File(Environment.getExternalStorageDirectory(), Td.prefs.dlFolder.value + "/" + name.substringBeforeLast('.') + ".lrc").writeText(lyrics) } catch (e: Exception) { }
-            item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+            placed(item, uri)
             update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
             Td.repo.scanNow()
         } catch (e: Throwable) {
             update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
         }
+    }
+
+    /** The downloaded file goes in its playlist: in the place of its tdstream address, or at the end. */
+    private fun placed(item: DlItem, uri: String) {
+        if (item.song.ref.isNotEmpty()) Td.repo.replaceInPlaylists(item.song.ref, uri)
+        else item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
     }
 
     /** A message a person understands, instead of the extractor's. */

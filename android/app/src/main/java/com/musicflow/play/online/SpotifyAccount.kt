@@ -223,12 +223,14 @@ object SpotifyAccount {
                 val songs = paged("/me/tracks?limit=50").mapNotNull { track(it.optJSONObject("track")) }
                 if (songs.isNotEmpty()) return@withLock ImportPreview("Liked Songs", source, songs)
             } else {
-                val name = api("/playlists/$pid?fields=name").optString("name").ifEmpty { "Playlist" }
+                val head = api("/playlists/$pid?fields=name,images")
+                val name = head.optString("name").ifEmpty { "Playlist" }
+                val cover = head.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty()
                 val rows = try { paged("/playlists/$pid/tracks?limit=100") } catch (e: ApiError) {
                     if (e.code == 403 || e.code == 404) paged("/playlists/$pid/items?limit=100") else throw e
                 }
                 val songs = rows.mapNotNull { track(it.optJSONObject("track") ?: it.optJSONObject("item")) }
-                if (songs.isNotEmpty()) return@withLock ImportPreview(name, source, songs)
+                if (songs.isNotEmpty()) return@withLock ImportPreview(name, source, songs, cover)
             }
         } catch (e: Exception) { }
         // Read from the web player's page, scrolled to the end.

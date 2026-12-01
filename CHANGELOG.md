@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.6.0.0 — 2026-12-01 (Android)
+
+- **Dynamic playlists (GitHub version):** a playlist imported from Spotify (link or your account), Deezer or
+  YouTube now shows in the library **with every song**, in the source's order, not only the ones already on the
+  phone. The songs you don't have **play from the internet**, one after the other (play, shuffle, the queue, the
+  notification and the widgets), each looked for when the player reaches it, the next ones in advance.
+- **Covers everywhere:** the playlist shows the source's cover, and each song its own (Spotify's cover, or the
+  album found on Deezer), in the list, the player, the queue, the notification and the widgets.
+- **Download in full or song by song:** "Add to my library" keeps it online, "Add and download all" downloads
+  every missing song; on the playlist page, a button downloads what is missing, each song has its own download
+  button, and a downloaded song takes its place in the list (it no longer goes to the end).
+- **Synced with the source:** the sync button reads the source again (new songs come in at their place, removed
+  ones go, downloaded files stay); imported playlists older than 12 hours are synced at start. "Download new
+  songs" downloads the new ones by themselves.
+- A Spotify playlist link uses your Spotify account when it is connected (every song, with covers), otherwise its
+  public page.
+
 ## 2.5.0.1 — 2026-12-01 (Android)
 
 - **Songs played without downloading show their cover** in the player, the bar, car mode and the notification,

@@ -119,6 +119,13 @@ open class PlayerWidget : AppWidgetProvider() {
                 if (song != null) scope.launch {
                     val b = com.musicflow.play.media.Artwork.load(context.applicationContext, song.uri, song.path, 480)
                     if (coverUri == uri && b != null) { setCover(b); drawNow(context) }
+                } else {
+                    // A song played from the internet (imported playlist, Explore): its cover online.
+                    val web = try { Td.player.webCover(uri) } catch (e: Exception) { "" }
+                    if (web.isNotEmpty()) scope.launch {
+                        val b = try { com.musicflow.play.media.Artwork.loadUrl(web, 480) } catch (e: Exception) { null }
+                        if (coverUri == uri && b != null) { setCover(b); drawNow(context) }
+                    }
                 }
             }
             scope.launch { loadLyrics(context, uri); drawNow(context) }
