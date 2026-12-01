@@ -233,8 +233,16 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { "Nothing playing" }, Type.h2.copy(fontSize = 23.sp), maxLines = 2)
-                Txt(listOfNotNull(song?.artist ?: com.musicflow.play.PlaybackService.artist.ifEmpty { null }, song?.album?.takeIf { it.isNotBlank() }).joinToString(" · "), Type.body.copy(fontSize = 15.sp), look.muted,
+                // Each artist opens its own page (up to 3: "A feat. B & C").
+                val names = song?.let { com.musicflow.play.data.Library.splitArtists(it.artist).take(3) }.orEmpty()
+                if (song == null || names.size < 2) Txt(listOfNotNull(song?.artist ?: com.musicflow.play.PlaybackService.artist.ifEmpty { null }, song?.album?.takeIf { it.isNotBlank() }).joinToString(" · "), Type.body.copy(fontSize = 15.sp), look.muted,
                     Modifier.padding(top = 5.dp).clickable { song?.let { m.go(Route.Artist(it.mainArtist.lowercase())) } })
+                else Row(Modifier.padding(top = 5.dp).horizontalScroll(rememberScrollState())) {
+                    names.forEachIndexed { i, n ->
+                        Txt(n + if (i < names.lastIndex) ", " else "", Type.body.copy(fontSize = 15.sp), look.muted, Modifier.clickable { m.go(Route.Artist(n.lowercase())) })
+                    }
+                    if (song.album.isNotBlank()) Txt(" · " + song.album, Type.body.copy(fontSize = 15.sp), look.muted)
+                }
             }
             if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, tint = if (song.favorite) look.p.fav else look.ink)
         }

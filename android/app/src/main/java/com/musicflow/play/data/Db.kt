@@ -167,6 +167,10 @@ interface PlaylistDao {
     @Query("UPDATE playlists SET name = :name, updatedAt = :now WHERE id = :id")
     suspend fun rename(id: Long, name: String, now: Long = System.currentTimeMillis())
 
+    /** A smart playlist: its name and its rules (kept in the source). */
+    @Query("UPDATE playlists SET name = :name, source = :source, updatedAt = :now WHERE id = :id")
+    suspend fun setSmart(id: Long, name: String, source: String, now: Long = System.currentTimeMillis())
+
     @Query("UPDATE playlists SET updatedAt = :now WHERE id = :id")
     suspend fun touch(id: Long, now: Long = System.currentTimeMillis())
 

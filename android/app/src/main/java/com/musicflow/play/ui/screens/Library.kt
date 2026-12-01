@@ -53,16 +53,7 @@ import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 
 private val TABS = listOf("songs" to "Songs", "artists" to "Artists", "albums" to "Albums", "folders" to "Folders", "genres" to "Genres", "favorites" to "Favorites")
-private val SORTS = listOf("title" to "Title", "artist" to "Artist", "album" to "Album", "added" to "Date added", "plays" to "Most played", "length" to "Length")
-
-fun sortSongs(list: List<Song>, by: String): List<Song> = when (by) {
-    "artist" -> list.sortedWith(compareBy({ Library.fold(it.artist) }, { Library.fold(it.album) }, { it.trackNo }))
-    "album" -> list.sortedWith(compareBy({ Library.fold(it.album) }, { it.trackNo }, { Library.fold(it.title) }))
-    "added" -> list.sortedByDescending { it.dateAdded }
-    "plays" -> list.sortedByDescending { it.playCount }
-    "length" -> list.sortedByDescending { it.durationMs }
-    else -> list.sortedBy { Library.fold(it.title) }
-}
+fun sortSongs(list: List<Song>, by: String): List<Song> = Library.sorted(list, by)
 
 @Composable
 fun LibraryScreen(m: AppModel) {
@@ -138,7 +129,7 @@ fun PlayBar(list: List<Song>, m: AppModel, sort: Boolean = false, extra: @Compos
             extra()
         }
         if (sort) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-            items(SORTS) { (id, name) -> Chip(name, cur == id, { Td.prefs.songSort.value = id }) }
+            items(Library.SORTS) { (id, name) -> Chip(name, cur == id, { Td.prefs.songSort.value = id }) }
         }
     }
 }
