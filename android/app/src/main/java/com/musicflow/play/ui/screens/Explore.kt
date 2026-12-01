@@ -96,7 +96,7 @@ object Stream {
         m.scope.launch {
             try {
                 val s = Online.stream(title, artist, durationSec, url)
-                Td.player.playStream(s, title, artist, album, cover)
+                Td.player.playStream(s, title, artist, album, cover, durationSec)
             } catch (e: Exception) { m.say(e.message ?: "This song can't be played now.") }
         }
     }

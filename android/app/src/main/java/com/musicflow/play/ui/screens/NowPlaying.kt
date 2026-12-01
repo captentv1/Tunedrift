@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.musicflow.play.PlaybackService
 import com.musicflow.play.Td
+import com.musicflow.play.data.Library
 import com.musicflow.play.data.Song
 import com.musicflow.play.media.Artwork
 import com.musicflow.play.media.Lyrics
@@ -127,14 +128,16 @@ fun NowPlaying(m: AppModel) {
     val tint = remember(song?.uri, ps.uri, cover) {
         if (cover != null && coverBg) Color(Artwork.mainColor(song?.uri ?: ps.uri, cover.asAndroidBitmapSafe())) else null
     }
-    val lyrics = rememberLyrics(song)
+    // A song played from the internet has lyrics too: found by its title, artist and length.
+    val lySong = song ?: remember(ps.uri) { streamSong(ps.uri) }
+    val lyrics = rememberLyrics(lySong)
 
     Box(Modifier.fillMaxSize().background(look.p.bg).pointerInput(Unit) { detectTapGestures { } }) {
         Backdrop(pulse, tint = tint)
         if (cover != null && coverBg && !look.lite && android.os.Build.VERSION.SDK_INT >= 31) {
             Image(cover, null, Modifier.fillMaxSize().graphicsLayer { alpha = if (look.dark) .45f else .35f }.blur(70.dp), contentScale = ContentScale.Crop)
         }
-        if (m.lyricsFull) { FullLyrics(m, song, lyrics); return@Box }
+        if (m.lyricsFull) { FullLyrics(m, lySong, lyrics); return@Box }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconBtn(Ic.down, { m.nowOpen = false })
@@ -154,7 +157,7 @@ fun NowPlaying(m: AppModel) {
                         }
                         Column(Modifier.weight(1.1f).fillMaxHeight()) {
                             PaneTabs(m)
-                            Box(Modifier.weight(1f)) { Pane(m, song, lyrics, if (m.nowPane == "cover") "lyrics" else m.nowPane) }
+                            Box(Modifier.weight(1f)) { Pane(m, lySong, lyrics, if (m.nowPane == "cover") "lyrics" else m.nowPane) }
                         }
                     }
                 } else {
@@ -162,7 +165,7 @@ fun NowPlaying(m: AppModel) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             AnimatedContent(m.nowPane, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "pane") { pane ->
                                 if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(song, ps.playing, Modifier.widthIn(max = 420.dp), ps.uri) }
-                                else Pane(m, song, lyrics, pane)
+                                else Pane(m, lySong, lyrics, pane)
                             }
                         }
                         Spacer(Modifier.height(12.dp))
@@ -391,6 +394,23 @@ class LyricsState {
     var hiddenPlain by mutableStateOf<Lyrics?>(null)
     /** The words of the search by hand (the search view is open when not null). */
     var query by mutableStateOf<String?>(null)
+}
+
+/** The song played from the internet, as a song (only for its lyrics): kept by its title and artist. */
+private fun streamSong(uri: String): Song? {
+    // A song of an imported playlist played from the internet: its title, artist and length are in its address.
+    com.musicflow.play.online.Remote.parse(uri)?.let { r ->
+        if (r.title.isEmpty()) return null
+        return Song(0, "stream:" + Library.fold("${r.artist}|${r.title}"), "", r.title, r.artist, r.album, "", "", 0, 0,
+            r.durationSec * 1000L, "", "", 0, 0, false, 0, 0, 0)
+    }
+    if (!uri.startsWith("http")) return null
+    val md = Td.player.currentItem()?.takeIf { it.mediaId == uri }?.mediaMetadata
+    val title = md?.title?.toString()?.ifEmpty { null } ?: com.musicflow.play.PlaybackService.title.ifEmpty { return null }
+    val artist = md?.artist?.toString() ?: com.musicflow.play.PlaybackService.artist
+    val sec = Td.player.streamSeconds[uri] ?: 0
+    return Song(0, "stream:" + Library.fold("$artist|$title"), "", title, artist, md?.albumTitle?.toString().orEmpty(), "", "", 0, 0,
+        sec * 1000L, "", "", 0, 0, false, 0, 0, 0)
 }
 
 @Composable
