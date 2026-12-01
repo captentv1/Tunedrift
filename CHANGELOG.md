@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.0.0 — 2026-12-01 (Android)
+
+- **Widgets in the colors of the song:** every widget now takes its background from the cover playing (its
+  colors, blurred and darkened, with a glow of its main color), and changes with each song. Covers have rounded
+  corners, the play button takes the color of the cover, and a progress bar with the times moves while it plays.
+- **More buttons:** the Large widget adds −10 s / +10 s, lyrics, queue and DJ mode; the Card widget shows the
+  progress and the times. New **Cover** widget (3×3): a big cover, the title, the progress, favorite and queue.
+- **A-B loops:** in the "⋮" menu of the player, "Loop A-B" shows the A and B buttons: A where the loop starts,
+  B where it ends. Make as many loops as you like on one song (A1/B1, A2/B2…) and tap one to play it or stop
+  it. In the lyrics, tap a line for A and another for B. The loop keeps going with the app closed.
+- **Lyrics:** with "Synced lyrics only" (Settings → Lyrics, on by default) plain text lyrics are no longer shown
+  instead of synced ones: the app looks online for synced lyrics first. Scroll the lyrics by hand freely: they
+  stay where you put them, then follow the song again after a few seconds (adjustable), or at once with
+  "Back to the song".
+
 ## 2.1.1.0 — 2026-12-01 (Android)
 
 - **Your Spotify account is back** (Import): sign in once with Spotify's own page, then import your playlists

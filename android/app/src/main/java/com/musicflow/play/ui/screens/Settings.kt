@@ -423,10 +423,15 @@ private fun LyricsSection() {
     val size by p.lyricsSize.state.collectAsStateWithLifecycle()
     val toFile by p.lyricsSaveToFile.state.collectAsStateWithLifecycle()
     val screen by p.keepScreenOnLyrics.state.collectAsStateWithLifecycle()
+    val syncedOnly by p.lyricsSyncedOnly.state.collectAsStateWithLifecycle()
+    val free by p.lyricsFreeScroll.state.collectAsStateWithLifecycle()
     Panel(title = "Lyrics") {
         ToggleRow("Find lyrics online", "When a song has none, LRCLIB is searched (same title, artist and length only).", online, Ic.search) { p.lyricsOnline.value = it }
         ToggleRow("Save a .lrc file next to the song", "Lyrics picked online are also written next to the song (needs access to all files).", toFile, Ic.download) { p.lyricsSaveToFile.value = it }
+        ToggleRow("Synced lyrics only", "Lyrics without timing (plain text) are not shown; the app looks online for synced ones instead.", syncedOnly, Ic.lyrics) { p.lyricsSyncedOnly.value = it }
         ToggleRow("Screen stays on (full screen lyrics)", null, screen, Ic.expand) { p.keepScreenOnLyrics.value = it }
+        SettingRow("Free scrolling", "After you scroll the lyrics by hand, they follow the song again after ${free} s.", Ic.lyrics)
+        Slide((free - 2) / 13f, { p.lyricsFreeScroll.value = 2 + Math.round(it * 13) })
         SettingRow("Text size", "$size", Ic.lyrics)
         Slide((size - 16) / 28f, { p.lyricsSize.value = 16 + Math.round(it * 28) })
     }

@@ -136,6 +136,10 @@ fun Overlays(m: AppModel) {
             MenuItem(Ic.person, "Go to the artist") { close(); m.go(Route.Artist(live.mainArtist.lowercase())) }
             if (live.album.isNotBlank()) MenuItem(Ic.album, "Go to the album") { close(); m.go(Route.Album(live.albumKey)) }
             MenuItem(Ic.folder, "Open the folder") { close(); m.go(Route.Folder(live.folder)) }
+            if (live.uri == Td.player.state.value.uri) MenuItem(Ic.repeat, "Loop A-B") {
+                close(); com.musicflow.play.player.AbLoop.startEditing(live.uri); m.nowOpen = true
+                m.say("Tap A at the start and B at the end")
+            }
             MenuItem(Ic.dj, "Load in the DJ mode") { close(); m.openDj(live, 0) }
             MenuItem(Ic.edit, "Edit song info") { close(); m.editSong = live }
             MenuItem(Ic.up, "Share") {
