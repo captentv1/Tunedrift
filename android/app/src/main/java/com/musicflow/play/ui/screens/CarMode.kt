@@ -61,6 +61,7 @@ fun CarMode(m: AppModel) {
         }) {
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp)) {
             val wide = maxWidth > maxHeight
+            val mw = maxWidth; val mh = maxHeight
             Column(Modifier.fillMaxSize()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Txt("CAR MODE", Type.kicker.copy(fontSize = 14.sp), Color.White.copy(alpha = .7f), Modifier.weight(1f))
@@ -70,10 +71,10 @@ fun CarMode(m: AppModel) {
                 }
                 Spacer(Modifier.height(12.dp))
                 if (wide) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Art(song, minOf(maxHeight * .55f, 260.dp), shape = RoundedCornerShape(24.dp))
+                    Art(song, minOf(mh * .55f, 260.dp), shape = RoundedCornerShape(24.dp))
                     Column(Modifier.weight(1f)) { Titles(song?.title, song?.artist) }
                 } else Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Art(song, minOf(maxWidth * .7f, 320.dp), shape = RoundedCornerShape(28.dp))
+                    Art(song, minOf(mw * .7f, 320.dp), shape = RoundedCornerShape(28.dp))
                     Spacer(Modifier.height(24.dp))
                     Titles(song?.title, song?.artist, center = true)
                 }
