@@ -51,12 +51,14 @@ import com.musicflow.play.ui.Section
 import com.musicflow.play.ui.Txt
 import com.musicflow.play.ui.contentPadding
 import com.musicflow.play.ui.fmtTime
+import com.musicflow.play.ui.fmtTotal
 import com.musicflow.play.ui.plural
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 import kotlinx.coroutines.launch
 
 /** Import a playlist (Spotify, Deezer, YouTube, text), search online, and the download list. GitHub version only. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ImportScreen(m: AppModel) {
     val look = LocalTd.current
@@ -86,12 +88,43 @@ fun ImportScreen(m: AppModel) {
             try {
                 val p = block()
                 preview = p; name = p.name
+                busy = false
+                // The songs without a cover get theirs while the preview shows.
+                if (p.tracks.any { it.cover.isEmpty() }) {
+                    val full = com.musicflow.play.online.Remote.withCovers(p.tracks)
+                    if (preview === p) preview = p.copy(tracks = full)
+                }
             } catch (e: Exception) { error = e.message ?: "The import did not work." }
             busy = false
         }
     }
 
-    fun load() { if (input.isNotBlank()) open { Importer.preview(input) } }
+    var chLists by remember { mutableStateOf<List<Importer.ChannelList>?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // A playlist file (m3u, csv, txt) from the phone.
+    val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) open {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: uri.lastPathSegment.orEmpty()
+                val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8).removePrefix("\uFEFF") } ?: throw Exception("The file could not be read.")
+                Importer.fromFile(name, text)
+            }
+        }
+    }
+
+    fun load() {
+        if (input.isBlank()) return
+        if (Importer.isChannel(input)) {
+            if (busy) return
+            busy = true; error = null; chLists = null
+            scope.launch {
+                try { chLists = Importer.channelLists(input) } catch (e: Exception) { error = e.message ?: "This channel could not be read." }
+                busy = false
+            }
+        } else open { Importer.preview(input) }
+    }
 
     fun spRead() {
         spBusy = true; spError = null
@@ -120,18 +153,34 @@ fun ImportScreen(m: AppModel) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
-            Head("Import", "Bring your playlists", "Spotify, Deezer, YouTube, YouTube Music, or a list of songs")
+            Head("Import", "Bring your playlists", "Spotify (playlists, radios, artists), Deezer, YouTube channels and playlists, m3u / csv / txt files")
             Panel {
                 Field(input, { input = it }, "Paste a link, or one song per line (Artist - Title)", icon = Ic.download,
                     onDone = { load() }, singleLine = false, minHeight = 96.dp)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Btn(if (busy) "Reading…" else "Read the list", { load() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !busy && input.isNotBlank())
-                    Btn("Search online", { m.go(Route.Search) }, icon = Ic.search)
+                    Btn("Open a file", { try { pickFile.launch(arrayOf("*/*")) } catch (e: Exception) { error = "No file picker on this phone." } }, icon = Ic.folder)
                 }
                 if (error != null) Txt(error!!, Type.t2, look.p.err, Modifier.padding(top = 10.dp), maxLines = 3)
+                // A YouTube channel: its playlists, to pick one.
+                chLists?.let { lists ->
+                    Spacer(Modifier.height(10.dp))
+                    Txt("Playlists of this channel", Type.t1)
+                    lists.forEach { l ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { Importer.preview(l.url) } }.padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Art(null, 40.dp, url = l.cover, icon = Ic.list)
+                            Column(Modifier.weight(1f)) {
+                                Txt(l.name, Type.t1)
+                                if (l.count >= 0) Txt(plural(l.count.toInt(), "video"), Type.t2, look.muted)
+                            }
+                            Ico(Ic.download, look.muted, 18.dp)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
-                Txt("Songs you already have are linked; the others are downloaded with tags, cover and lyrics. Importing the same link again adds the new songs.",
+                Txt("Songs you already have are linked; the others play from the internet, or are downloaded with tags, cover and lyrics. The playlist follows its source: new songs come in by themselves.",
                     Type.t2, look.muted, maxLines = 4)
             }
         }
@@ -188,22 +237,37 @@ fun ImportScreen(m: AppModel) {
             item {
                 Section("Preview")
                 Panel {
-                    Txt(plural(p.tracks.size, "song"), Type.t2, look.muted)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Art(null, 64.dp, shape = RoundedCornerShape(14.dp), icon = Ic.list, url = p.cover.ifEmpty { p.tracks.firstOrNull { it.cover.isNotEmpty() }?.cover.orEmpty() })
+                        Column(Modifier.weight(1f)) {
+                            Txt(p.name, Type.t1)
+                            Txt(plural(p.tracks.size, "song") + " · " + fmtTotal(p.tracks.sumOf { it.durationSec } * 1000L), Type.t2, look.muted)
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Field(name, { name = it }, "Playlist name", icon = Ic.edit)
                     Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Btn("Create the playlist", {
-                            val pp = p; val n = name.ifBlank { p.name }
-                            preview = null; input = ""
-                            scope.launch {
-                                try {
-                                    val (have, missing) = Importer.start(pp, n)
-                                    m.say("“$n”: $have already here, $missing to download")
-                                    if (missing == 0) m.go(Route.Playlists)
-                                } catch (e: Exception) { m.say(e.message ?: "The import did not work.") }
-                            }
-                        }, icon = Ic.plus, kind = BtnKind.Primary)
+                    Txt("The playlist shows in your library with every cover. The songs you don't have play from the internet; download them all now or later. It stays in sync with its source.",
+                        Type.t2, look.muted, maxLines = 4)
+                    Spacer(Modifier.height(12.dp))
+                    fun create(download: Boolean) {
+                        val pp = p; val n = name.ifBlank { p.name }
+                        preview = null; input = ""
+                        scope.launch {
+                            try {
+                                val (id, missing) = Importer.start(pp, n, download)
+                                m.say(when {
+                                    missing == 0 -> "“$n”: every song is on your phone"
+                                    download -> "“$n”: downloading $missing songs"
+                                    else -> "“$n” added: $missing songs play from the internet"
+                                })
+                                m.go(Route.Playlist(id))
+                            } catch (e: Exception) { m.say(e.message ?: "The import did not work.") }
+                        }
+                    }
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!p.source.startsWith("pc:")) Btn("Add to my library", { create(false) }, icon = Ic.plus, kind = BtnKind.Primary)
+                        Btn("Add and download all", { create(true) }, icon = Ic.download, kind = if (p.source.startsWith("pc:")) BtnKind.Primary else BtnKind.Normal)
                         Btn("Cancel", { preview = null })
                     }
                 }

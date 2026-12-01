@@ -44,6 +44,8 @@ object Backup {
         fun find(j: JSONObject): String? {
             val uri = j.optString("uri")
             if (lib.byUri.containsKey(uri)) return uri
+            // A song of an imported playlist, not downloaded: kept as it is (it plays from the internet).
+            if (com.musicflow.play.online.Remote.isRemote(uri)) return uri
             val k = Library.fold(j.optString("title")) + "|" + Library.fold(j.optString("artist"))
             return byKey[k]?.uri
         }

@@ -50,6 +50,8 @@ data class OnlineSong(
     val url: String = "",
     /** A file to copy as it is (from a computer's Tunedrift): its extension. */
     val ext: String = "",
+    /** The tdstream address this song has in a playlist (see RemoteTrack): the file takes its place once downloaded. */
+    val ref: String = "",
 )
 
 data class DlItem(
@@ -82,6 +84,9 @@ object Online {
     val queue: StateFlow<List<DlItem>> get() = _queue
     @Volatile private var ready = false
     private var worker: kotlinx.coroutines.Job? = null
+
+    /** NewPipe set up (before reading YouTube elsewhere, as the importer does). */
+    fun ready() = init()
 
     private fun init() {
         if (ready) return
@@ -200,10 +205,6 @@ object Online {
         startWorker()
     }
 
-    /** The order of each imported playlist ("title|artist" keys), to put its songs back in that order at the end. */
-    private val orders = java.util.concurrent.ConcurrentHashMap<Long, List<String>>()
-    fun setOrder(playlistId: Long, songs: List<OnlineSong>) { orders[playlistId] = songs.map { orderKey(it.title, it.artist) } }
-    private fun orderKey(title: String, artist: String) = Library.fold(LyricsStore.cleanTitle(title)) + "|" + Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist)
 
     /** Pause for every download: nothing new starts and the songs downloading stop where they are. */
     private val _paused = MutableStateFlow(false)
@@ -264,8 +265,8 @@ object Online {
                 try { WorkService.update(ctx, "Downloading: $done / ${q.size}", if (q.isEmpty()) 0 else done * 100 / q.size) } catch (e: Exception) { }
             }
             Td.repo.scanNow()
-            // Each imported playlist that just finished: back in its order, and written as a .m3u8 file too.
-            for (id in _queue.value.mapNotNull { it.playlistId }.distinct()) { reorder(id); writeM3u(ctx, id) }
+            // Each imported playlist that just finished: written as a .m3u8 file too (its songs keep their places).
+            for (id in _queue.value.mapNotNull { it.playlistId }.distinct()) writeM3u(ctx, id)
             try { WorkService.stop(ctx) } catch (e: Exception) { }
         }
     }
@@ -286,18 +287,6 @@ object Online {
         return waiting.first { group(it) == best }
     }
 
-    /** An imported playlist back in its own order (the downloads finish in any order). */
-    private suspend fun reorder(playlistId: Long) {
-        val order = orders[playlistId] ?: return
-        try {
-            val items = Td.db.playlists().items(playlistId).sortedBy { it.position }
-            val songs = Td.repo.library.value.byUri
-            val place = order.withIndex().associate { (i, k) -> k to i }
-            val sorted = items.withIndex().sortedBy { (i, it) -> songs[it.uri]?.let { s -> place[orderKey(s.title, s.artist)] } ?: (order.size + i) }.map { it.value.uri }
-            if (sorted != items.map { it.uri }) Td.repo.setPlaylist(playlistId, sorted)
-        } catch (e: Exception) { }
-    }
-
     private suspend fun run(ctx: Context, item: DlItem) {
         val p = Td.prefs
         var s = item.song
@@ -315,7 +304,7 @@ object Online {
                     (s.durationSec <= 0 || it.durationMs <= 0 || kotlin.math.abs(it.durationMs / 1000 - s.durationSec) <= 10)
             }
             if (have != null) {
-                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(have.uri)) }
+                placed(item, have.uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
                 return
             }
@@ -328,7 +317,7 @@ object Online {
                 val mime = when (ext) { "mp3" -> "audio/mpeg"; "m4a", "aac", "mp4" -> "audio/mp4"; "flac" -> "audio/flac"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"; else -> "audio/*" }
                 val uri = save(ctx, tmp, fileName(s.title, s.artist) + ".$ext", mime, sub)
                 tmp.delete()
-                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+                placed(item, uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
                 Td.repo.scanNow()
                 return
@@ -438,7 +427,7 @@ object Online {
             val uri = save(ctx, out, name, mime, sub)
             out.delete(); tmp.delete()
             if (lyrics != null && p.dlLrcFile.value) writeText(ctx, sub, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
-            item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+            placed(item, uri)
             update(item.key) { it.copy(state = "done", pct = 100, msg = note, uri = uri) }
             Td.repo.scanNow()
         } catch (e: Throwable) {
@@ -474,6 +463,12 @@ object Online {
             }
         }
         return null
+    }
+
+    /** The downloaded file goes in its playlist: in the place of its tdstream address, or at the end. */
+    private fun placed(item: DlItem, uri: String) {
+        if (item.song.ref.isNotEmpty()) Td.repo.replaceInPlaylists(item.song.ref, uri)
+        else item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
     }
 
     /** The stream to download: the one the format needs, the best (or the smallest, to save data). */

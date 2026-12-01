@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.4.0 — 2026-12-01 (Android)
+## 2.7.1.0 — 2026-12-01 (Android)
 
 - **The last download options of 1.x are back (GitHub version):**
   - **The right version of a song:** live, cover, remix, karaoke, sped up, slowed, 8D… are avoided unless the
@@ -9,8 +9,8 @@
     list.
   - **Two versions of a title are both kept** (the original and its remix, or a live): no longer taken for the
     same song.
-  - **Imported playlists keep their order** (the downloads finish in any order), and can be **numbered** in that
-    order (01, 02…, album = the playlist's name), so they play in order in any app.
+  - **Imported playlists can be numbered in their order** (01, 02…, album = the playlist's name), so they play in
+    order in any app.
   - **Pause all** the downloads (Import → Downloads): the songs started go on from where they were.
   - **Several playlists at the same time** (1 to 3).
   - **The download folder is chosen with Android's folder picker** (it can still be typed).
@@ -19,6 +19,24 @@
 - **Check and clean:** a check of each site used to download (YouTube Music, Deezer, LRCLIB, SoundCloud), FFmpeg
   and the free space, and a button that deletes the unfinished pieces of downloads.
 - Fixed: every song waiting showed "Starting" at once; now only the songs really downloading do.
+## 2.7.0.0 — 2026-12-01 (Android)
+
+- **Dynamic playlists (GitHub version):** a playlist imported from Spotify (link or your account), Deezer or
+  YouTube now shows in the library **with every song**, in the source's order, not only the ones already on the
+  phone. The songs you don't have **play from the internet**, one after the other (play, shuffle, the queue, the
+  notification and the widgets), each looked for when the player reaches it, the next ones in advance.
+- **Covers everywhere:** the playlist shows the source's cover, and each song its own (Spotify's cover, or the
+  album found on Deezer), in the list, the player, the queue, the notification and the widgets.
+- **Download in full or song by song:** "Add to my library" keeps it online, "Add and download all" downloads
+  every missing song; on the playlist page, a button downloads what is missing, each song has its own download
+  button, and a downloaded song takes its place in the list (it no longer goes to the end).
+- **Synced with the source:** the sync button reads the source again (new songs come in at their place, removed
+  ones go, downloaded files stay); imported playlists older than 12 hours are synced at start. "Download new
+  songs" downloads the new ones by themselves.
+- A Spotify playlist link uses your Spotify account when it is connected (every song, with covers), otherwise its
+  public page. Spotify radios (their playlist link) and artists (their popular songs) can be imported too.
+- **More sources:** a YouTube channel's link shows its playlists (and its videos) to pick one, and "Open a file"
+  imports a playlist file: m3u / m3u8, csv (Exportify, TuneMyMusic, Soundiiz…) or txt.
 
 ## 2.6.0.0 — 2026-12-01 (Android)
 

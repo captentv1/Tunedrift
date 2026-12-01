@@ -23,9 +23,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class Playlist(val row: PlaylistRow, val songs: List<Song>) {
+/** A line of a playlist: a song of the phone, or a song of an imported playlist not downloaded ([remote]). */
+data class Entry(val song: Song, val remote: com.musicflow.play.online.RemoteTrack? = null)
+
+/** [songs]: the ones on the phone. [entries]: every line in order, the songs to play from the internet too. */
+data class Playlist(val row: PlaylistRow, val songs: List<Song>, val entries: List<Entry> = songs.map { Entry(it) }) {
     val id: Long get() = row.id
     val name: String get() = row.name
+    val remoteCount: Int get() = entries.count { it.remote != null }
+    /** Follows its source (Spotify, Deezer, YouTube): synced again, plays and downloads in full. */
+    val dynamic: Boolean get() = com.musicflow.play.online.Dynamic.isDynamic(row.source)
+    /** A cover found online: the source's, or the first song's. */
+    val coverUrl: String get() = com.musicflow.play.online.Dynamic.coverOf(id).ifEmpty { entries.firstOrNull { it.remote?.cover?.isNotEmpty() == true }?.remote?.cover.orEmpty() }
 }
 
 data class ScanState(val running: Boolean = false, val found: Int = 0, val error: String = "", val lastMs: Long = 0L)
@@ -42,7 +51,12 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
 
     val playlists: StateFlow<List<Playlist>> = combine(db.playlists().observePlaylists(), db.playlists().observeItems(), library) { rows, items, lib ->
         val byList = items.groupBy { it.playlistId }
-        rows.map { r -> Playlist(r, byList[r.id].orEmpty().mapNotNull { lib.byUri[it.uri] }) }
+        rows.map { r ->
+            val entries = byList[r.id].orEmpty().mapNotNull { i ->
+                lib.byUri[i.uri]?.let { Entry(it) } ?: com.musicflow.play.online.Remote.parse(i.uri)?.let { t -> Entry(t.asSong(), t) }
+            }
+            Playlist(r, entries.filter { it.remote == null }.map { it.song }, entries)
+        }
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val scan = MutableStateFlow(ScanState())
@@ -129,6 +143,18 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
     fun addToPlaylist(id: Long, uris: List<String>) = scope.launch {
         val now = db.playlists().items(id).map { it.uri }
         db.playlists().setItems(id, now + uris.filter { it !in now })
+    }
+
+    /** A song of an imported playlist, now downloaded: its file takes its place in every playlist. */
+    fun replaceInPlaylists(old: String, new: String) = scope.launch {
+        // By song, not only by address: its cover may have been added meanwhile (that changes the address).
+        val key = com.musicflow.play.online.Remote.parse(old)?.key
+        for (p in db.playlists().all()) {
+            val list = db.playlists().items(p.id).map { it.uri }
+            fun same(u: String) = u == old || (key != null && com.musicflow.play.online.Remote.parse(u)?.key == key)
+            if (list.none { same(it) }) continue
+            db.playlists().setItems(p.id, list.map { if (same(it)) new else it }.distinct())
+        }
     }
 
     fun setPlaylist(id: Long, uris: List<String>) = scope.launch { db.playlists().setItems(id, uris) }
