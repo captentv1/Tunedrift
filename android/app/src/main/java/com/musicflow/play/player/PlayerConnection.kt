@@ -120,6 +120,8 @@ class PlayerConnection(private val ctx: Context) {
 
     fun play(songs: List<Song>, start: Int = 0, shuffle: Boolean = false) {
         if (songs.isEmpty()) return
+        // A new list chosen while muted: the sound comes back (else it looks like nothing plays).
+        if (muted.value) setMuted(false)
         withPlayer { c ->
             val items = songs.map { Items.of(it) }
             c.shuffleModeEnabled = shuffle
@@ -202,6 +204,17 @@ class PlayerConnection(private val ctx: Context) {
         if (i > 0) c.removeMediaItems(0, i)
     }
     fun setSpeed(speed: Float) = withPlayer { it.setPlaybackSpeed(speed); Td.prefs.speed.value = speed }
+
+    /** Tone in half steps (-6 … +6); the speed does not change. */
+    fun setPitch(halfSteps: Int) = withPlayer { c ->
+        val st = halfSteps.coerceIn(-6, 6)
+        Td.prefs.pitch.value = st
+        c.playbackParameters = androidx.media3.common.PlaybackParameters(c.playbackParameters.speed, pitchOf(st))
+    }
+
+    /** Mute: the song goes on without sound (the button turns it back on). */
+    val muted = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun setMuted(on: Boolean) { muted.value = on; Td.sound.muted = on; Td.sound.changed() }
 
     /** Karaoke: the voice in the middle of the mix is lowered, the music stays. */
     val karaoke = kotlinx.coroutines.flow.MutableStateFlow(false)

@@ -104,6 +104,10 @@ class SoundSettings {
     @Volatile var reverb = 0f
     /** Karaoke: the center (the voice) is removed, the bass kept. */
     @Volatile var karaoke = false
+    /** "Same volume": every song is brought to about the same loudness (slowly, without pumping). */
+    @Volatile var sameVolume = false
+    /** Mute: the sound fades to nothing in a few ms; the song goes on (silently). */
+    @Volatile var muted = false
 
     fun changed() { version++ }
 }
@@ -157,9 +161,16 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
     /** After a seek or a loop jump: a few milliseconds of fade in, so the sound does not start with a click. */
     private var fadeLeft = 0
     private var fadeLen = 1
+    /** "Same volume": loudness measured over about half a second, and the gain that brings it to the target. */
+    private var levelEnv = 0.0
+    private var levelGain = 1.0
+    /** Mute, smoothed (no click). */
+    private var muteGain = 1.0
 
     companion object {
         val EQ_FREQS = doubleArrayOf(31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
+        /** Loudness every song is brought to with "Same volume" (RMS, about -16 dBFS: loud enough, room for peaks). */
+        const val LEVEL_TARGET = 0.16
     }
 
     override fun onConfigure(input: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -224,7 +235,15 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         val crushBits = 16 - (crush * 11).toInt()
         val anyEq = !eqBands.all { it.bypass }
         val kara = s.karaoke && channels == 2
+        val level = s.sameVolume
+        if (!level) levelGain = 1.0
+        val envK = 1.0 / (rate * 0.5)
+        // The gain goes up slowly (4 s) and down faster (0.4 s): a loud song is never blasted at first.
+        val upK = 1.0 / (rate * 4.0); val downK = 1.0 / (rate * 0.4)
+        val muteK = 1.0 / (rate * 0.03)
+        val muteWant = if (s.muted) 0.0 else 1.0
         for (fr in 0 until frames) {
+            var power = 0.0
             var mono = 0.0
             val fade = if (fadeLeft > 0) { fadeLeft--; 1.0 - fadeLeft.toDouble() / fadeLen } else 1.0
             // Karaoke works on the two channels together: read both, write the side signal plus the bass.
@@ -278,17 +297,28 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
                     val g = if (phase < 0.5) 1.0 else 1.0 - gate * (1.0 - exp(-(phase - 0.5) * 40))
                     x *= g
                 }
+                if (level) { power += x * x; x *= levelGain }
                 // Soft limit: smooth above 0.9 and never past 1. (The old "tanh above 0.98" jumped from 0.98 to
                 // 0.76 at once: a crackle on every loud peak.)
                 val ax = abs(x)
                 if (ax > 0.9) x = (if (x < 0) -1.0 else 1.0) * (0.9 + 0.1 * tanh((ax - 0.9) / 0.1))
-                x *= fade
+                x *= fade * muteGain
                 val v = (x * 32767.0).toInt().coerceIn(-32768, 32767)
                 out.putShort(v.toShort())
                 mono += x
                 val a = abs(x); if (a > pk) pk = a
             }
             mono /= channels
+            if (level) {
+                levelEnv += (power / channels - levelEnv) * envK
+                val rms = sqrt(levelEnv)
+                // Only while there is music (not in silences or fades: they would be pushed up).
+                if (rms > 0.01) {
+                    val want = (LEVEL_TARGET / rms).coerceIn(0.32, 3.2)
+                    levelGain += (want - levelGain) * (if (want > levelGain) upK else downK)
+                }
+            }
+            muteGain += (muteWant - muteGain) * muteK
             sum += mono * mono
             lowSum += meter.lowPassStep(mono, 0.02).let { it * it }
             delayPos = (delayPos + channels) % delay.size

@@ -46,6 +46,7 @@ object Td {
         sound.eq = p.eqBands.value.split(',').map { it.toFloatOrNull() ?: 0f }.let { l -> FloatArray(10) { l.getOrElse(it) { 0f } } }
         sound.bassBoostDb = p.bassBoost.value
         sound.preampDb = if (p.eqOn.value) -(sound.eq.maxOrNull() ?: 0f).coerceAtLeast(0f) * 0.6f else 0f
+        sound.sameVolume = p.sameVolume.value
         sound.changed()
     }
 }
