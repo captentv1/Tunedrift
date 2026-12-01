@@ -89,9 +89,10 @@ class PlaybackService : MediaLibraryService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }.setEnableDecoderFallback(true)
-        // A bigger buffer than the default for local files: the sound never stops when the phone is busy.
+        // A bigger buffer than the default for local files: the sound never stops when the phone is busy. The music
+        // starts after half a second of sound is ready (no wait when a song is started).
         val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 120_000, 1_500, 3_000)
+            .setBufferDurationsMs(30_000, 120_000, 500, 1_500)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         // MP3s without a proper length header (many downloaded files): their length and seeking are computed from the
@@ -121,6 +122,12 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_note) })
         updateButtons()
         restoreQueue()
+        // Once: the songs downloaded by an older version are checked, the fragmented ones rewritten (see Remux).
+        if (!Td.prefs.sp.getBoolean("repaired_downloads_v1", false)) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val n = com.musicflow.play.media.Remux.repairDownloads(this@PlaybackService)
+            Td.prefs.sp.edit().putBoolean("repaired_downloads_v1", true).apply()
+            if (n > 0) Td.repo.scanNow()
+        }
         running = true
         tick()
         PlayerWidget.draw(this)
