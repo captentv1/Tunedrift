@@ -3,8 +3,13 @@
 Contrôleur indépendant : ce fichier ne code rien, il compare le **code réel** de chaque PR aux demandes de Dorra
 (1er décembre 2026) et aux lignes de `docs/AUDIT-2.0.md` (PR #58). Mis à jour à chaque passage.
 
-**Dernier passage : 1er décembre 2026, 17 h 00 UTC.** `main` = **2.7.0.0** : formats (#60, 2.6.0.0), audit (#58) et
-playlists dynamiques (#61, 2.7.0.0) fusionnés. PR ouvertes : #57 (2.7.0.1), #59 (2.7.1.0), #63 (2.7.1.0), #64 (2.7.3.0).
+**Dernier passage : 1er décembre 2026, 17 h 25 UTC.** `main` = **2.7.0.1** : formats (#60), audit (#58), playlists
+dynamiques (#61) et bugs + recherche plus rapide (#57) fusionnés. PR ouvertes : #59 (2.7.1.0), #63 (2.7.1.0), #64 (2.7.3.0).
+
+> **💥 `main` 2.7.0.0 a échoué au test émulateur** (« song 2 plays » : le premier « titre suivant » après « tout
+> lire en aléatoire » ne joue pas dans les 4 s). La publication de l'APK 2.7.0.0 a donc été **sautée**. Le même
+> test passait sur 2.6.0.0. Le changement suspect est la PR #61 (lecteur passé par `ResolvingDataSource` +
+> `prefetchNext`). Il échoue aussi sur les PR fusionnées avec ce `main` (#62, #60 relancée). À vérifier sur 2.7.0.1.
 
 Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de casse · ⏳ pas encore commencé.
 
@@ -13,7 +18,7 @@ Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de c
 | # | Demande (ses mots) | Où | État | Ce qui a été vérifié |
 |---|---|---|---|---|
 | 1 | « même les musiques non téléchargées, une pochette lors de la lecture » | PR #59 | 🟡 | `Rows.rememberStreamCover` + `Artwork.forStream` : la pochette d'un titre écouté en ligne est cherchée sur Deezer (titre + artiste) quand la page n'en donne pas. Les captures de Dorra (2.5.0.1, « Can You Feel It ») montrent une note de musique dans le lecteur alors que la liste Discover a la pochette : c'est bien le bug que #59 vise. **Pas encore prouvé sur téléphone** ; le test émulateur ne vérifie que la notification d'un fichier local, pas le lecteur d'un titre en streaming. |
-| 2 | « réduire le temps de recherche » | PR #57 | 🟡 | Ajouté au 3e passage : résultats en ligne sans appuyer sur Entrée, recherche répétée instantanée, plus de seconde recherche au moment de lire. Pas encore fusionné ni mesuré sur téléphone. |
+| 2 | « réduire le temps de recherche » | PR #57 (fusionnée, 2.7.0.1) | ✅ | Résultats en ligne sans appuyer sur Entrée, recherche répétée instantanée, plus de seconde recherche au moment de lire. Pas encore mesuré sur téléphone. |
 | 3 | « FLAC n'est plus disponible, les autres options non plus » | PR #60 (fusionnée) | ✅ | `Convert.kt` : MP3 320/256/192/128, AAC 256, FLAC, ALAC, WAV (FFmpegKit), AAC et Opus d'origine. `Prefs.dlFormat` est enfin lu (`Online.run` → `Formats.of`). |
 | 4 | « les options cachées de la 2.0 / 1.x ont disparu » | PR #60 | 🟡 | Revenus : silences, même volume, pochette, infos d'album, .lrc, feat., majuscules, durée, déjà présent, un dossier par playlist, .m3u8, noms de fichiers, Wi-Fi seulement. **Toujours absents** : extraits de 30 s rejetés, son saturé signalé, sources de secours (YouTube Music, SoundCloud), plusieurs versions d'un titre, numérotation dans l'ordre de la playlist (le n° de piste vient de l'album Deezer, pas de la position), sélecteur de dossier Android, pause globale, conversion de fichiers existants, diagnostic. |
 | 5 | « les différents types pour optimiser le téléchargement » | PR #60 | ✅ | Taille estimée par format affichée, « Best / Data saver », fréquence 44,1 kHz ou source pour le sans perte. |
