@@ -98,6 +98,8 @@ object Analyzer {
             val durUs = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
             var float = false
             val codec = MediaCodec.createDecoderByType(mime)
+            // Always given back to Android, even on an error: decoders are few, a lost one breaks the player's sound.
+            try {
             codec.configure(fmt, null, null, 0)
             codec.start()
 
@@ -171,7 +173,6 @@ object Analyzer {
                 }
             }
             try { codec.stop() } catch (e: Exception) { }
-            codec.release()
             if (peaks.size < 200) return null
 
             val blockMs = block * 1000f / rate
@@ -179,6 +180,10 @@ object Analyzer {
             normalize(p); normalize(l); normalize(h)
             val (bpm, first) = tempo(onset.toArray(), blockMs)
             return Analysis(bpm, first, (frames * 1000L / rate), blockMs, p, l, h)
+            } finally {
+                try { codec.stop() } catch (e: Exception) { }
+                try { codec.release() } catch (e: Exception) { }
+            }
         } finally {
             ex.release()
         }

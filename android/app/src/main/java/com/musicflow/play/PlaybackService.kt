@@ -75,6 +75,8 @@ class PlaybackService : MediaLibraryService() {
     private val main = Handler(Looper.getMainLooper())
     private var countedUri = ""
     private var errorsInARow = 0
+    /** The song already played again once after an error. */
+    private var retried: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -92,7 +94,14 @@ class PlaybackService : MediaLibraryService() {
             .setBufferDurationsMs(30_000, 120_000, 1_500, 3_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+        // MP3s without a proper length header (many downloaded files): their length and seeking are computed from the
+        // file, so a song does not stop early or play from the wrong place after the songs before it.
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
+            .setMp3ExtractorFlags(androidx.media3.extractor.mp3.Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this, extractors))
             .setLoadControl(load)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(Td.prefs.pauseOnDisconnect.value)
@@ -229,6 +238,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) errorsInARow = 0
+            if (mediaItem?.mediaId != retried) retried = null
             if (sleepAt.value == -1L && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 sleepAt.value = 0L
                 player.pause()
@@ -241,6 +251,20 @@ class PlaybackService : MediaLibraryService() {
         /** A file that can't be played (deleted, broken): the next one plays instead of everything stopping. */
         override fun onPlayerError(error: PlaybackException) {
             errorsInARow++
+            // First, the same song again where it stopped, with a fresh decoder: most of these errors come from the
+            // sound chain after several songs, and the song itself is fine (it plays alone). Only a song that fails
+            // twice is skipped.
+            val here = player.currentMediaItem?.mediaId
+            if (here != null && retried != here) {
+                retried = here
+                val at = player.currentPosition
+                main.postDelayed({
+                    player.seekTo(player.currentMediaItemIndex, at)
+                    player.prepare()
+                    player.play()
+                }, 250)
+                return
+            }
             if (errorsInARow < 5 && player.mediaItemCount > 1) {
                 main.postDelayed({
                     if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.seekTo(0, 0)

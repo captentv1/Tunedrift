@@ -19,6 +19,11 @@ Everything of the 1.x versions that the native app had lost is back.
   (GitHub version). Search also shows the artists found online, and an artist of the library opens their page
   online.
 - **Home:** Song of the day, and Continue listening where the music stopped.
+- **Fixed: a song that started then stopped, or sounded wrong, after a few songs** (fine when played alone). The
+  sound chain now starts clean for every song (filters, echoes and karaoke kept nothing of the song before, and a
+  filter that went wrong resets itself), a song that hits a playback error is played again where it stopped with
+  a fresh decoder before anything is skipped, MP3s without a proper length header get their real length (no
+  early stop, no wrong place), and the DJ analysis always gives its decoder back to Android.
 
 ## 2.3.0.0 — 2026-12-01 (Android)
 
