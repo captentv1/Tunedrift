@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.3.0 — 2026-12-01 (Android)
+## 2.7.3.0 — 2026-12-01 (Android)
 
 Playback and settings of the 1.x back in the native app (audit, part E), and the settings that showed but did nothing.
 
@@ -21,6 +21,25 @@ Playback and settings of the 1.x back in the native app (audit, part E), and the
 - The sound panel of the player now holds everything: mute, same volume, speed and tone, crossfade, equalizer,
   karaoke, sleep timer.
 - Settings that were stored but never used are removed (gapless "always on" row, old unused keys).
+## 2.7.0.0 — 2026-12-01 (Android)
+
+- **Dynamic playlists (GitHub version):** a playlist imported from Spotify (link or your account), Deezer or
+  YouTube now shows in the library **with every song**, in the source's order, not only the ones already on the
+  phone. The songs you don't have **play from the internet**, one after the other (play, shuffle, the queue, the
+  notification and the widgets), each looked for when the player reaches it, the next ones in advance.
+- **Covers everywhere:** the playlist shows the source's cover, and each song its own (Spotify's cover, or the
+  album found on Deezer), in the list, the player, the queue, the notification and the widgets.
+- **Download in full or song by song:** "Add to my library" keeps it online, "Add and download all" downloads
+  every missing song; on the playlist page, a button downloads what is missing, each song has its own download
+  button, and a downloaded song takes its place in the list (it no longer goes to the end).
+- **Synced with the source:** the sync button reads the source again (new songs come in at their place, removed
+  ones go, downloaded files stay); imported playlists older than 12 hours are synced at start. "Download new
+  songs" downloads the new ones by themselves.
+- A Spotify playlist link uses your Spotify account when it is connected (every song, with covers), otherwise its
+  public page. Spotify radios (their playlist link) and artists (their popular songs) can be imported too.
+- **More sources:** a YouTube channel's link shows its playlists (and its videos) to pick one, and "Open a file"
+  imports a playlist file: m3u / m3u8, csv (Exportify, TuneMyMusic, Soundiiz…) or txt.
+
 ## 2.6.0.0 — 2026-12-01 (Android)
 
 - **The download formats of Tunedrift 1.x are back, and more (GitHub version):** AAC and Opus kept as YouTube

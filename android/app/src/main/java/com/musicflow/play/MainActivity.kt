@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         m = AppModel(lifecycleScope)
         com.musicflow.play.online.SpotifyAccount.host = { findViewById(android.R.id.content) }
+        // Imported playlists (Spotify, Deezer, YouTube) follow their source: synced again when they are old.
+        if (savedInstanceState == null) com.musicflow.play.online.Dynamic.syncStale()
         m.askSystem = { sender, then ->
             afterSystem = then
             try { systemAsk.launch(IntentSenderRequest.Builder(sender).build()) } catch (e: Exception) { afterSystem = null }

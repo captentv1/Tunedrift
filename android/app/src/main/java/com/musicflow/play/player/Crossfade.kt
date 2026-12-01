@@ -36,7 +36,11 @@ fun pitchOf(halfSteps: Int): Float = 2.0.pow(halfSteps.coerceIn(-6, 6) / 12.0).t
  * player (same equalizer and effects) and fades out while the main player starts the next song and fades it in.
  * Nothing happens with repeat one, an A-B loop on the song, "stop at the end of the song", or very short songs.
  */
-class Crossfade(private val ctx: Context, private val main: ExoPlayer, private val scope: CoroutineScope) {
+class Crossfade(
+    private val ctx: Context, private val main: ExoPlayer, private val scope: CoroutineScope,
+    /** Where the sound is read (the same as the main player: files, and songs of imported playlists). */
+    private val sources: androidx.media3.exoplayer.source.MediaSource.Factory? = null,
+) {
     private var tail: ExoPlayer? = null
     private var job: Job? = null
     /** A crossfade is running. */
@@ -122,6 +126,7 @@ class Crossfade(private val ctx: Context, private val main: ExoPlayer, private v
         }.setEnableDecoderFallback(true)
         // No audio focus of its own: the main player has it.
         return ExoPlayer.Builder(ctx, renderers)
+            .apply { sources?.let { setMediaSourceFactory(it) } }
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
             .build()
             .also { it.playbackParameters = PlaybackParameters(1f, 1f) }
