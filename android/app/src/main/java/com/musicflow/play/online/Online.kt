@@ -105,12 +105,21 @@ object Online {
 
     // ---- Search ----
 
+    /** Searches made in the last 15 minutes: typed again (or the same song looked for twice), answered at once. */
+    private val searches = object : LinkedHashMap<String, Pair<List<OnlineSong>, Long>>(64, .75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<List<OnlineSong>, Long>>) = size > 60
+    }
+
     suspend fun search(q: String, limit: Int = 25): List<OnlineSong> = withContext(Dispatchers.IO) {
+        val key = q.trim().lowercase()
+        synchronized(searches) { searches[key] }?.let { (r, at) -> if (System.currentTimeMillis() - at < 15 * 60_000L && r.size >= minOf(limit, r.size)) return@withContext r.take(limit) }
         init()
         val yt = ServiceList.YouTube
         val ex = yt.getSearchExtractor(q, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
         ex.fetchPage()
-        ex.initialPage.items.filterIsInstance<StreamInfoItem>().take(limit).map { it.toSong() }
+        val all = ex.initialPage.items.filterIsInstance<StreamInfoItem>().map { it.toSong() }
+        if (all.isNotEmpty()) synchronized(searches) { searches[key] = all to System.currentTimeMillis() }
+        all.take(limit)
     }
 
     fun StreamInfoItem.toSong(): OnlineSong = OnlineSong(
@@ -160,19 +169,28 @@ object Online {
         for ((title, artist, sec) in songs.take(4)) scope.launch { try { stream(title, artist, sec) } catch (e: Exception) { } }
     }
 
+    /** Same, for songs found by a search (their YouTube address is known: no search needed). */
+    fun prefetchFound(songs: List<OnlineSong>) {
+        if (!supported) return
+        for (o in songs.take(3)) scope.launch { try { stream(o.title, o.artist, o.durationSec, o.url) } catch (e: Exception) { } }
+    }
+
     private suspend fun resolve(title: String, artist: String, durationSec: Int, url: String): String = withContext(Dispatchers.IO) {
         init()
         val first = url.ifEmpty { find(title, artist, durationSec)?.url ?: throw Exception("“$title” was not found online.") }
-        val tries = listOf(first) + (try { search("$artist $title".trim(), 6).map { it.url }.filter { it.isNotEmpty() && it != first }.take(2) } catch (e: Exception) { emptyList() })
+        fun sound(u: String): String? {
+            val info = StreamInfo.getInfo(ServiceList.YouTube, u)
+            val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
+            return (streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate } ?: streams.maxByOrNull { it.averageBitrate })?.content
+        }
+        // The song found is tried at once; other uploads of it are only looked for when YouTube refuses it (before,
+        // a second search was always made first: a second or two lost at every tap).
         var last: Exception? = null
-        for ((i, u) in tries.withIndex()) {
-            if (i > 0) delay(800)
-            try {
-                val info = StreamInfo.getInfo(ServiceList.YouTube, u)
-                val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
-                val best = streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate } ?: streams.maxByOrNull { it.averageBitrate }
-                if (best != null) return@withContext best.content
-            } catch (e: Exception) { last = e }
+        try { sound(first)?.let { return@withContext it } } catch (e: Exception) { last = e }
+        val others = try { search("$artist $title".trim(), 6).map { it.url }.filter { it.isNotEmpty() && it != first }.take(2) } catch (e: Exception) { emptyList() }
+        for (u in others) {
+            delay(500)
+            try { sound(u)?.let { return@withContext it } } catch (e: Exception) { last = e }
         }
         throw Exception(friendly(last))
     }

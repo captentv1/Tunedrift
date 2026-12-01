@@ -123,7 +123,9 @@ fun NowPlaying(m: AppModel) {
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     val song = lib.byUri[ps.uri]
     val pulse = rememberPulse()
-    val webCover = if (song == null) Td.player.streamCovers[ps.uri].orEmpty() else ""
+    // Played from the internet: its cover, kept when it was started, or else the one given to the player.
+    val webCover = if (song == null) Td.player.streamCovers[ps.uri]
+        ?: Td.player.currentItem()?.takeIf { it.mediaId == ps.uri }?.mediaMetadata?.artworkUri?.toString().orEmpty() else ""
     val cover = if (webCover.isNotEmpty()) rememberUrlCover(webCover, 640) else rememberCover(song, 640)
     val coverBg by Td.prefs.coverBackground.state.collectAsStateWithLifecycle()
     val tint = remember(song?.uri, webCover, cover) {
