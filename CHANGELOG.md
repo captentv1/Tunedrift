@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.0.1 — 2026-12-01 (Android)
+
+- **Fixed: "Play" from a widget, a shortcut or the headphones did nothing once the queue had played to its end.**
+  The queue now starts over.
+
 ## 2.7.0.0 — 2026-12-01 (Android)
 
 - **Dynamic playlists (GitHub version):** a playlist imported from Spotify (link or your account), Deezer or
