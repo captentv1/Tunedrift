@@ -512,6 +512,20 @@ class PlaybackService : MediaLibraryService() {
             "favorites" -> start(lib.favorites, false)
             "mixtop" -> start(lib.mostPlayed.ifEmpty { lib.songs }, true)
             "mixnew" -> start(lib.recentlyAdded, false)
+            // Automatic tests: every download format made from a song of the phone (in the app's cache only).
+            "convtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val song = lib.songs.firstOrNull { it.title.contains("Fmt m4a", true) || it.path.endsWith(".m4a") } ?: lib.songs.firstOrNull() ?: return@launch
+                val src = java.io.File(cacheDir, "convtest-src." + song.path.substringAfterLast('.', "m4a"))
+                try { contentResolver.openInputStream(android.net.Uri.parse(song.uri))!!.use { i -> src.outputStream().use { i.copyTo(it) } } } catch (e: Exception) { android.util.Log.i("TdConvert", "source failed $e"); return@launch }
+                for (f in com.musicflow.play.online.Formats.all.filter { it.converted || it.id == "opus" }) {
+                    val out = java.io.File(cacheDir, "convtest-${f.id}.${f.ext}")
+                    val ok = com.musicflow.play.online.Convert.run(src, out, com.musicflow.play.online.Convert.Options(f, 0, true, f.id == "mp3-192", mapOf("title" to "Test"), false))
+                    android.util.Log.i("TdConvert", "format=${f.id} ok=$ok bytes=${out.length()}")
+                    out.delete()
+                }
+                src.delete()
+                android.util.Log.i("TdConvert", "done")
+            }
             else -> when {
                 // From the "Played lately" widget: that song, then the others of the row.
                 cmd.startsWith("playuri:") -> {

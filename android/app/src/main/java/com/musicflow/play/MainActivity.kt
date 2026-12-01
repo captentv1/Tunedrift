@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
             "lyrics" -> { m.nowOpen = true; m.nowPane = "lyrics" }
             "download", "import" -> if (!Td.isPlay) m.tab(Route.Import)
             "settings" -> m.go(Route.Settings())
+            "settings-downloads" -> m.go(Route.Settings("downloads"))
             "explore" -> m.tab(Route.Explore)
             "dj" -> m.openDj(null, 0)
         }

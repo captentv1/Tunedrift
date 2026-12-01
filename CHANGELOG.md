@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.0.0 — 2026-12-01 (Android)
+## 2.7.0.0 — 2026-12-01 (Android)
 
 - **Dynamic playlists (GitHub version):** a playlist imported from Spotify (link or your account), Deezer or
   YouTube now shows in the library **with every song**, in the source's order, not only the ones already on the
@@ -18,6 +18,22 @@
   public page. Spotify radios (their playlist link) and artists (their popular songs) can be imported too.
 - **More sources:** a YouTube channel's link shows its playlists (and its videos) to pick one, and "Open a file"
   imports a playlist file: m3u / m3u8, csv (Exportify, TuneMyMusic, Soundiiz…) or txt.
+
+## 2.6.0.0 — 2026-12-01 (Android)
+
+- **The download formats of Tunedrift 1.x are back, and more (GitHub version):** AAC and Opus kept as YouTube
+  gives them (fastest), **MP3 320, 256, 192 and 128 kbps, AAC 256, FLAC, ALAC (Apple Lossless) and WAV**,
+  converted on the phone with FFmpeg as in 1.x. Each format shows what it is for and about how big a song will be.
+  For FLAC, ALAC and WAV: the sample rate of the source (48 kHz, nothing resampled) or 44.1 kHz (CD).
+- **Fixed: the format chosen in the settings was ignored** (every song came as M4A).
+- **The download options of 1.x are back:** one folder per imported playlist, the playlist also written as a
+  .m3u8 file (Samsung Music and other players see it), silences cut at the start and the end, the lyrics in the
+  file and/or as a .lrc file, album info (album, album artist, track number, year, genre) and the full-size cover
+  from Deezer, "(feat. X)" moved to the artist, TITLES IN CAPITALS fixed, versions of the wrong length (live,
+  extended) refused, songs already on the phone skipped or downloaded again.
+- **New download options:** same loudness for every song (never saturated), the best sound or a data saver
+  stream, Wi-Fi only, and the file names (Artist - Title, Title - Artist or Title).
+- If a conversion fails on a phone, the song is kept in its original format instead of being lost.
 
 ## 2.5.0.1 — 2026-12-01 (Android)
 
