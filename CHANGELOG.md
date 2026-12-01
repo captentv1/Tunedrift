@@ -10,6 +10,12 @@
 - **A-B loops:** in the "⋮" menu of the player, "Loop A-B" shows the A and B buttons: A where the loop starts,
   B where it ends. Make as many loops as you like on one song (A1/B1, A2/B2…) and tap one to play it or stop
   it. In the lyrics, tap a line for A and another for B. The loop keeps going with the app closed.
+- **The right lyrics for the right song:** lyrics found online are now checked before they are used: same title,
+  same artist (also for "Artist - Title" video titles) and the same length within 3 seconds, else none. Lyrics
+  picked by older versions are looked for again, and synced lyrics longer than the song are ignored.
+- **Fix or add lyrics:** "Wrong lyrics?" under the lyrics (or Settings → Lyrics → Fix or add the lyrics of the
+  song playing) opens a search by title and artist; each result shows its title, artist and length, and "Same
+  song" when they match. Downloads now get checked synced lyrics written into the file.
 - **Lyrics:** with "Synced lyrics only" (Settings → Lyrics, on by default) plain text lyrics are no longer shown
   instead of synced ones: the app looks online for synced lyrics first. Scroll the lyrics by hand freely: they
   stay where you put them, then follow the song again after a few seconds (adjustable), or at once with

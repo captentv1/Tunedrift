@@ -39,6 +39,8 @@ class AppModel(val scope: CoroutineScope) {
     /** "cover", "lyrics" or "queue" */
     var nowPane by mutableStateOf("cover")
     var lyricsFull by mutableStateOf(false)
+    /** Open the lyrics search of the song playing (from the settings). */
+    var lyricsSearch by mutableStateOf(false)
     var menuSong by mutableStateOf<Song?>(null)
     var menuContext by mutableStateOf<MenuContext?>(null)
     var addTo by mutableStateOf<List<Song>?>(null)

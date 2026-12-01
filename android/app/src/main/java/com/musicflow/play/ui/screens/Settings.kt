@@ -150,7 +150,7 @@ private fun ColumnScope.SectionBody(m: AppModel, sec: String) {
         "playback" -> PlaybackSection()
         "sound" -> Panel(title = "Equalizer") { Equalizer() }
         "library" -> LibrarySection(m)
-        "lyrics" -> LyricsSection()
+        "lyrics" -> LyricsSection(m)
         "downloads" -> DownloadsSection(m)
         "dj" -> DjSection(m)
         "storage" -> StorageSection(m)
@@ -417,7 +417,8 @@ private fun LibrarySection(m: AppModel) {
 // ---------------- Lyrics ----------------
 
 @Composable
-private fun LyricsSection() {
+private fun LyricsSection(m: AppModel) {
+    val ctx = LocalContext.current
     val p = Td.prefs
     val online by p.lyricsOnline.state.collectAsStateWithLifecycle()
     val size by p.lyricsSize.state.collectAsStateWithLifecycle()
@@ -428,6 +429,13 @@ private fun LyricsSection() {
     Panel(title = "Lyrics") {
         ToggleRow("Find lyrics online", "When a song has none, LRCLIB is searched (same title, artist and length only).", online, Ic.search) { p.lyricsOnline.value = it }
         ToggleRow("Save a .lrc file next to the song", "Lyrics picked online are also written next to the song (needs access to all files).", toFile, Ic.download) { p.lyricsSaveToFile.value = it }
+        SettingRow("Fix or add the lyrics of the song playing", "Search synced lyrics by hand and pick the right ones.", Ic.search, onClick = {
+            m.nowOpen = true; m.nowPane = "lyrics"; m.lyricsSearch = true
+        })
+        SettingRow("Check all lyrics again", "Forgets the lyrics found online so far; they are looked for again, checked (same title, artist and length).", Ic.lyrics, onClick = {
+            try { java.io.File(ctx.filesDir, "lyrics").deleteRecursively(); java.io.File(ctx.filesDir, "lyrics2").deleteRecursively() } catch (e: Exception) { }
+            m.say("Lyrics will be looked for again")
+        })
         ToggleRow("Synced lyrics only", "Lyrics without timing (plain text) are not shown; the app looks online for synced ones instead.", syncedOnly, Ic.lyrics) { p.lyricsSyncedOnly.value = it }
         ToggleRow("Screen stays on (full screen lyrics)", null, screen, Ic.expand) { p.keepScreenOnLyrics.value = it }
         SettingRow("Free scrolling", "After you scroll the lyrics by hand, they follow the song again after ${free} s.", Ic.lyrics)

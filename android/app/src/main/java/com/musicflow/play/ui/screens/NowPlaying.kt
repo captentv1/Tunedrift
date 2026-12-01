@@ -314,6 +314,8 @@ class LyricsState {
     var message by mutableStateOf("")
     /** Plain lyrics kept aside while "Synced lyrics only" is on. */
     var hiddenPlain by mutableStateOf<Lyrics?>(null)
+    /** The words of the search by hand (the search view is open when not null). */
+    var query by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -349,20 +351,35 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
     val size by Td.prefs.lyricsSize.state.collectAsStateWithLifecycle()
     val l = st.lyrics
     val results = st.results
-    if (results != null) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Txt(if (results.isEmpty()) "Nothing found online." else "Pick the right lyrics", Type.h2)
-            Spacer(Modifier.height(10.dp))
-            for (r in results) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).glass(look, RoundedCornerShape(18.dp)).press({
-                    st.lyrics = r; st.results = null
-                    if (song != null) scope.launch { LyricsStore.save(ctx, song, r, Td.prefs.lyricsSaveToFile.value) }
-                }, scaleTo = .98f).padding(14.dp)) {
-                    Kicker(if (r.synced) "Synced · ${r.source}" else "Text · ${r.source}")
-                    Txt(r.plain.lines().filter { it.isNotBlank() }.take(3).joinToString(" / "), Type.body, maxLines = 3)
+    // The search view opens by itself when asked from the settings.
+    LaunchedEffect(m.lyricsSearch, song?.uri) {
+        if (m.lyricsSearch && song != null) { m.lyricsSearch = false; openSearch(scope, song, st) }
+    }
+    val query = st.query
+    if (query != null) {
+        Column(Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(query, { st.query = it }, "Title and artist", Modifier.weight(1f), icon = Ic.search, onDone = { searchLyrics(scope, song, st) })
+                IconBtn(Ic.close, { st.query = null; st.results = null }, size = 40.dp)
+            }
+            Txt("Pick the lyrics of this song. “Same song” means the title, the artist and the length match.", Type.t2.copy(fontSize = 12.sp), look.muted, Modifier.padding(vertical = 8.dp), maxLines = 3)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                if (st.busy) Txt("Searching…", Type.body, look.muted, Modifier.padding(8.dp))
+                else if (results != null && results.isEmpty()) Txt("Nothing found. Try other words (title and artist only).", Type.body, look.muted, Modifier.padding(8.dp), maxLines = 3)
+                for (r in results.orEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).glass(look, RoundedCornerShape(18.dp)).press({
+                        st.lyrics = r; st.results = null; st.query = null; st.hiddenPlain = null
+                        if (song != null) scope.launch { LyricsStore.save(ctx, song, r, Td.prefs.lyricsSaveToFile.value) }
+                    }, scaleTo = .98f).padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Kicker((if (r.synced) "Synced" else "Plain text") + (if (r.forSec > 0) " · " + fmtTime(r.forSec * 1000L) else ""), Modifier.weight(1f))
+                            if (r.checked) Txt("Same song", Type.kicker, look.accent)
+                        }
+                        Txt(r.forTitle.ifEmpty { "?" } + " · " + r.forArtist, Type.t1, maxLines = 2)
+                        Txt(r.plain.lines().filter { it.isNotBlank() }.take(2).joinToString(" / "), Type.t2, look.muted, maxLines = 2)
+                    }
                 }
             }
-            Btn("Back", { st.results = null }, Modifier.padding(top = 10.dp))
         }
         return
     }
@@ -372,7 +389,7 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
             Spacer(Modifier.height(12.dp))
             Txt(if (st.busy) "Looking for the lyrics…" else st.message.ifEmpty { "No lyrics for this song." }, Type.body, look.muted)
             Spacer(Modifier.height(14.dp))
-            if (!st.busy && song != null) Btn("Search online", { searchLyrics(scope, song, st) }, icon = Ic.search, kind = BtnKind.Primary)
+            if (!st.busy && song != null) Btn("Search online", { openSearch(scope, song, st) }, icon = Ic.search, kind = BtnKind.Primary)
             val plain = st.hiddenPlain
             if (!st.busy && plain != null) Btn("Show the text anyway", { st.lyrics = plain; st.hiddenPlain = null }, Modifier.padding(top = 8.dp))
         }
@@ -430,17 +447,24 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
       }
         if (!big) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Kicker(l.source, Modifier.weight(1f))
-            IconBtn(Ic.search, { if (song != null) searchLyrics(scope, song, st) }, size = 36.dp)
+            Btn("Wrong lyrics?", { if (song != null) openSearch(scope, song, st) }, icon = Ic.search)
             IconBtn(Ic.minus, { Td.prefs.lyricsSize.value = (size - 2).coerceAtLeast(16) }, size = 36.dp)
             IconBtn(Ic.plus, { Td.prefs.lyricsSize.value = (size + 2).coerceAtMost(44) }, size = 36.dp)
         }
     }
 }
 
-private fun searchLyrics(scope: kotlinx.coroutines.CoroutineScope, song: Song, st: LyricsState) {
+private fun openSearch(scope: kotlinx.coroutines.CoroutineScope, song: Song, st: LyricsState) {
+    st.query = (LyricsStore.cleanTitle(song.title) + " " + song.mainArtist.takeIf { it.isNotBlank() && !song.title.contains(it, true) }.orEmpty()).trim()
+    st.results = null
+    searchLyrics(scope, song, st)
+}
+
+private fun searchLyrics(scope: kotlinx.coroutines.CoroutineScope, song: Song?, st: LyricsState) {
+    val q = st.query?.takeIf { it.isNotBlank() } ?: return
     st.busy = true
     scope.launch {
-        st.results = try { LyricsStore.online(song) } catch (e: Exception) { emptyList() }
+        st.results = try { LyricsStore.search(q, song) } catch (e: Exception) { emptyList() }
         st.busy = false
     }
 }

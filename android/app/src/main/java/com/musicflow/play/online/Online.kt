@@ -218,7 +218,7 @@ object Online {
             val artist = s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") }
             val lyrics = if (Td.prefs.dlLyrics.value) try {
                 LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, s.album, "", "", 0, 0, (s.durationSec.takeIf { it > 0 } ?: info.duration.toInt()) * 1000L, "", "", 0, 0, false, 0, 0, 0))
-                    .firstOrNull()?.toLrc()
+                    .firstOrNull { it.synced || !Td.prefs.lyricsSyncedOnly.value }?.toLrc()
             } catch (e: Exception) { null } else null
             val coverUrl = s.cover.ifEmpty { info.thumbnails.maxByOrNull { it.height }?.url.orEmpty() }
             val cover = try { if (coverUrl.isNotEmpty()) http.newCall(okhttp3.Request.Builder().url(coverUrl).build()).execute().use { it.body?.bytes() } else null } catch (e: Exception) { null }
