@@ -13,7 +13,8 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 
-data class LyricLine(val timeMs: Long, val text: String)
+/** One line; [words] holds the time of each word when the lyrics have it (enhanced LRC: <mm:ss.xx>word). */
+data class LyricLine(val timeMs: Long, val text: String, val words: List<Pair<Long, String>> = emptyList())
 
 data class Lyrics(
     val lines: List<LyricLine>, val plain: String, val source: String,
@@ -33,11 +34,20 @@ data class Lyrics(
         return ans
     }
 
-    fun toLrc(): String = if (synced) lines.joinToString("\n") { "[" + fmt(it.timeMs) + "]" + it.text } else plain
+    fun toLrc(): String = if (synced) lines.joinToString("\n") { l ->
+        "[" + fmt(l.timeMs) + "]" + if (l.words.isEmpty()) l.text else l.words.joinToString(" ") { "<" + fmt(it.first) + ">" + it.second }
+    } else plain
 
     companion object {
         private val TAG = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
         private val OFFSET = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+
+        private val WORD = Regex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")
+
+        private fun stamp(m: String, s: String, fr: String): Long {
+            val ms = when (fr.length) { 0 -> 0L; 1 -> fr.toLong() * 100; 2 -> fr.toLong() * 10; else -> fr.take(3).toLong() }
+            return m.toLong() * 60000 + s.toLong() * 1000 + ms
+        }
 
         fun fmt(ms: Long): String = "%02d:%02d.%02d".format(ms / 60000, (ms / 1000) % 60, (ms % 1000) / 10)
 
@@ -48,12 +58,19 @@ data class Lyrics(
             for (raw in text.lines()) {
                 val tags = TAG.findAll(raw).toList()
                 if (tags.isEmpty()) continue
-                val words = raw.substring(tags.last().range.last + 1).replace(Regex("<\\d+:\\d+(?:\\.\\d+)?>"), "").trim()
+                val rest = raw.substring(tags.last().range.last + 1)
+                val words = rest.replace(WORD, "").replace(Regex("\\s+"), " ").trim()
+                // Word timings, when there are some.
+                val timed = ArrayList<Pair<Long, String>>()
+                val marks = WORD.findAll(rest).toList()
+                for ((k, w) in marks.withIndex()) {
+                    val end = if (k + 1 < marks.size) marks[k + 1].range.first else rest.length
+                    val word = rest.substring(w.range.last + 1, end).trim()
+                    if (word.isNotEmpty()) timed.add((stamp(w.groupValues[1], w.groupValues[2], w.groupValues[3]) - offset).coerceAtLeast(0) to word)
+                }
                 for (t in tags) {
-                    val min = t.groupValues[1].toLong(); val sec = t.groupValues[2].toLong()
-                    val fr = t.groupValues[3]
-                    val ms = when (fr.length) { 0 -> 0L; 1 -> fr.toLong() * 100; 2 -> fr.toLong() * 10; else -> fr.take(3).toLong() }
-                    out.add(LyricLine((min * 60000 + sec * 1000 + ms - offset).coerceAtLeast(0), words))
+                    val at = (stamp(t.groupValues[1], t.groupValues[2], t.groupValues[3]) - offset).coerceAtLeast(0)
+                    out.add(LyricLine(at, words, if (tags.size == 1) timed else emptyList()))
                 }
             }
             out.sortBy { it.timeMs }

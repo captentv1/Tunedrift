@@ -434,6 +434,20 @@ class PlaybackService : MediaLibraryService() {
             "favorites" -> start(lib.favorites, false)
             "mixtop" -> start(lib.mostPlayed.ifEmpty { lib.songs }, true)
             "mixnew" -> start(lib.recentlyAdded, false)
+            else -> when {
+                // From the "Played lately" widget: that song, then the others of the row.
+                cmd.startsWith("playuri:") -> {
+                    val uri = cmd.removePrefix("playuri:")
+                    val recent = lib.recentlyPlayed
+                    val s = lib.byUri[uri] ?: return
+                    start(listOf(s) + recent.filter { it.uri != uri }, false)
+                }
+                // From the playlists widget.
+                cmd.startsWith("playlist:") -> {
+                    val id = cmd.removePrefix("playlist:").toLongOrNull() ?: return
+                    Td.repo.playlists.value.firstOrNull { it.id == id }?.let { start(it.songs, false) }
+                }
+            }
         }
     }
 

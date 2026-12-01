@@ -90,6 +90,8 @@ class Prefs(ctx: Context) {
     val lyricsOnline = Pref("lyrics_online", true)
     /** Synced lyrics only: plain text lyrics are not shown (a button still shows them for one song). */
     val lyricsSyncedOnly = Pref("lyrics_synced_only", true)
+    /** The line being sung fills up word by word (karaoke). */
+    val lyricsKaraoke = Pref("lyrics_karaoke", true)
     /** Seconds before the lyrics follow the song again after a scroll by hand. */
     val lyricsFreeScroll = Pref("lyrics_free_scroll", 5)
     val lyricsSize = Pref("lyrics_size", 26)

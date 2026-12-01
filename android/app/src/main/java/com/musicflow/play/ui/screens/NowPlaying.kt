@@ -76,6 +76,10 @@ import com.musicflow.play.data.Song
 import com.musicflow.play.media.Artwork
 import com.musicflow.play.media.Lyrics
 import com.musicflow.play.player.AbLoop
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.rememberUpdatedState
@@ -468,7 +472,11 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
     var pos by remember { mutableLongStateOf(0L) }
     val ps by Td.player.state.collectAsStateWithLifecycle()
     LaunchedEffect(ps.playing, song?.uri) { while (true) { pos = Td.player.position; delay(if (ps.playing) 120 else 600) } }
-    val idx = l.indexAt(pos + 250)
+    // Timing of these lyrics, moved by hand (+ = the words come earlier), kept per song.
+    var offset by remember(song?.uri) { mutableLongStateOf(song?.let { lyricsOffset(it.uri) } ?: 0L) }
+    val karaoke by Td.prefs.lyricsKaraoke.state.collectAsStateWithLifecycle()
+    val at = pos + 250 + offset
+    val idx = l.indexAt(at)
     val list = rememberLazyListState()
     val ab by AbLoop.state.collectAsStateWithLifecycle()
     val loopHere = ab.uri == ps.uri
@@ -499,14 +507,18 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
                     (loopHere && ab.pendingA >= 0 && line.timeMs == ab.pendingA)
                 val a by animateFloatAsState(if (active) 1f else if (inLoop) .8f else if (i < idx) .38f else .55f, tween(260), label = "ly")
                 val s by animateFloatAsState(if (active) 1.04f else 1f, tween(260), label = "lys")
-                Text(line.text.ifBlank { "♪" }, Modifier.fillMaxWidth().graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (big) .5f else 0f, .5f) }
+                val shown = if (active && karaoke && line.text.isNotBlank()) sung(line, end, at, look.ink) else AnnotatedString(line.text.ifBlank { "♪" })
+                Text(shown, Modifier.fillMaxWidth().graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (big) .5f else 0f, .5f) }
                     .clip(RoundedCornerShape(12.dp)).background(if (inLoop) look.accent.copy(alpha = .14f) else Color.Transparent)
-                    .clickable {
+                    .press({
                         // While the loop buttons are shown, a line sets A (its start) then B (its end).
                         if (loopHere && ab.editing) {
                             if (ab.pendingA < 0) AbLoop.setA(line.timeMs) else { m.say(AbLoop.setB(end)); Td.player.seekTo(AbLoop.state.value.current?.a ?: line.timeMs) }
-                        } else { Td.player.seekTo(line.timeMs); free = false }
-                    }.padding(vertical = 7.dp, horizontal = 4.dp),
+                        } else { Td.player.seekTo(line.timeMs - offset); free = false }
+                    }, onLong = {
+                        // Long press: share this line (and the next one) as a picture.
+                        if (song != null) shareLyrics(ctx, scope, song, l.lines.drop(i).take(2).map { it.text }.filter { it.isNotBlank() })
+                    }, scaleTo = .98f).padding(vertical = 7.dp, horizontal = 4.dp),
                     color = look.ink, fontSize = (if (big) size + 8 else size).sp, fontWeight = FontWeight.ExtraBold, lineHeight = ((if (big) size + 8 else size) * 1.25f).sp,
                     textAlign = if (big) TextAlign.Center else TextAlign.Start)
             } else item {
@@ -515,12 +527,60 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
         }
         if (free && l.synced) Chip("Back to the song", true, { free = false }, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), icon = Ic.lyrics)
       }
+        if (!big && l.synced) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Kicker("Timing", Modifier.weight(1f))
+            fun move(d: Long) { offset += d; song?.let { setLyricsOffset(it.uri, offset) } }
+            Chip("−0.5 s", false, { move(-500) })
+            Chip(if (offset == 0L) "0 s" else "%+.1f s".format(offset / 1000f), offset != 0L, { offset = 0; song?.let { setLyricsOffset(it.uri, 0) } })
+            Chip("+0.5 s", false, { move(500) })
+        }
         if (!big) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Kicker(l.source, Modifier.weight(1f))
             Btn("Wrong lyrics?", { if (song != null) openSearch(scope, song, st) }, icon = Ic.search)
             IconBtn(Ic.minus, { Td.prefs.lyricsSize.value = (size - 2).coerceAtLeast(16) }, size = 36.dp)
             IconBtn(Ic.plus, { Td.prefs.lyricsSize.value = (size + 2).coerceAtMost(44) }, size = 36.dp)
         }
+    }
+}
+
+private fun lyricsOffset(uri: String): Long = Td.prefs.sp.getLong("lyrics_offset:" + uri.hashCode(), 0L)
+private fun setLyricsOffset(uri: String, ms: Long) { Td.prefs.sp.edit().putLong("lyrics_offset:" + uri.hashCode(), ms).apply() }
+
+/**
+ * The line being sung, filled as it is sung (karaoke): word by word when the lyrics give the time of each word,
+ * else smoothly across the line.
+ */
+private fun sung(line: com.musicflow.play.media.LyricLine, end: Long, at: Long, ink: Color): AnnotatedString {
+    val dim = SpanStyle(color = ink.copy(alpha = .38f))
+    val full = SpanStyle(color = ink)
+    return buildAnnotatedString {
+        if (line.words.isNotEmpty()) {
+            line.words.forEachIndexed { k, (t, w) ->
+                withStyle(if (t <= at) full else dim) { append(w) }
+                if (k < line.words.lastIndex) append(" ")
+            }
+        } else {
+            val text = line.text
+            val f = ((at - line.timeMs).toFloat() / (end - line.timeMs).coerceAtLeast(300)).coerceIn(0f, 1f)
+            val n = (text.length * f).toInt()
+            withStyle(full) { append(text.substring(0, n)) }
+            withStyle(dim) { append(text.substring(n)) }
+        }
+    }
+}
+
+/** A picture of the lines with the cover, in its colors, shared with any app (Instagram, WhatsApp…). */
+private fun shareLyrics(ctx: android.content.Context, scope: kotlinx.coroutines.CoroutineScope, song: Song, lines: List<String>) {
+    if (lines.isEmpty()) return
+    scope.launch {
+        val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val cover = try { Artwork.load(ctx, song.uri, song.path, 480) } catch (e: Exception) { null }
+            LyricsCard.draw(ctx, cover, song.title, song.artist, lines, cover?.let { Artwork.mainColor(song.uri, it) })
+        } ?: return@launch
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fichiers", file)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png")
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { ctx.startActivity(android.content.Intent.createChooser(send, "Share the lyrics").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
     }
 }
 

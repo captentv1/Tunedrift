@@ -427,6 +427,7 @@ private fun LyricsSection(m: AppModel) {
     val toFile by p.lyricsSaveToFile.state.collectAsStateWithLifecycle()
     val screen by p.keepScreenOnLyrics.state.collectAsStateWithLifecycle()
     val syncedOnly by p.lyricsSyncedOnly.state.collectAsStateWithLifecycle()
+    val karaoke by p.lyricsKaraoke.state.collectAsStateWithLifecycle()
     val free by p.lyricsFreeScroll.state.collectAsStateWithLifecycle()
     Panel(title = "Lyrics") {
         ToggleRow("Find lyrics online", "When a song has none, LRCLIB is searched (same title, artist and length only).", online, Ic.search) { p.lyricsOnline.value = it }
@@ -438,6 +439,7 @@ private fun LyricsSection(m: AppModel) {
             try { java.io.File(ctx.filesDir, "lyrics").deleteRecursively(); java.io.File(ctx.filesDir, "lyrics2").deleteRecursively() } catch (e: Exception) { }
             m.say("Lyrics will be looked for again")
         })
+        ToggleRow("Word by word", "The line being sung fills up as it is sung (karaoke).", karaoke, Ic.mic) { p.lyricsKaraoke.value = it }
         ToggleRow("Synced lyrics only", "Lyrics without timing (plain text) are not shown; the app looks online for synced ones instead.", syncedOnly, Ic.lyrics) { p.lyricsSyncedOnly.value = it }
         ToggleRow("Screen stays on (full screen lyrics)", null, screen, Ic.expand) { p.keepScreenOnLyrics.value = it }
         SettingRow("Free scrolling", "After you scroll the lyrics by hand, they follow the song again after ${free} s.", Ic.lyrics)
