@@ -11,6 +11,8 @@
 - **Songs played without downloading** always get a cover, even when the page they came from had none, and the
   widgets show it too. YouTube's pictures (16:9 with black bars) are replaced by the album's square cover.
 - **Downloads** get the album's square cover in their file instead of YouTube's picture.
+- **Settings → Library → Covers → "Find all missing covers"**: every song of the library without a cover gets
+  one at once, in the background, with the progress shown (and a Stop button).
 - A cover that could not load (no network for a moment) is tried again instead of staying a music note until the
   app restarts.
 

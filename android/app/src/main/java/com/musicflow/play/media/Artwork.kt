@@ -46,6 +46,12 @@ object Artwork {
         return bmp
     }
 
+    /** Whether the song has its own cover (in the file or next to it), without looking online. */
+    suspend fun hasOwnCover(ctx: Context, uri: String, path: String): Boolean {
+        if (cache.get("$uri@140") != null) return true
+        return gate.withPermit { withContext(Dispatchers.IO) { decode(ctx, uri, path, 140)?.also { cache.put("$uri@140", it) } != null } }
+    }
+
     /** The cover found online for a song of the library that has none in its file. */
     private suspend fun online(ctx: Context, uri: String, size: Int, web: Boolean = true): Bitmap? {
         val s = try { com.musicflow.play.Td.repo.library.value.byUri[uri] } catch (e: Exception) { null } ?: return null

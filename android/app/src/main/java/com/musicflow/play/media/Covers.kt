@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -105,6 +106,46 @@ object Covers {
         if (artist.isNotBlank()) found.firstOrNull { Deezer.same(it, clean, artist, 0) }?.cover?.takeIf { it.isNotEmpty() }?.let { return it }
         return ""
     }
+
+    /**
+     * The cover's picture file (JPEG bytes) of a song, found online if needed: to write into a downloaded or imported
+     * file. Shared by the downloads and the imports.
+     */
+    suspend fun bytes(ctx: Context, title: String, artist: String, album: String = "", durationSec: Int = 0): ByteArray? {
+        find(ctx, title, artist, album, durationSec, 64) ?: return null
+        return withContext(Dispatchers.IO) { stored(ctx, title, artist)?.let { try { it.readBytes() } catch (e: Exception) { null } } }
+    }
+
+    /** The covers of the whole library being looked for (Settings → Library). */
+    data class Pass(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val found: Int = 0, val missing: Int = 0)
+    val pass = kotlinx.coroutines.flow.MutableStateFlow(Pass())
+    private var job: kotlinx.coroutines.Job? = null
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Every song of the library without a cover (none in the file, none next to it) gets one from the internet, in the
+     * background, a few at a time. The covers are kept on the phone and shown everywhere at once.
+     */
+    fun fixLibrary(ctx: Context, songs: List<com.musicflow.play.data.Song>) {
+        if (job?.isActive == true) return
+        val app = ctx.applicationContext
+        job = bg.launch {
+            pass.value = Pass(true, 0, songs.size)
+            var found = 0; var missing = 0
+            songs.forEachIndexed { i, s ->
+                val has = Artwork.hasOwnCover(app, s.uri, s.path) || stored(app, s.title, s.artist) != null
+                if (!has) {
+                    // A song looked for recently without success is looked for again now (the user asked).
+                    File(dir(app), key(s.title, s.artist) + ".none").delete()
+                    if (find(app, s.title, s.artist, s.album, (s.durationMs / 1000).toInt(), 64) != null) { found++; Artwork.forget(s.uri) } else missing++
+                }
+                pass.value = Pass(true, i + 1, songs.size, found, missing)
+            }
+            pass.value = pass.value.copy(running = false)
+        }
+    }
+
+    fun stopFixing() { job?.cancel(); pass.value = pass.value.copy(running = false) }
 
     /** Covers found online: how many and how much room they take (for the settings). */
     fun usage(ctx: Context): Pair<Int, Long> {
