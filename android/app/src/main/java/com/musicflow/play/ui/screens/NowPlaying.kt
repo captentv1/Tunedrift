@@ -124,8 +124,8 @@ fun NowPlaying(m: AppModel) {
     val song = lib.byUri[ps.uri]
     val pulse = rememberPulse()
     // Played from the internet: its cover, kept when it was started, or else the one given to the player.
-    val webCover = if (song == null) Td.player.streamCovers[ps.uri]
-        ?: Td.player.currentItem()?.takeIf { it.mediaId == ps.uri }?.mediaMetadata?.artworkUri?.toString().orEmpty() else ""
+    val webCover = if (song == null) Td.player.webCover(ps.uri).ifEmpty {
+        Td.player.currentItem()?.takeIf { it.mediaId == ps.uri }?.mediaMetadata?.artworkUri?.toString().orEmpty() } else ""
     val cover = if (webCover.isNotEmpty()) rememberUrlCover(webCover, 640) else rememberCover(song, 640)
     val coverBg by Td.prefs.coverBackground.state.collectAsStateWithLifecycle()
     val tint = remember(song?.uri, webCover, cover) {
@@ -401,6 +401,12 @@ class LyricsState {
 
 /** The song played from the internet, as a song (only for its lyrics): kept by its title and artist. */
 private fun streamSong(uri: String): Song? {
+    // A song of an imported playlist played from the internet: its title, artist and length are in its address.
+    com.musicflow.play.online.Remote.parse(uri)?.let { r ->
+        if (r.title.isEmpty()) return null
+        return Song(0, "stream:" + Library.fold("${r.artist}|${r.title}"), "", r.title, r.artist, r.album, "", "", 0, 0,
+            r.durationSec * 1000L, "", "", 0, 0, false, 0, 0, 0)
+    }
     if (!uri.startsWith("http")) return null
     val md = Td.player.currentItem()?.takeIf { it.mediaId == uri }?.mediaMetadata
     val title = md?.title?.toString()?.ifEmpty { null } ?: com.musicflow.play.PlaybackService.title.ifEmpty { return null }
@@ -656,8 +662,10 @@ private fun QueuePane(m: AppModel) {
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f), state = list) {
             itemsIndexed(upcoming, key = { i, q -> "$q-$i" }) { i, qi ->
-                val s = lib.byUri[ps.queue.getOrNull(qi) ?: ""] ?: return@itemsIndexed
-                SongRow(s, false, false, { Td.player.jumpTo(qi) }, { m.menu(s, MenuContext(queueIndex = qi)) }, trailing = {
+                val qu = ps.queue.getOrNull(qi) ?: ""
+                val s = lib.byUri[qu] ?: com.musicflow.play.online.Remote.parse(qu)?.asSong() ?: return@itemsIndexed
+                val web = com.musicflow.play.online.Remote.isRemote(s.uri)
+                SongRow(s, false, false, { Td.player.jumpTo(qi) }, { if (!web) m.menu(s, MenuContext(queueIndex = qi)) }, trailing = {
                     Row {
                         if (!ps.shuffle && i > 0) IconBtn(Ic.up, { Td.player.move(qi, qi - 1) }, plain = true, size = 32.dp, tint = look.muted)
                         IconBtn(Ic.close, { Td.player.removeAt(qi) }, plain = true, size = 32.dp, tint = look.muted)

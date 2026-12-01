@@ -145,6 +145,9 @@ class PlayerConnection(private val ctx: Context) {
     /** Their length in seconds (to find their lyrics), by their address. */
     val streamSeconds = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    /** The cover found online of a song that is not a file of the phone ("" if none). */
+    fun webCover(uri: String): String = streamCovers[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.cover.orEmpty()
+
     fun playStream(url: String, title: String, artist: String, album: String, cover: String, durationSec: Int = 0) = withPlayer { c ->
         if (cover.isNotEmpty()) streamCovers[url] = cover
         if (durationSec > 0) streamSeconds[url] = durationSec

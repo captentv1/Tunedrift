@@ -117,7 +117,7 @@ class PlaybackService : MediaLibraryService() {
             .setConstantBitrateSeekingAlwaysEnabled(true)
             .setMp3ExtractorFlags(androidx.media3.extractor.mp3.Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this, extractors))
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(streams(), extractors))
             .setLoadControl(load)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(Td.prefs.pauseOnDisconnect.value)
@@ -149,6 +149,36 @@ class PlaybackService : MediaLibraryService() {
         PlayerWidget.draw(this)
     }
 
+    /**
+     * Files of the phone as before; the songs of imported playlists that are not downloaded ("tdstream://…") are
+     * looked for online when the player reaches them, then played from there.
+     */
+    private fun streams(): androidx.media3.datasource.DataSource.Factory =
+        androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)) { spec ->
+            val t = com.musicflow.play.online.Remote.parse(spec.uri.toString())
+            if (t == null) spec else {
+                val url = try {
+                    kotlinx.coroutines.runBlocking { com.musicflow.play.online.Remote.streamUrl(t) }
+                } catch (e: Exception) { throw java.io.IOException(e.message ?: "“${t.title}” was not found online.", e) }
+                spec.withUri(android.net.Uri.parse(url))
+            }
+        }
+
+    /** A song of the saved queue: a file of the library, or a song of an imported playlist. */
+    private fun itemOf(lib: Library, uri: String): MediaItem? =
+        lib.byUri[uri]?.let { Items.of(it) } ?: com.musicflow.play.online.Remote.parse(uri)?.let { Items.of(it.asSong()) }
+
+    /** The next songs to play from the internet are looked for now: no wait when the player reaches them. */
+    private fun prefetchNext() {
+        val i = player.currentMediaItemIndex
+        if (i < 0 || !com.musicflow.play.online.Online.supported) return
+        val next = (1..2).mapNotNull { d ->
+            val n = player.currentTimeline.let { tl -> if (tl.isEmpty) -1 else (0 until d).fold(i) { a, _ -> if (a < 0) a else tl.getNextWindowIndex(a, player.repeatMode, player.shuffleModeEnabled) } }
+            if (n < 0 || n >= player.mediaItemCount) null else com.musicflow.play.online.Remote.parse(player.getMediaItemAt(n).mediaId)
+        }
+        if (next.isNotEmpty()) scope.launch(Dispatchers.IO) { for (t in next) try { com.musicflow.play.online.Remote.streamUrl(t) } catch (e: Exception) { } }
+    }
+
     // ---- The queue is kept, so the music resumes where it was ----
 
     private fun restoreQueue() {
@@ -161,9 +191,9 @@ class PlaybackService : MediaLibraryService() {
             var idx = 0
             // A song deleted since: the index is counted among the songs still there, so the right one comes back.
             for ((i, u) in uris.withIndex()) {
-                val s = lib.byUri[u] ?: continue
+                val mi = itemOf(lib, u) ?: continue
                 if (i <= saved) idx = items.size
-                items.add(Items.of(s))
+                items.add(mi)
             }
             if (items.isNotEmpty() && player.mediaItemCount == 0) {
                 player.setMediaItems(items, idx, Td.prefs.lastPosition.value)
@@ -329,6 +359,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) errorsInARow = 0
             if (mediaItem?.mediaId != failing) { failing = ""; stage = 0 }
+            prefetchNext()
             if (sleepAt.value == -1L && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 sleepAt.value = 0L
                 player.pause()
@@ -345,7 +376,7 @@ class PlaybackService : MediaLibraryService() {
             if (here != failing) { failing = here; stage = 0 }
             stage++
             val at = player.currentPosition
-            val name = Td.repo.library.value.byUri[here]?.title ?: player.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This song"
+            val name = Td.repo.library.value.byUri[here]?.title ?: com.musicflow.play.online.Remote.parse(here)?.title ?: player.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This song"
             lastProblem.value = "$name: ${error.errorCodeName}" + (error.cause?.message?.let { " (${it.take(100)})" } ?: "")
             android.util.Log.w("Tunedrift", "Playback error on $here at $at ms, stage $stage", error)
             // Played from the internet: most errors mean the address expired. A new one is asked first.
@@ -449,7 +480,7 @@ class PlaybackService : MediaLibraryService() {
                         out.add(lib.byUri[u.toString()]?.let { Items.of(it) } ?: m.buildUpon().setUri(u).setMediaId(u.toString()).build())
                     }
                     !q.isNullOrBlank() -> out.addAll(lib.search(q).take(100).map { Items.of(it) })
-                    else -> lib.byUri[m.mediaId]?.let { out.add(Items.of(it)) }
+                    else -> itemOf(lib, m.mediaId)?.let { out.add(it) }
                 }
             }
             return Futures.immediateFuture(out)
@@ -468,9 +499,9 @@ class PlaybackService : MediaLibraryService() {
                 val items = ArrayList<MediaItem>()
                 var idx = 0
                 for ((i, u) in uris.withIndex()) {
-                    val s = lib.byUri[u] ?: continue
+                    val mi = itemOf(lib, u) ?: continue
                     if (i <= saved) idx = items.size
-                    items.add(Items.of(s))
+                    items.add(mi)
                 }
                 // Nothing kept: all the songs, shuffled, rather than silence.
                 if (items.isEmpty() && lib.songs.isNotEmpty()) {

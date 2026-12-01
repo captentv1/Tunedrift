@@ -50,6 +50,8 @@ data class OnlineSong(
     val url: String = "",
     /** A file to copy as it is (from a computer's Tunedrift): its extension. */
     val ext: String = "",
+    /** The tdstream address this song has in a playlist (see RemoteTrack): the file takes its place once downloaded. */
+    val ref: String = "",
 )
 
 data class DlItem(
@@ -80,6 +82,9 @@ object Online {
     val queue: StateFlow<List<DlItem>> get() = _queue
     @Volatile private var ready = false
     private var worker: kotlinx.coroutines.Job? = null
+
+    /** NewPipe set up (before reading YouTube elsewhere, as the importer does). */
+    fun ready() = init()
 
     private fun init() {
         if (ready) return
@@ -290,7 +295,7 @@ object Online {
             val lib = Td.repo.library.value
             val have = if (!p.dlSkipExisting.value) null else lib.songs.firstOrNull { Library.fold(it.title) == Library.fold(s.title) && Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) }
             if (have != null) {
-                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(have.uri)) }
+                placed(item, have.uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
                 return
             }
@@ -303,7 +308,7 @@ object Online {
                 val mime = when (ext) { "mp3" -> "audio/mpeg"; "m4a", "aac", "mp4" -> "audio/mp4"; "flac" -> "audio/flac"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"; else -> "audio/*" }
                 val uri = save(ctx, tmp, fileName(s.title, s.artist) + ".$ext", mime, sub)
                 tmp.delete()
-                item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+                placed(item, uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
                 Td.repo.scanNow()
                 return
@@ -406,12 +411,18 @@ object Online {
             val uri = save(ctx, out, name, mime, sub)
             out.delete(); tmp.delete()
             if (lyrics != null && p.dlLrcFile.value) writeText(ctx, sub, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
-            item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
+            placed(item, uri)
             update(item.key) { it.copy(state = "done", pct = 100, msg = note, uri = uri) }
             Td.repo.scanNow()
         } catch (e: Throwable) {
             update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
         }
+    }
+
+    /** The downloaded file goes in its playlist: in the place of its tdstream address, or at the end. */
+    private fun placed(item: DlItem, uri: String) {
+        if (item.song.ref.isNotEmpty()) Td.repo.replaceInPlaylists(item.song.ref, uri)
+        else item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
     }
 
     /** The stream to download: the one the format needs, the best (or the smallest, to save data). */
