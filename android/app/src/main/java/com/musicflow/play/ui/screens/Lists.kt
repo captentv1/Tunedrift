@@ -66,6 +66,7 @@ fun ListScreen(m: AppModel, r: Route) {
     var numbered = false; var playlistId: Long? = null; var round = false
     var smart: com.musicflow.play.data.SmartRules? = null
     var playlist: com.musicflow.play.data.Playlist? = null
+    var sendOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val syncing by com.musicflow.play.online.Dynamic.syncing.collectAsStateWithLifecycle()
     val dl by com.musicflow.play.online.Online.queue.collectAsStateWithLifecycle()
     when (r) {
@@ -150,18 +151,8 @@ fun ListScreen(m: AppModel, r: Route) {
                         }
                     })
                 }
-                // Send the playlist to the Spotify account (a new private playlist with the songs Spotify finds).
-                if (pid != null && pl != null && com.musicflow.play.online.Online.supported && songs.isNotEmpty()) IconBtn(Ic.send, {
-                    m.confirm = Confirm("Send “$title” to Spotify?", "A private playlist is made in your Spotify account with the songs Spotify finds.", "Send", false) {
-                        m.say("Sending “$title” to Spotify…")
-                        m.scope.launch {
-                            try {
-                                val (found, total, _) = com.musicflow.play.online.SpotifyAccount.transfer(title, songs.map { it.title to it.artist })
-                                m.say("“$title” is in your Spotify account: $found of $total songs found")
-                            } catch (e: Exception) { m.say(e.message ?: "It could not be sent to Spotify.") }
-                        }
-                    }
-                })
+                // Send the playlist to an account: Spotify or YouTube (a new private playlist with the songs found there).
+                if (pid != null && pl != null && com.musicflow.play.online.Online.supported && songs.isNotEmpty()) IconBtn(Ic.send, { sendOpen = !sendOpen }, on = sendOpen)
                 val rules = smart
                 if (pid != null && rules != null) {
                     IconBtn(Ic.edit, { m.smartEdit = com.musicflow.play.ui.SmartEdit(pid, title, rules) })
@@ -211,6 +202,32 @@ fun ListScreen(m: AppModel, r: Route) {
         }
         playlist?.let { pl ->
             if (pl.dynamic && com.musicflow.play.online.Online.supported) item { DynamicBar(m, pl, pl.id in syncing) }
+        }
+        if (sendOpen && playlist != null) item {
+            val name = title
+            val list = songs
+            Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.musicflow.play.ui.Chip("Send to Spotify", false, {
+                    sendOpen = false
+                    m.say("Sending “$name” to Spotify…")
+                    m.scope.launch {
+                        try {
+                            val (found, total, _) = com.musicflow.play.online.SpotifyAccount.transfer(name, list.map { it.title to it.artist })
+                            m.say("“$name” is in your Spotify account: $found of $total songs found")
+                        } catch (e: Exception) { m.say(e.message ?: "It could not be sent to Spotify.") }
+                    }
+                }, icon = Ic.send)
+                com.musicflow.play.ui.Chip("Send to YouTube", false, {
+                    sendOpen = false
+                    m.say("Sending “$name” to YouTube… (each song is looked for)")
+                    m.scope.launch {
+                        try {
+                            val (found, total, _) = com.musicflow.play.online.YouTubeAccount.transfer(name, list.map { Triple(it.title, it.artist, (it.durationMs / 1000).toInt()) })
+                            m.say("“$name” is in your YouTube account: $found of $total songs found")
+                        } catch (e: Exception) { m.say(e.message ?: "It could not be sent to YouTube.") }
+                    }
+                }, icon = Ic.send)
+            }
         }
         itemsIndexed(songs, key = { i, s -> "$i:${s.uri}" }) { i, s ->
             val web = com.musicflow.play.online.Remote.parse(s.uri)

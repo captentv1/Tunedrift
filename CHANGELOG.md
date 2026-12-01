@@ -10,8 +10,10 @@
   play it from the internet, add it to your playlists (synced) or download it.
 - **Your imported playlists** are listed in Import: open, sync again or forget each one. Your Spotify account's
   playlists show at once (kept from last time) while they are read again.
-- **Send a playlist to Spotify:** the send button of a playlist makes a private playlist in your Spotify account
-  with the songs Spotify finds.
+- **Send a playlist to Spotify or YouTube:** the send button of a playlist makes a private playlist in your Spotify
+  account or in your YouTube / YouTube Music account (connect it once in Import) with the songs found there.
+- **Search in Explore:** a search box looks inside the category shown (all music or a genre): its artists, albums,
+  playlists and songs, then the songs found online.
 
 ## 2.7.4.0 — 2026-12-01 (Android)
 

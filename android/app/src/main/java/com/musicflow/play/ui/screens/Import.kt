@@ -80,6 +80,8 @@ fun ImportScreen(m: AppModel) {
     var spBusy by remember { mutableStateOf(false) }
     var spError by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf(false) }
+    var ytConnected by remember { mutableStateOf(com.musicflow.play.online.YouTubeAccount.connected()) }
+    var ytLogin by remember { mutableStateOf(false) }
     var pcLink by remember { mutableStateOf(Td.prefs.pcLink.value) }
     var pcLists by remember { mutableStateOf<List<PcLink.PcList>?>(null) }
     var pcBusy by remember { mutableStateOf(false) }
@@ -270,6 +272,17 @@ fun ImportScreen(m: AppModel) {
         }
 
         item {
+            Section("Your YouTube account")
+            Panel {
+                Txt(if (ytConnected) "Connected: a playlist's send button (in the playlist) can make it a playlist of your YouTube and YouTube Music."
+                    else "Sign in once to send your playlists to YouTube and YouTube Music.", Type.t2, look.muted, maxLines = 3)
+                Spacer(Modifier.height(10.dp))
+                if (!ytConnected) Btn("Connect YouTube", { ytLogin = true }, icon = Ic.person, kind = BtnKind.Primary)
+                else Btn("Sign out", { com.musicflow.play.online.YouTubeAccount.logout(); ytConnected = false }, icon = Ic.close)
+            }
+        }
+
+        item {
             Section("From your computer")
             Panel {
                 Txt("On the computer, start Tunedrift with run_lan.bat and paste here the link it shows (same Wi-Fi). The songs the phone does not have are copied from the computer.", Type.t2, look.muted, maxLines = 4)
@@ -373,6 +386,9 @@ fun ImportScreen(m: AppModel) {
         }.asReversed()
         items(shown, key = { "d:" + it.key }) { DlRow(it, m) }
     }
+    if (ytLogin) WebLogin("YouTube", com.musicflow.play.online.YouTubeAccount.LOGIN, com.musicflow.play.online.YouTubeAccount.UA,
+        done = { u -> com.musicflow.play.online.YouTubeAccount.connected() && u.startsWith(com.musicflow.play.online.YouTubeAccount.WEB) },
+        onDone = { ok -> ytLogin = false; ytConnected = com.musicflow.play.online.YouTubeAccount.connected(); if (ok) m.say("YouTube is connected") })
     if (login) SpotifyLogin(onDone = { ok ->
         login = false
         if (ok) { spConnected = true; spRead() }
@@ -465,4 +481,40 @@ private suspend fun radioOf(q: String, ofArtist: Boolean): ImportPreview {
 private fun agoText(t: Long): String {
     val min = ((System.currentTimeMillis() - t) / 60_000).coerceAtLeast(0)
     return when { min < 1 -> "just now"; min < 60 -> "$min min ago"; min < 48 * 60 -> "${min / 60} h ago"; else -> "${min / 1440} days ago" }
+}
+
+/** A site's own sign-in page over the screen (YouTube / Google); closes by itself once [done] says so. */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun WebLogin(title: String, url: String, ua: String, done: (String) -> Boolean, onDone: (Boolean) -> Unit) {
+    androidx.activity.compose.BackHandler { onDone(false) }
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(title, Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
+            IconBtn(Ic.close, { onDone(false) })
+        }
+        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.userAgentString = ua
+                val cm = android.webkit.CookieManager.getInstance()
+                cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(this, true)
+                var finished = false
+                fun check(u: String?) {
+                    if (finished || !done(u.orEmpty())) return
+                    finished = true; cm.flush(); onDone(true)
+                }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                        val s = request?.url?.scheme?.lowercase()
+                        return s != "https" && s != "http"
+                    }
+                    override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) = check(url)
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) = check(url)
+                }
+                loadUrl(url)
+            }
+        }, onRelease = { it.stopLoading(); it.destroy() })
+    }
 }
