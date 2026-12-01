@@ -91,9 +91,15 @@ check(pos2 > pos1 or (state2 == 3 and pos2 > 0), "the position moves")
 # 3. Every format plays: next song five times, the position must move each time.
 for i in range(5):
     adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "next", check=False)
-    time.sleep(4)
-    s, p = session()
+    # Up to 12 seconds to start (a busy emulator can take a while to open a big FLAC), checked every second.
+    for _ in range(12):
+        time.sleep(1)
+        s, p = session()
+        if s == 3 and p > 0:
+            break
     check(s == 3 and p > 0, f"song {i + 2} plays")
+    if not (s == 3 and p > 0):
+        print(f"  session: {s} at {p} ms")
 
 # 3b. Download formats: FFmpeg makes every format (MP3, AAC 256, FLAC, ALAC, WAV, Opus) from a song of the phone.
 adb("logcat", "-c", check=False)
