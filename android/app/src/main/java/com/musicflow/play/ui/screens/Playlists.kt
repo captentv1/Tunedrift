@@ -113,13 +113,26 @@ fun SearchScreen(m: AppModel) {
     }
     val artists = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.artists.filter { com.musicflow.play.data.Library.fold(it.name).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
     val albums = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.albums.filter { com.musicflow.play.data.Library.fold(it.title + " " + it.artist).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
-    fun searchOnline() {
-        if (!Online.supported || q.isBlank()) return
+    var onlineJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun searchOnline(text: String = q) {
+        if (!Online.supported || text.isBlank()) return
+        onlineJob?.cancel()
         onlineBusy = true; onlineError = ""
-        scope.launch {
-            try { online = Online.search(q.trim()) } catch (e: Exception) { onlineError = e.message ?: "The search did not work." }
+        onlineJob = scope.launch {
+            try {
+                val res = Online.search(text.trim())
+                online = res
+                // The first results are made ready to play: a tap on them starts at once.
+                Online.prefetchFound(res)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { onlineError = e.message ?: "The search did not work." }
             onlineBusy = false
         }
+    }
+    // Online results come by themselves a moment after typing stops (no need to press Enter any more).
+    LaunchedEffect(debounced) {
+        if (!Online.supported || debounced.trim().length < 3) return@LaunchedEffect
+        delay(450)
+        searchOnline(debounced)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
