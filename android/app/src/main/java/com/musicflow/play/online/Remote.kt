@@ -1,0 +1,283 @@
+package com.musicflow.play.online
+
+import android.net.Uri
+import com.musicflow.play.Td
+import com.musicflow.play.data.Library
+import com.musicflow.play.data.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * A song of an imported playlist that is not on the phone. It is kept in the playlist itself, as an address
+ * ("tdstream://song?…") in place of a file: the playlist keeps the order of the source, shows the cover, plays the
+ * song from the internet (see PlaybackService's resolver) and swaps in the file once it is downloaded.
+ */
+data class RemoteTrack(
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val durationSec: Int = 0,
+    val cover: String = "",
+    /** The id at the source ("sp:spotify:track:…", "dz:…", a YouTube address…), to know it again at the next sync. */
+    val id: String = "",
+    /** A direct address of the sound (a computer's Tunedrift), or a YouTube page. */
+    val url: String = "",
+    /** The file's extension, for a song copied from a computer. */
+    val ext: String = "",
+) {
+    val uri: String
+        get() = Uri.Builder().scheme(SCHEME).authority("song")
+            .appendQueryParameter("t", title).appendQueryParameter("a", artist)
+            .apply {
+                if (album.isNotEmpty()) appendQueryParameter("al", album)
+                if (durationSec > 0) appendQueryParameter("d", durationSec.toString())
+                if (cover.isNotEmpty()) appendQueryParameter("c", cover)
+                if (id.isNotEmpty()) appendQueryParameter("id", id)
+                if (url.isNotEmpty()) appendQueryParameter("u", url)
+                if (ext.isNotEmpty()) appendQueryParameter("x", ext)
+            }.build().toString()
+
+    /** Same song, whatever the source wrote around it. */
+    val key: String get() = Remote.key(title, artist)
+
+    fun toOnline() = OnlineSong(id.ifEmpty { "rt:" + key }, title, artist, album, durationSec, cover,
+        url = if (id.startsWith("pc:") || url.contains("youtu")) url else "", ext = ext, ref = uri)
+
+    /** As a song of the library, for the screens that show songs (the uri is the tdstream address). */
+    fun asSong(): Song = Song(uri.hashCode().toLong(), uri, "", title, artist, album, "", "", 0, 0, durationSec * 1000L, "", "", 0, 0, false, 0, 0, 0)
+
+    companion object {
+        const val SCHEME = "tdstream"
+
+        fun of(s: OnlineSong) = RemoteTrack(s.title, s.artist, s.album, s.durationSec, s.cover, s.id, s.url, s.ext)
+    }
+}
+
+object Remote {
+    fun isRemote(uri: String?) = uri != null && uri.startsWith(RemoteTrack.SCHEME + "://")
+
+    fun parse(uri: String?): RemoteTrack? {
+        if (!isRemote(uri)) return null
+        return try {
+            val u = Uri.parse(uri)
+            RemoteTrack(
+                title = u.getQueryParameter("t").orEmpty(), artist = u.getQueryParameter("a").orEmpty(),
+                album = u.getQueryParameter("al").orEmpty(), durationSec = u.getQueryParameter("d")?.toIntOrNull() ?: 0,
+                cover = u.getQueryParameter("c").orEmpty(), id = u.getQueryParameter("id").orEmpty(), url = u.getQueryParameter("u").orEmpty(), ext = u.getQueryParameter("x").orEmpty(),
+            )
+        } catch (e: Exception) { null }
+    }
+
+    fun key(title: String, artist: String): String {
+        val t = Library.fold(com.musicflow.play.media.LyricsStore.cleanTitle(title)).replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        val a = Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist).replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        return "$a|$t"
+    }
+
+    /** The songs of the phone by title and artist, to find the ones of a playlist quickly (big libraries too). */
+    class LocalIndex(lib: Library) {
+        private val byKey = HashMap<String, Song>()
+        private val byTitle = HashMap<String, MutableList<Song>>()
+        init {
+            for (s in lib.songs) {
+                byKey.putIfAbsent(key(s.title, s.artist), s)
+                byTitle.getOrPut(Library.fold(s.title)) { ArrayList() }.add(s)
+            }
+        }
+        fun find(title: String, artist: String): Song? {
+            byKey[key(title, artist)]?.let { return it }
+            val ta = Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist)
+            return byTitle[Library.fold(title)]?.firstOrNull { ta.isEmpty() || Library.fold(it.artist).contains(ta) }
+        }
+    }
+
+    /** The address of the sound of a song of a playlist (asked when the player reaches it). */
+    suspend fun streamUrl(t: RemoteTrack): String {
+        if (t.id.startsWith("pc:") && t.url.startsWith("http")) return t.url
+        return Online.stream(t.title, t.artist, t.durationSec, if (t.url.contains("youtu")) t.url else "")
+    }
+
+    // ---------------------------------------------------------------- covers
+
+    private val coverHttp get() = Online.http
+
+    /**
+     * Songs without a cover get one: Spotify's own (its "oEmbed" page answers without an account), otherwise the
+     * album found on Deezer (its album name too).
+     */
+    suspend fun withCovers(tracks: List<OnlineSong>, progress: (Int) -> Unit = {}): List<OnlineSong> = coroutineScope {
+        val gate = Semaphore(6)
+        var done = 0
+        tracks.map { t ->
+            async(Dispatchers.IO) {
+                if (t.cover.isNotEmpty()) return@async t
+                gate.withPermit {
+                    val r = try { cover(t) } catch (e: Exception) { t }
+                    synchronized(this@Remote) { done++ }
+                    progress(done)
+                    r
+                }
+            }
+        }.awaitAll()
+    }
+
+    private suspend fun cover(t: OnlineSong): OnlineSong {
+        val sp = Regex("""spotify:track:([A-Za-z0-9]{10,})""").find(t.id)?.groupValues?.get(1)
+        if (sp != null) {
+            val url = try {
+                coverHttp.newCall(okhttp3.Request.Builder().url("https://open.spotify.com/oembed?url=https%3A%2F%2Fopen.spotify.com%2Ftrack%2F$sp").build()).execute().use { r ->
+                    if (r.isSuccessful) JSONObject(r.body!!.string()).optString("thumbnail_url") else ""
+                }
+            } catch (e: Exception) { "" }
+            if (url.startsWith("https://")) {
+                if (t.album.isNotEmpty()) return t.copy(cover = url)
+                val dz = deezer(t)
+                return t.copy(cover = url, album = dz?.album.orEmpty())
+            }
+        }
+        val dz = deezer(t) ?: return t
+        return t.copy(cover = dz.cover.ifEmpty { dz.thumb }, album = t.album.ifEmpty { dz.album })
+    }
+
+    private suspend fun deezer(t: OnlineSong): Deezer.Track? = try {
+        Deezer.searchTracks(t.title, t.artist, t.durationSec).firstOrNull { it.sure }
+            ?: Deezer.searchTracks(t.title, t.artist, 0).firstOrNull { Deezer.same(it, t.title, t.artist, 0) }
+    } catch (e: Exception) { null }
+}
+
+/**
+ * Playlists that follow their source (a Spotify, Deezer or YouTube playlist, a Spotify account's list…): they show in
+ * the library with their covers, play from the internet in order, download in full, and are synced again.
+ */
+object Dynamic {
+    data class SyncResult(val added: Int, val removed: Int, val total: Int)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    /** Playlist ids being synced now (the screens show it). */
+    val syncing = MutableStateFlow<Set<Long>>(emptySet())
+
+    fun isDynamic(source: String) = source.isNotEmpty() && !source.startsWith("pc:") && !source.startsWith(com.musicflow.play.data.SmartRules.PREFIX)
+
+    fun coverOf(id: Long): String = Td.prefs.sp.getString("dyn_cover:$id", "").orEmpty()
+    fun syncedAt(id: Long): Long = Td.prefs.sp.getLong("dyn_synced:$id", 0L)
+    fun autoDownload(id: Long): Boolean = Td.prefs.sp.getBoolean("dyn_autodl:$id", false)
+    fun setAutoDownload(id: Long, on: Boolean) { Td.prefs.sp.edit().putBoolean("dyn_autodl:$id", on).apply() }
+    private fun mark(id: Long, cover: String) {
+        val e = Td.prefs.sp.edit().putLong("dyn_synced:$id", System.currentTimeMillis())
+        if (cover.isNotEmpty()) e.putString("dyn_cover:$id", cover)
+        e.apply()
+    }
+
+    /** The playlist's order: the songs on the phone by their file, the others by their tdstream address. */
+    private fun uris(tracks: List<OnlineSong>, keep: Map<String, String>): List<String> {
+        val index = Remote.LocalIndex(Td.repo.library.value)
+        return tracks.map { t ->
+            index.find(t.title, t.artist)?.uri ?: keep[Remote.key(t.title, t.artist)] ?: RemoteTrack.of(t).uri
+        }.distinct()
+    }
+
+    /** A new playlist from an import. [download] also downloads every song that is not on the phone. */
+    suspend fun create(p: ImportPreview, name: String, download: Boolean): Pair<Long, Int> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val existing = if (p.source.isNotEmpty()) Td.db.playlists().bySource(p.source) else null
+            if (existing != null) {
+                val r = apply(existing.id, p)
+                if (download) downloadMissing(existing.id)
+                return@withLock existing.id to r.added
+            }
+            val list = uris(p.tracks, emptyMap())
+            val id = Td.repo.createPlaylist(name, list, p.source)
+            mark(id, p.cover)
+            if (download) { setAutoDownload(id, true); downloadMissing(id) }
+            fillCovers(id)
+            id to list.count { Remote.isRemote(it) }
+        }
+    }
+
+    /** The songs of the playlist still without a cover get one, in the background. */
+    fun fillCovers(id: Long) {
+        scope.launch {
+            val missing = Td.db.playlists().items(id).mapNotNull { Remote.parse(it.uri) }.filter { it.cover.isEmpty() }
+            if (missing.isEmpty()) return@launch
+            // By pieces, so the covers show while the rest is looked for.
+            for (part in missing.chunked(24)) {
+                val found = Remote.withCovers(part.map { it.toOnline() })
+                val swap = HashMap<String, String>()
+                part.zip(found).forEach { (t, f) -> if (f.cover.isNotEmpty()) swap[t.uri] = t.copy(cover = f.cover, album = t.album.ifEmpty { f.album }).uri }
+                if (swap.isEmpty()) continue
+                lock.withLock {
+                    val now = Td.db.playlists().items(id).map { it.uri }
+                    Td.db.playlists().setItems(id, now.map { swap[it] ?: it }.distinct())
+                }
+            }
+        }
+    }
+
+    /** The songs of the playlist that are not on the phone, downloaded (each takes its place once done). */
+    suspend fun downloadMissing(id: Long): Int {
+        val items = Td.db.playlists().items(id).map { it.uri }
+        val busy = Online.queue.value.filter { it.state == "queued" || it.state == "working" }.map { it.song.ref }.toSet()
+        val missing = items.mapNotNull { Remote.parse(it) }.filter { it.uri !in busy }.map { it.toOnline() }
+        Online.download(missing, id)
+        return missing.size
+    }
+
+    /** Reads the source again: new songs are added in their place, removed ones go, the downloaded files stay. */
+    suspend fun sync(id: Long): SyncResult = withContext(Dispatchers.IO) {
+        val row = Td.db.playlists().playlist(id) ?: throw Exception("This playlist no longer exists.")
+        if (!isDynamic(row.source)) throw Exception("This playlist was not imported from a link.")
+        syncing.value = syncing.value + id
+        try {
+            val p = Importer.refetch(row.source)
+            if (p.tracks.isEmpty()) throw Exception("The source showed no song: the playlist is kept as it is.")
+            val r = lock.withLock { apply(id, p) }
+            if (autoDownload(id) && r.added > 0) downloadMissing(id)
+            fillCovers(id)
+            r
+        } finally { syncing.value = syncing.value - id }
+    }
+
+    private suspend fun apply(id: Long, p: ImportPreview): SyncResult {
+        val before = Td.db.playlists().items(id).map { it.uri }
+        val lib = Td.repo.library.value
+        // What is already there, by song: a downloaded song keeps its file even if its title is written differently.
+        val keep = HashMap<String, String>()
+        for (u in before) {
+            val r = Remote.parse(u)
+            if (r != null) keep[r.key] = u
+            else lib.byUri[u]?.let { s -> keep[Remote.key(s.title, s.artist)] = u }
+        }
+        val after = uris(p.tracks, keep)
+        val beforeKeys = before.mapNotNull { u -> Remote.parse(u)?.key ?: lib.byUri[u]?.let { Remote.key(it.title, it.artist) } }.toSet()
+        val afterKeys = p.tracks.map { Remote.key(it.title, it.artist) }.toSet()
+        Td.db.playlists().setItems(id, after)
+        mark(id, p.cover)
+        return SyncResult((afterKeys - beforeKeys).size, (beforeKeys - afterKeys).size, after.size)
+    }
+
+    /** At start, the imported playlists not synced for 12 hours are synced again, quietly. */
+    fun syncStale() {
+        if (!Online.supported) return
+        scope.launch {
+            kotlinx.coroutines.delay(8_000)
+            for (row in Td.db.playlists().all()) {
+                if (!isDynamic(row.source) || row.source.startsWith("spotify:account:") && !SpotifyAccount.connected()) continue
+                if (System.currentTimeMillis() - syncedAt(row.id) < 12 * 3600_000L) continue
+                try { sync(row.id) } catch (e: Exception) { mark(row.id, "") }
+            }
+        }
+    }
+}

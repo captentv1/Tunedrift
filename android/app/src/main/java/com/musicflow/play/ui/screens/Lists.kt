@@ -15,11 +15,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import com.musicflow.play.ui.theme.Type
 import com.musicflow.play.ui.Txt
 import com.musicflow.play.ui.Chip
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -65,6 +65,9 @@ fun ListScreen(m: AppModel, r: Route) {
     var kicker = ""; var title = ""; var sub = ""; var songs: List<Song> = emptyList(); var cover: Song? = null
     var numbered = false; var playlistId: Long? = null; var round = false
     var smart: com.musicflow.play.data.SmartRules? = null
+    var playlist: com.musicflow.play.data.Playlist? = null
+    val syncing by com.musicflow.play.online.Dynamic.syncing.collectAsStateWithLifecycle()
+    val dl by com.musicflow.play.online.Online.queue.collectAsStateWithLifecycle()
     when (r) {
         is Route.Artist -> lib.artist(r.key)?.let { a ->
             // By album, then track (as in 1.x): the songs of an album stay together.
@@ -76,9 +79,19 @@ fun ListScreen(m: AppModel, r: Route) {
             sub = listOfNotNull(a.artist, if (a.year > 0) "${a.year}" else null, plural(a.songs.size, "song"), fmtTotal(a.durationMs)).joinToString(" · ")
         }
         is Route.Playlist -> lists.firstOrNull { it.id == r.id }?.let { p ->
-            kicker = if (p.isSmart) "Smart playlist · updates by itself" else "Playlist"
-            title = p.name; songs = p.songs; cover = p.songs.firstOrNull(); playlistId = p.id; smart = p.smart
-            sub = "${plural(p.songs.size, "song")} · ${fmtTotal(p.songs.sumOf { it.durationMs })}"
+            playlist = p
+            if (p.isSmart) {
+                kicker = "Smart playlist · updates by itself"
+                title = p.name; songs = p.songs; cover = p.songs.firstOrNull(); playlistId = p.id; smart = p.smart
+                sub = "${plural(p.songs.size, "song")} · ${fmtTotal(p.songs.sumOf { it.durationMs })}"
+            } else {
+                // An imported playlist: every song in the source's order, the ones not on the phone play from the internet
+                // (GitHub version; the Play version only plays the ones on the phone).
+                val all = if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs
+                kicker = if (p.dynamic) sourceName(p.row.source) else "Playlist"; title = p.name; songs = all; cover = p.songs.firstOrNull(); playlistId = p.id
+                sub = listOfNotNull(plural(all.size, "song"), fmtTotal(all.sumOf { it.durationMs }),
+                    if (p.remoteCount > 0) "${p.songs.size} on your phone" else null).joinToString(" · ")
+            }
         }
         is Route.Genre -> { kicker = "Genre"; title = r.name; songs = com.musicflow.play.data.Library.sorted(lib.songs.filter { it.genre.ifBlank { "Other" } == r.name }, "artist"); cover = songs.firstOrNull(); sub = plural(songs.size, "song") }
         is Route.Smart -> {
@@ -109,13 +122,34 @@ fun ListScreen(m: AppModel, r: Route) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 val shape = if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(look.radius)
                 Art(cover, 132.dp, Modifier.shadow(20.dp, shape, ambientColor = Color.Black.copy(alpha = .4f), spotColor = Color.Black.copy(alpha = .4f)), shape,
-                    icon = if (round) Ic.person else if (playlistId != null) Ic.list else Ic.album)
+                    icon = if (round) Ic.person else if (playlistId != null) Ic.list else Ic.album,
+                    url = playlist?.let { p -> if (p.dynamic || p.songs.isEmpty()) p.coverUrl else "" }.orEmpty())
                 Head(kicker, title.ifEmpty { "Not found" }, sub, Modifier.weight(1f))
             }
         }
         item {
             PlayBar(songs, m) {
                 val pid = playlistId
+                val pl = playlist
+                if (pid != null && pl != null && com.musicflow.play.online.Online.supported) {
+                    // Imported playlist: sync it with its source, download what is not on the phone.
+                    if (pl.dynamic) IconBtn(Ic.refresh, {
+                        if (pid in syncing) return@IconBtn
+                        m.say("Syncing “$title”…")
+                        m.scope.launch {
+                            try {
+                                val res = com.musicflow.play.online.Dynamic.sync(pid)
+                                m.say(if (res.added == 0 && res.removed == 0) "“$title” is up to date" else "“$title”: ${res.added} new, ${res.removed} removed")
+                            } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
+                        }
+                    }, on = pid in syncing)
+                    if (pl.remoteCount > 0) IconBtn(Ic.download, {
+                        m.scope.launch {
+                            val n = com.musicflow.play.online.Dynamic.downloadMissing(pid)
+                            m.say(if (n == 0) "Already downloading" else "Downloading ${plural(n, "song")} of “$title”")
+                        }
+                    })
+                }
                 val rules = smart
                 if (pid != null && rules != null) {
                     IconBtn(Ic.edit, { m.smartEdit = com.musicflow.play.ui.SmartEdit(pid, title, rules) })
@@ -136,7 +170,7 @@ fun ListScreen(m: AppModel, r: Route) {
                         if (a != null) m.go(Route.WebArtist(a.id, a.name)) else m.say("“$title” was not found online.")
                     }
                 })
-                if (songs.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(songs.first(), 0) })
+                if (songs.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(songs.firstOrNull { !com.musicflow.play.online.Remote.isRemote(it.uri) }, 0) })
             }
         }
         smart?.let { rules -> item { Txt(com.musicflow.play.data.Smart.describe(rules), Type.t2, look.muted, Modifier.padding(bottom = 10.dp, start = 4.dp), maxLines = 3) } }
@@ -158,20 +192,51 @@ fun ListScreen(m: AppModel, r: Route) {
         if (songs.isEmpty()) item {
             Empty(Ic.note, when {
                 smart != null -> "No song matches the rules yet."
+                playlist?.dynamic == true -> "No song yet. Sync it with its source."
                 playlistId != null -> "This playlist is empty. Add songs from their menu (⋮)."
                 else -> "Nothing here yet."
             })
         }
+        playlist?.let { pl ->
+            if (pl.dynamic && com.musicflow.play.online.Online.supported) item { DynamicBar(m, pl, pl.id in syncing) }
+        }
         itemsIndexed(songs, key = { i, s -> "$i:${s.uri}" }) { i, s ->
-            SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) },
-                number = if (numbered) s.trackNo else null, showArt = !numbered,
-                sub = if (r is Route.Album) s.artist else null,
-                trailing = {
+            val web = com.musicflow.play.online.Remote.parse(s.uri)
+            if (web == null) {
+                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) },
+                    number = if (numbered) s.trackNo else null, showArt = !numbered,
+                    sub = if (r is Route.Album) s.artist else null,
+                    trailing = {
+                        if (ordering && smart == null) Row {
+                            IconBtn(Ic.up, { if (i > 0) { order.add(i - 1, order.removeAt(i)); saveOrder() } }, size = 34.dp, plain = true)
+                            IconBtn(Ic.down, { if (i < order.lastIndex) { order.add(i + 1, order.removeAt(i)); saveOrder() } }, size = 34.dp, plain = true)
+                        } else Txt(com.musicflow.play.ui.fmtTime(s.durationMs), Type.t2, look.muted)
+                    })
+            } else {
+                // Not on the phone: plays from the internet; its download, and taking it out of the playlist.
+                val d = dl.lastOrNull { it.song.ref.isNotEmpty() && (it.song.ref == s.uri || com.musicflow.play.online.Remote.parse(it.song.ref)?.key == web.key) }
+                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, {
+                    val pid = playlistId ?: return@SongRow
+                    m.confirm = Confirm("Remove “${s.title}”?", "From this playlist. A sync puts it back if it is still in the source.", "Remove", true) { Td.repo.removeFromPlaylist(pid, s.uri) }
+                }, sub = listOf(s.artist, when (d?.state) {
+                    "queued" -> "Waiting to download"
+                    "working" -> "Downloading ${d.pct}%"
+                    "error" -> "Download failed"
+                    else -> "Online"
+                }).filter { it.isNotBlank() }.joinToString(" · "), trailing = {
                     if (ordering && smart == null) Row {
                         IconBtn(Ic.up, { if (i > 0) { order.add(i - 1, order.removeAt(i)); saveOrder() } }, size = 34.dp, plain = true)
                         IconBtn(Ic.down, { if (i < order.lastIndex) { order.add(i + 1, order.removeAt(i)); saveOrder() } }, size = 34.dp, plain = true)
-                    } else Txt(com.musicflow.play.ui.fmtTime(s.durationMs), Type.t2, look.muted)
+                    } else when (d?.state) {
+                        "queued", "working" -> com.musicflow.play.ui.Txt(if (d.state == "working") "${d.pct}%" else "…", com.musicflow.play.ui.theme.Type.t2, look.accent)
+                        else -> IconBtn(Ic.download, {
+                            val pid = playlistId
+                            com.musicflow.play.online.Online.download(listOf(web.toOnline()), pid)
+                            m.say("Downloading “${s.title}”")
+                        }, size = 36.dp, plain = true, tint = look.muted)
+                    }
                 })
+            }
         }
         if (r is Route.Artist) {
             val a = lib.artist(r.key)
@@ -184,5 +249,44 @@ fun ListScreen(m: AppModel, r: Route) {
                 }
             }
         }
+    }
+}
+
+/** The name of where an imported playlist comes from. */
+private fun sourceName(source: String) = when {
+    source.startsWith("spotify:") -> "Spotify playlist"
+    source.startsWith("deezer:") -> "Deezer playlist"
+    source.startsWith("youtube:") -> "YouTube playlist"
+    else -> "Playlist"
+}
+
+/** An imported playlist: when it was synced, and whether new songs are downloaded by themselves. */
+@Composable
+private fun DynamicBar(m: AppModel, p: com.musicflow.play.data.Playlist, syncing: Boolean) {
+    val look = LocalTd.current
+    var auto by androidx.compose.runtime.remember(p.id) { androidx.compose.runtime.mutableStateOf(com.musicflow.play.online.Dynamic.autoDownload(p.id)) }
+    val at = com.musicflow.play.online.Dynamic.syncedAt(p.id)
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        com.musicflow.play.ui.Txt(when {
+            syncing -> "Syncing with its source…"
+            at > 0 -> "Follows its source · synced " + ago(at)
+            else -> "Follows its source"
+        }, com.musicflow.play.ui.theme.Type.t2, look.muted)
+        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+        com.musicflow.play.ui.Chip(if (auto) "New songs are downloaded" else "Download new songs", auto, {
+            auto = !auto
+            com.musicflow.play.online.Dynamic.setAutoDownload(p.id, auto)
+            if (auto && p.remoteCount > 0) m.scope.launch { com.musicflow.play.online.Dynamic.downloadMissing(p.id) }
+        }, icon = Ic.download)
+    }
+}
+
+private fun ago(t: Long): String {
+    val min = ((System.currentTimeMillis() - t) / 60_000).coerceAtLeast(0)
+    return when {
+        min < 1 -> "just now"
+        min < 60 -> "$min min ago"
+        min < 48 * 60 -> "${min / 60} h ago"
+        else -> "${min / 1440} days ago"
     }
 }
