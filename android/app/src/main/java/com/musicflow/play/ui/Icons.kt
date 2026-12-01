@@ -62,6 +62,7 @@ object Ic {
     val headphones by lazy { icon("headphones", "M12 3a9 9 0 0 0-9 9v7a2 2 0 0 0 2 2h3v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h3a2 2 0 0 0 2-2v-7a9 9 0 0 0-9-9z") }
     val back by lazy { icon("back", "M15.4 4.6 17 6.2 11.2 12l5.8 5.8-1.6 1.6L8 12z") }
     val check by lazy { icon("check", "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z") }
+    val send by lazy { icon("send", "M3 20.5l18-8.5L3 3.5v6.6l12.5 1.9L3 13.9z") }
     val wave by lazy { icon("wave", "M3 11h2v2H3zm3-3h2v8H6zm3-4h2v16H9zm3 6h2v4h-2zm3-3h2v10h-2zm3 2h2v6h-2z") }
     val grid by lazy { icon("grid", "M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h8v8h-8zm2 2v4h4v-4z") }
     val record by lazy { icon("record", "M12 6a6 6 0 1 1 0 12 6 6 0 0 1 0-12z") }

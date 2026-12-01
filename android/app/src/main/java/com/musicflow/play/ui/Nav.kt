@@ -31,6 +31,8 @@ sealed interface Route {
     data object Explore : Route
     data class WebArtist(val id: Long, val name: String = "") : Route
     data class WebAlbum(val id: Long) : Route
+    /** A popular playlist found online (Deezer): listen, add to the library (synced), download. */
+    data class WebPlaylist(val id: Long, val title: String = "") : Route
 }
 
 data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)

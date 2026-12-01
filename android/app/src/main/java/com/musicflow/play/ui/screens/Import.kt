@@ -72,10 +72,16 @@ fun ImportScreen(m: AppModel) {
     var filter by remember { mutableStateOf("all") }
 
     var spConnected by remember { mutableStateOf(SpotifyAccount.connected()) }
-    var spLists by remember { mutableStateOf<List<SpotifyAccount.SpList>?>(null) }
+    var spLists by remember { mutableStateOf(if (SpotifyAccount.connected()) SpotifyAccount.cached() else null) }
+    var radioQ by remember { mutableStateOf("") }
+    var radioArtist by remember { mutableStateOf(false) }
+    val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+    val syncing by com.musicflow.play.online.Dynamic.syncing.collectAsStateWithLifecycle()
     var spBusy by remember { mutableStateOf(false) }
     var spError by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf(false) }
+    var ytConnected by remember { mutableStateOf(com.musicflow.play.online.YouTubeAccount.connected()) }
+    var ytLogin by remember { mutableStateOf(false) }
     var pcLink by remember { mutableStateOf(Td.prefs.pcLink.value) }
     var pcLists by remember { mutableStateOf<List<PcLink.PcList>?>(null) }
     var pcBusy by remember { mutableStateOf(false) }
@@ -143,6 +149,9 @@ fun ImportScreen(m: AppModel) {
         }
     }
 
+    // The account's playlists show at once (kept from last time) and are read again in the background.
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (spConnected && spLists != null) spRead() }
+
     if (!Online.supported) {
         Column(Modifier.fillMaxSize().padding(contentPadding())) {
             Head("Import", "Not in this version", "Downloads are only in the GitHub version of Tunedrift.")
@@ -186,6 +195,55 @@ fun ImportScreen(m: AppModel) {
         }
 
         item {
+            Section("Radio")
+            Panel {
+                Txt("About 50 songs like a song or an artist: Spotify's own radio when your account is connected, otherwise Deezer's. Also in the menu (⋮) of every song.",
+                    Type.t2, look.muted, maxLines = 3)
+                Spacer(Modifier.height(10.dp))
+                Field(radioQ, { radioQ = it }, if (radioArtist) "An artist" else "A song (Artist - Title)", icon = Ic.wave,
+                    onDone = { if (radioQ.isNotBlank()) open { radioOf(radioQ, radioArtist) } })
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Chip("Song", !radioArtist, { radioArtist = false })
+                    Chip("Artist", radioArtist, { radioArtist = true })
+                    Spacer(Modifier.weight(1f))
+                    Btn("Make the radio", { open { radioOf(radioQ, radioArtist) } }, icon = Ic.wave, kind = BtnKind.Primary, enabled = !busy && radioQ.isNotBlank())
+                }
+            }
+        }
+
+        // The imported playlists: open, sync with their source, forget.
+        val imported = lists.filter { it.dynamic }
+        if (imported.isNotEmpty()) item {
+            Section("Your imported playlists")
+            Panel {
+                imported.forEach { p ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { m.go(Route.Playlist(p.id)) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Art(p.songs.firstOrNull(), 44.dp, icon = Ic.list, url = p.coverUrl)
+                        Column(Modifier.weight(1f)) {
+                            Txt(p.name, Type.t1)
+                            Txt(listOf(plural(p.entries.size, "song"), "${p.songs.size} on the phone",
+                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.syncedAt(p.id).let { if (it > 0) "synced " + agoText(it) else "" })
+                                .filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
+                        }
+                        IconBtn(Ic.refresh, {
+                            scope.launch {
+                                try {
+                                    val r = com.musicflow.play.online.Dynamic.sync(p.id)
+                                    m.say("“${p.name}”: ${r.added} new, ${r.removed} removed")
+                                } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
+                            }
+                        }, size = 36.dp, plain = true, on = p.id in syncing)
+                        IconBtn(Ic.close, {
+                            m.confirm = com.musicflow.play.ui.Confirm("Forget “${p.name}”?", "The playlist goes; the downloaded songs stay on the phone.", "Forget", true) { Td.repo.deletePlaylist(p.id) }
+                        }, size = 36.dp, plain = true)
+                    }
+                }
+            }
+        }
+
+        item {
             Section("Your Spotify account")
             Panel {
                 if (!spConnected) {
@@ -210,6 +268,17 @@ fun ImportScreen(m: AppModel) {
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            Section("Your YouTube account")
+            Panel {
+                Txt(if (ytConnected) "Connected: a playlist's send button (in the playlist) can make it a playlist of your YouTube and YouTube Music."
+                    else "Sign in once to send your playlists to YouTube and YouTube Music.", Type.t2, look.muted, maxLines = 3)
+                Spacer(Modifier.height(10.dp))
+                if (!ytConnected) Btn("Connect YouTube", { ytLogin = true }, icon = Ic.person, kind = BtnKind.Primary)
+                else Btn("Sign out", { com.musicflow.play.online.YouTubeAccount.logout(); ytConnected = false }, icon = Ic.close)
             }
         }
 
@@ -317,6 +386,9 @@ fun ImportScreen(m: AppModel) {
         }.asReversed()
         items(shown, key = { "d:" + it.key }) { DlRow(it, m) }
     }
+    if (ytLogin) WebLogin("YouTube", com.musicflow.play.online.YouTubeAccount.LOGIN, com.musicflow.play.online.YouTubeAccount.UA,
+        done = { u -> com.musicflow.play.online.YouTubeAccount.connected() && u.startsWith(com.musicflow.play.online.YouTubeAccount.WEB) },
+        onDone = { ok -> ytLogin = false; ytConnected = com.musicflow.play.online.YouTubeAccount.connected(); if (ok) m.say("YouTube is connected") })
     if (login) SpotifyLogin(onDone = { ok ->
         login = false
         if (ok) { spConnected = true; spRead() }
@@ -395,5 +467,54 @@ private fun DlRow(d: DlItem, m: AppModel) {
             "queued" -> IconBtn(Ic.close, { Online.control("remove", d.key) }, size = 38.dp, plain = true)
             else -> Spacer(Modifier.width(38.dp))
         }
+    }
+}
+
+/** "Artist - Title" or a title: the radio of that song, or of that artist. */
+private suspend fun radioOf(q: String, ofArtist: Boolean): ImportPreview {
+    val t = q.trim()
+    return if (ofArtist) Importer.radio("", t, true)
+    else if (" - " in t) Importer.radio(t.substringAfter(" - ").trim(), t.substringBefore(" - ").trim(), false)
+    else Importer.radio(t, "", false)
+}
+
+private fun agoText(t: Long): String {
+    val min = ((System.currentTimeMillis() - t) / 60_000).coerceAtLeast(0)
+    return when { min < 1 -> "just now"; min < 60 -> "$min min ago"; min < 48 * 60 -> "${min / 60} h ago"; else -> "${min / 1440} days ago" }
+}
+
+/** A site's own sign-in page over the screen (YouTube / Google); closes by itself once [done] says so. */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun WebLogin(title: String, url: String, ua: String, done: (String) -> Boolean, onDone: (Boolean) -> Unit) {
+    androidx.activity.compose.BackHandler { onDone(false) }
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(title, Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
+            IconBtn(Ic.close, { onDone(false) })
+        }
+        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.userAgentString = ua
+                val cm = android.webkit.CookieManager.getInstance()
+                cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(this, true)
+                var finished = false
+                fun check(u: String?) {
+                    if (finished || !done(u.orEmpty())) return
+                    finished = true; cm.flush(); onDone(true)
+                }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                        val s = request?.url?.scheme?.lowercase()
+                        return s != "https" && s != "http"
+                    }
+                    override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) = check(url)
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) = check(url)
+                }
+                loadUrl(url)
+            }
+        }, onRelease = { it.stopLoading(); it.destroy() })
     }
 }

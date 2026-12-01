@@ -178,7 +178,9 @@ adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 time.sleep(2)
 
 # 6. Swipe the app away while it plays: the music must go on.
-adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "play", check=False)
+# A fresh queue: after the steps above the old one can be on its last seconds, and its end (state "stopped" at
+# the song's length) was taken for the service being killed.
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "shuffleall", check=False)
 # The music must really be playing (and its notification up, which keeps the service alive) before the app is
 # swiped away: on a slow emulator 3 seconds were sometimes not enough, and the test then killed a paused app.
 for _ in range(20):
@@ -196,6 +198,8 @@ s2, p2 = session()
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
 if not (s2 == 3 and p2 > p1):
     print(f"  session before: {s} at {p1} ms, after: {s2} at {p2} ms")
+    log = adb("logcat", "-d", "-v", "time", check=False)
+    print("\n".join(l for l in log.splitlines() if re.search(r"TdCmd|Tunedrift|ActivityManager.*musicflow|ExoPlayerImpl|MediaSessionService|Not allowed", l))[-4000:])
 
 c = crashes()
 for b in c:
