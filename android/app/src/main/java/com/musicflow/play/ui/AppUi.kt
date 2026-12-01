@@ -264,7 +264,7 @@ private fun MiniPlayer(m: AppModel, pulse: Pulse) {
         Modifier.fillMaxWidth()
             .then(if (classic) Modifier else Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp))
             .offset { IntOffset(drag.roundToInt(), 0) }
-            .glass(look, shape, fill = if (classic) null else if (look.dark) look.p.menu.copy(alpha = .78f) else Color.White.copy(alpha = .74f))
+            .glass(look, shape, fill = if (classic) null else if (look.dark) look.p.menu.copy(alpha = .95f) else Color.White.copy(alpha = .93f))
             .drawBehind {
                 if (look.reactive && glow > 0.01f) drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(look.accent.copy(alpha = .22f * glow), Color.Transparent)))
                 drawRect(look.accent, Offset(0f, size.height - 3.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * progress.coerceIn(0f, 1f), 3.dp.toPx()))
@@ -291,8 +291,8 @@ private fun MiniPlayer(m: AppModel, pulse: Pulse) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Art(song, 46.dp, shape = RoundedCornerShape(12.dp))
             Column(Modifier.weight(1f)) {
-                Txt(song?.title ?: "Nothing playing", Type.t1)
-                Txt(song?.artist ?: "Pick a song", Type.t2, look.muted, Modifier.padding(top = 2.dp))
+                Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { if (ps.uri.isEmpty()) "Nothing playing" else "…" }, Type.t1)
+                Txt(song?.artist ?: com.musicflow.play.PlaybackService.artist.ifEmpty { if (ps.uri.isEmpty()) "Pick a song" else "" }, Type.t2, look.muted, Modifier.padding(top = 2.dp))
             }
             if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, size = 38.dp, tint = if (song.favorite) look.p.fav else look.muted)
             Box(

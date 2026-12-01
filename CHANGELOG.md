@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.0.4 — 2026-12-01 (Android)
+
+- **Fixed: downloaded songs without cover or album** (shown in an album "Tunedrift"). Since 2.4.0.1 the rewritten
+  M4A had its index at the end of the file, where the tag writer could not reach it: title, album and cover were
+  lost. The index is now moved to the front (same sound, checked bit for bit), so the info and cover are written.
+  The songs already downloaded are repaired once at the next start: index moved, and a missing album, year, genre,
+  track number or cover found again on Deezer (only when it is surely the same song).
+- **A song just downloaded is in the library at once** (search, albums, the player bar), not minutes later.
+- **The player bar** shows the song playing even before it is in the library (no more "Nothing playing" while it
+  plays), and is opaque enough that the list behind it no longer shows through.
+
 ## 2.4.0.3 — 2026-12-01 (Android)
 
 - **Fixed: the first seconds of a song repeating again and again** (Heal the World). When the player hit a broken

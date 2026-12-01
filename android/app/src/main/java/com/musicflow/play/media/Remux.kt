@@ -79,7 +79,10 @@ object Remux {
                 ex.advance()
             }
             m.stop()
-            return count > 100 && dst.length() > 10_000
+            m.release(); mux = null
+            // Android writes the index (moov) after the sound: moved to the front, where the tag writer (and every
+            // player) expects it, or the title, album and cover could not be written.
+            return count > 100 && dst.length() > 10_000 && faststart(dst)
         } catch (e: Throwable) {
             return false
         } finally {
@@ -87,6 +90,63 @@ object Remux {
             ex.release()
         }
     }
+
+    private class Box(val type: String, val start: Long, val size: Long, val header: Int)
+
+    private fun boxes(r: RandomAccessFile, from: Long, to: Long): List<Box> {
+        val out = ArrayList<Box>()
+        var pos = from
+        while (pos + 8 <= to) {
+            r.seek(pos)
+            var size = r.readInt().toLong() and 0xffffffffL
+            val type = ByteArray(4).also { r.readFully(it) }.toString(Charsets.ISO_8859_1)
+            var header = 8
+            if (size == 1L) { size = r.readLong(); header = 16 } else if (size == 0L) size = to - pos
+            if (size < header) break
+            out.add(Box(type, pos, size, header))
+            pos += size
+        }
+        return out
+    }
+
+    /** "ftyp, mdat, moov" becomes "ftyp, moov, mdat", with the chunk offsets of the index moved by the size of moov. */
+    fun faststart(f: File): Boolean = try {
+        val tmp = File(f.path + ".fs")
+        RandomAccessFile(f, "r").use { r ->
+            val top = boxes(r, 0, r.length())
+            val moov = top.firstOrNull { it.type == "moov" } ?: return false
+            val mdat = top.firstOrNull { it.type == "mdat" } ?: return false
+            if (moov.start < mdat.start) return true
+            val mb = ByteArray(moov.size.toInt()); r.seek(moov.start); r.readFully(mb)
+            val buf = ByteBuffer.wrap(mb)
+            // Every stco / co64 inside moov: offsets + moov.size (moov now comes before the sound).
+            fun walk(from: Int, to: Int) {
+                var p = from
+                while (p + 8 <= to) {
+                    val size = buf.getInt(p).toLong() and 0xffffffffL
+                    val type = String(mb, p + 4, 4, Charsets.ISO_8859_1)
+                    if (size < 8 || p + size > to) return
+                    when (type) {
+                        "trak", "mdia", "minf", "stbl", "edts", "udta" -> walk(p + 8, (p + size).toInt())
+                        "stco" -> { val n = buf.getInt(p + 12); for (i in 0 until n) { val o = p + 16 + i * 4; buf.putInt(o, ((buf.getInt(o).toLong() and 0xffffffffL) + moov.size).toInt()) } }
+                        "co64" -> { val n = buf.getInt(p + 12); for (i in 0 until n) { val o = p + 16 + i * 8; buf.putLong(o, buf.getLong(o) + moov.size) } }
+                    }
+                    p += size.toInt()
+                }
+            }
+            walk(moov.header, mb.size)
+            tmp.outputStream().buffered().use { o ->
+                for (b in top) {
+                    if (b === moov) continue
+                    if (b === mdat) o.write(mb)
+                    val chunk = ByteArray(256 * 1024); var left = b.size; r.seek(b.start)
+                    while (left > 0) { val n = r.read(chunk, 0, minOf(chunk.size.toLong(), left).toInt()); if (n <= 0) break; o.write(chunk, 0, n); left -= n }
+                }
+            }
+        }
+        // mdat must have been after everything moved: only then are the new offsets right.
+        tmp.copyTo(f, overwrite = true); tmp.delete(); true
+    } catch (e: Throwable) { false }
 
     /** Rewrites [f] in place when it is fragmented, keeping its tags and cover. True when it was rewritten. */
     fun fix(f: File, cache: File): Boolean {
@@ -117,20 +177,35 @@ object Remux {
      * Once: the songs the app downloaded before (its own files, so no permission is asked) are checked and the
      * fragmented ones rewritten. Returns how many were fixed.
      */
-    fun repairDownloads(ctx: Context): Int {
+    /** Index (moov) after the sound (mdat): what Android's muxer writes. */
+    private fun moovLast(f: File): Boolean = try {
+        RandomAccessFile(f, "r").use { r -> val b = boxes(r, 0, r.length()); val mo = b.indexOfFirst { it.type == "moov" }; val md = b.indexOfFirst { it.type == "mdat" }; mo >= 0 && md >= 0 && mo > md }
+    } catch (e: Exception) { false }
+
+    /**
+     * The songs the app downloaded (its own files, so no permission is asked) are checked: fragmented ones are
+     * rewritten, ones whose index is at the end are put right, and when they have no title, album or cover, these
+     * are found again (from the file name and the Deezer catalog). Returns how many were fixed.
+     */
+    suspend fun repairDownloads(ctx: Context): Int {
         if (Build.VERSION.SDK_INT < 29) return 0
         var fixed = 0
         val col = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val sel = "${MediaStore.Audio.Media.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.Audio.Media.MIME_TYPE} = ?"
         try {
-            ctx.contentResolver.query(col, arrayOf(MediaStore.Audio.Media._ID), sel, arrayOf(ctx.packageName, "audio/mp4"), null)?.use { c ->
+            ctx.contentResolver.query(col, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME), sel, arrayOf(ctx.packageName, "audio/mp4"), null)?.use { c ->
                 while (c.moveToNext()) {
                     val uri = ContentUris.withAppendedId(col, c.getLong(0))
+                    val name = c.getString(1).orEmpty().substringBeforeLast('.')
                     val tmp = File(ctx.cacheDir, "repair-${c.getLong(0)}.m4a")
                     try {
                         ctx.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { i.copyTo(it) } } ?: continue
-                        if (fix(tmp, ctx.cacheDir)) {
+                        var changed = fix(tmp, ctx.cacheDir)
+                        if (!changed && moovLast(tmp)) changed = faststart(tmp)
+                        if (retag(tmp, name)) changed = true
+                        if (changed) {
                             ctx.contentResolver.openOutputStream(uri, "wt")?.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+                            ctx.contentResolver.update(uri, android.content.ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
                             fixed++
                         }
                     } catch (e: Throwable) { } finally { tmp.delete() }
@@ -139,4 +214,34 @@ object Remux {
         } catch (e: Throwable) { }
         return fixed
     }
+
+    /** A file with no album or no cover: title and artist from its name ("Artist - Title"), the rest from Deezer. */
+    private suspend fun retag(f: File, fileName: String): Boolean = try {
+        val af = AudioFileIO.read(f)
+        val tag = af.tagOrCreateAndSetDefault
+        val hasAlbum = tag.getFirst(FieldKey.ALBUM).isNotBlank()
+        val hasCover = tag.firstArtwork != null
+        if (hasAlbum && hasCover) false else {
+            val artist = tag.getFirst(FieldKey.ARTIST).ifBlank { fileName.substringBefore(" - ", "").trim() }
+            val title = tag.getFirst(FieldKey.TITLE).ifBlank { fileName.substringAfter(" - ").trim() }
+            val sec = (af.audioHeader?.trackLength ?: 0)
+            val hit = com.musicflow.play.online.Deezer.searchTracks(title, artist, sec).firstOrNull { it.sure }
+                ?.let { com.musicflow.play.online.Deezer.full(it) }
+            if (title.isNotBlank()) tag.setField(FieldKey.TITLE, title)
+            if (artist.isNotBlank()) tag.setField(FieldKey.ARTIST, artist)
+            if (hit != null) {
+                if (!hasAlbum && hit.album.isNotBlank()) tag.setField(FieldKey.ALBUM, hit.album)
+                if (hit.albumArtist.isNotBlank()) tag.setField(FieldKey.ALBUM_ARTIST, hit.albumArtist)
+                if (hit.year.isNotBlank()) try { tag.setField(FieldKey.YEAR, hit.year) } catch (e: Exception) { }
+                if (hit.trackNo > 0) try { tag.setField(FieldKey.TRACK, hit.trackNo.toString()) } catch (e: Exception) { }
+                if (hit.genre.isNotBlank()) tag.setField(FieldKey.GENRE, hit.genre)
+                if (!hasCover) com.musicflow.play.online.Deezer.bytes(hit.cover)?.let { b ->
+                    val art = org.jaudiotagger.tag.images.ArtworkFactory.getNew(); art.binaryData = b; art.mimeType = "image/jpeg"; art.pictureType = 3
+                    tag.setField(art)
+                }
+            }
+            af.commit()
+            true
+        }
+    } catch (e: Throwable) { false }
 }

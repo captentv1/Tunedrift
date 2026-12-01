@@ -202,6 +202,7 @@ object Online {
                 tmp.delete()
                 item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
+            Td.repo.scanNow()
                 return
             }
             val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url ?: throw Exception("Not found online") }
@@ -259,6 +260,7 @@ object Online {
             if (lyrics != null) try { File(Environment.getExternalStorageDirectory(), Td.prefs.dlFolder.value + "/" + name.substringBeforeLast('.') + ".lrc").writeText(lyrics) } catch (e: Exception) { }
             item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
             update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
+            Td.repo.scanNow()
         } catch (e: Throwable) {
             update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
         }
