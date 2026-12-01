@@ -75,9 +75,9 @@ Les lignes ❌ ci-dessous sont toutes annoncées par #65 (2.7.4.0) ; elles passe
 | Playlists Spotify dans la galerie, à la file ou téléchargeables | ✅ |
 | Liens Spotify complets avec pochettes | ✅ avec le compte connecté ; 🟡 sans compte (page publique, ~100 titres) |
 | Liste des imports : mettre à jour / oublier | ✅ synchro + resynchro auto après 12 h |
-| Radio Spotify (onglet + « Radio du titre ») | ❌ |
-| Chaîne YouTube | ❌ |
-| Fichiers m3u / csv / txt | ❌ |
+| Radio Spotify (onglet + « Radio du titre ») | ❌ L'écran Import annonce « Spotify (playlists, radios, artists) », mais le code n'a ni radio par titre ou artiste (~50 titres), ni « Radio du titre » dans le menu : seul un lien de playlist « radio » déjà faite par Spotify s'importe, comme une playlist |
+| Chaîne YouTube | ✅ (`Importer.channelLists` : ses vidéos et ses playlists, au choix) |
+| Fichiers m3u / csv / txt | ✅ (« Open a file », sélecteur Android ; csv Exportify/TuneMyMusic/Soundiiz) |
 | Apple Music, SoundCloud | ❌ |
 | Playlists populaires d'Explorer, recherche dans une catégorie | ❌ |
 | Transfert vers Spotify / YouTube | ❌ |
@@ -136,5 +136,6 @@ pochette en streaming (traité par #59).
 - Partie B : rien, si #65 fusionne (extraits de 30 s, sources de secours YouTube/SoundCloud, son saturé signalé,
   deux versions gardées, numérotation dans l'ordre, pause globale, plusieurs playlists à la fois, sélecteur de
   dossier, conversion de fichiers existants, diagnostic et nettoyage : tout est annoncé dans #65).
-- Partie C : Radio Spotify, chaîne YouTube, fichiers m3u/csv/txt, Apple Music, SoundCloud, playlists populaires,
-  recherche dans une catégorie d'Explorer, transfert vers Spotify/YouTube. **Aucun fil n'y travaille.**
+- Partie C : Radio Spotify par titre ou artiste et « Radio du titre » (annoncée à l'écran, absente du code),
+  Apple Music, SoundCloud, playlists populaires et recherche dans une catégorie d'Explorer, transfert vers
+  Spotify/YouTube. Repris par le fil « Importer des playlists Spotify ».
