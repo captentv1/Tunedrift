@@ -198,6 +198,8 @@ s2, p2 = session()
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
 if not (s2 == 3 and p2 > p1):
     print(f"  session before: {s} at {p1} ms, after: {s2} at {p2} ms")
+    log = adb("logcat", "-d", "-v", "time", check=False)
+    print("\n".join(l for l in log.splitlines() if re.search(r"TdCmd|Tunedrift|ActivityManager.*musicflow|ExoPlayerImpl|MediaSessionService|Not allowed", l))[-4000:])
 
 c = crashes()
 for b in c:
