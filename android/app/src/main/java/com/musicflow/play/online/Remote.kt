@@ -230,8 +230,10 @@ object Dynamic {
     suspend fun downloadMissing(id: Long): Int {
         val items = Td.db.playlists().items(id).map { it.uri }
         val busy = Online.queue.value.filter { it.state == "queued" || it.state == "working" }.map { it.song.ref }.toSet()
-        val missing = items.mapNotNull { Remote.parse(it) }.filter { it.uri !in busy }.map { it.toOnline() }
-        Online.download(missing, id)
+        val todo = items.withIndex().mapNotNull { (i, u) -> Remote.parse(u)?.let { i to it } }.filter { it.second.uri !in busy }
+        val missing = todo.map { it.second.toOnline() }
+        // Their places in the playlist: used to number the songs in its order when that option is on.
+        Online.download(missing, id, todo.map { it.first })
         return missing.size
     }
 

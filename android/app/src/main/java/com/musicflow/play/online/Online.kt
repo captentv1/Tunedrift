@@ -62,6 +62,8 @@ data class DlItem(
     val msg: String = "",
     val playlistId: Long? = null,
     val uri: String = "",
+    /** Its place in the imported playlist (0 = first), -1 when not from a playlist. */
+    val position: Int = -1,
 )
 
 /**
@@ -138,9 +140,12 @@ object Online {
     suspend fun find(title: String, artist: String, durationSec: Int): OnlineSong? {
         val res = try { search("$artist $title", 8) } catch (e: Exception) { return null }
         val t = Library.fold(LyricsStore.cleanTitle(title))
+        val asked = versionWords(title)
         return res.sortedBy { r ->
             var score = 0
             if (!Library.fold(r.title).contains(t.take(14))) score += 10
+            // A live, cover, remix, karaoke, sped up… that was not asked for comes last.
+            if (Td.prefs.dlAvoidVersions.value) score += 12 * (versionWords(r.title) - asked).size
             if (artist.isNotBlank() && !Library.fold(r.artist).contains(Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist))) score += 6
             if (durationSec > 0 && r.durationSec > 0) score += (kotlin.math.abs(r.durationSec - durationSec) / 4).coerceAtMost(8)
             score
@@ -203,17 +208,27 @@ object Online {
 
     // ---- Downloads ----
 
+    /** Words that make a different version of a song. */
+    private val VERSION_WORDS = listOf("live", "cover", "remix", "karaoke", "instrumental", "sped up", "speed up", "slowed",
+        "nightcore", "8d", "reverb", "acoustic", "acapella", "a cappella", "mashup", "bass boosted", "extended", "demo", "piano version")
+
+    fun versionWords(title: String): Set<String> {
+        val t = " " + Library.fold(title).replace(Regex("""[^\p{L}\p{N}]+"""), " ") + " "
+        return VERSION_WORDS.filter { t.contains(" $it ") }.toSet()
+    }
+
     /** Same song, whatever the list it comes from: added twice, it is downloaded once. */
     private fun dlKey(s: OnlineSong) = Library.fold(s.artist) + "|" + Library.fold(LyricsStore.cleanTitle(s.title))
 
-    fun download(songs: List<OnlineSong>, playlistId: Long? = null) {
+    /** Downloads [songs]; [positions] are their places in the imported playlist (same order as [songs]). */
+    fun download(songs: List<OnlineSong>, playlistId: Long? = null, positions: List<Int>? = null) {
         if (!supported || songs.isEmpty()) return
         synchronized(this) {
             val busy = HashMap<String, Long>()
             for (it in _queue.value) if (it.state == "queued" || it.state == "working") busy[dlKey(it.song)] = it.key
             val add = ArrayList<DlItem>()
-            for (song in songs) {
-                val item = DlItem(keys.getAndIncrement(), song, playlistId = playlistId)
+            for ((i, song) in songs.withIndex()) {
+                val item = DlItem(keys.getAndIncrement(), song, playlistId = playlistId, position = positions?.getOrNull(i) ?: -1)
                 val same = busy[dlKey(song)]
                 // Already waiting or downloading (from another playlist, say): not downloaded twice, but the file
                 // also goes in this playlist (in the place of this song's own address) once it is there.
@@ -227,6 +242,11 @@ object Online {
         startWorker()
     }
 
+
+    /** Pause for every download: nothing new starts and the songs downloading stop where they are. */
+    private val _paused = MutableStateFlow(false)
+    val paused: StateFlow<Boolean> get() = _paused
+
     fun control(action: String, key: Long? = null) {
         synchronized(this) {
             _queue.value = when (action) {
@@ -236,6 +256,10 @@ object Online {
                 "remove" -> _queue.value.filter { it.key != key || it.state == "working" }
                 else -> _queue.value
             }
+        }
+        when (action) {
+            "pause" -> _paused.value = true
+            "resume" -> { _paused.value = false; startWorker() }
         }
         if (action == "retry") startWorker()
     }
@@ -273,9 +297,26 @@ object Online {
             val running = mutableListOf<kotlinx.coroutines.Job>()
             try { WorkService.start(ctx, "Downloading…", 0) } catch (e: Exception) { }
             while (true) {
+                running.removeAll { !it.isActive }
+                // Paused, or waiting for Wi-Fi: nothing new starts (the songs downloading wait inside fetch).
+                val hold = when {
+                    _paused.value -> "Downloads paused"
+                    mustWaitForWifi(ctx) -> "Waiting for Wi-Fi"
+                    else -> ""
+                }
+                if (hold.isNotEmpty()) {
+                    val end = synchronized(this@Online) {
+                        if (hold == "Waiting for Wi-Fi") _queue.value = _queue.value.map { if (it.state == "queued") it.copy(msg = hold) else it }
+                        (running.isEmpty() && _queue.value.none { it.state == "queued" }).also { if (it) working = false }
+                    }
+                    if (end) { try { WorkService.stop(ctx) } catch (e: Exception) { }; break }
+                    try { WorkService.update(ctx, hold, 0) } catch (e: Exception) { }
+                    delay(if (_paused.value) 700 else 5000); continue
+                }
+                // A free place first, then the next song: a song is "working" only while it really downloads.
                 gate.acquire()
                 val next = synchronized(this@Online) {
-                    val n = _queue.value.firstOrNull { it.state == "queued" }
+                    val n = pickNext()
                     if (n != null) _queue.value = _queue.value.map { if (it.key == n.key) it.copy(state = "working", msg = "Starting") else it }
                     else {
                         running.removeAll { !it.isActive }
@@ -288,13 +329,8 @@ object Online {
                 }
                 if (next == null) {
                     gate.release()
-                    if (running.isEmpty()) break
+                    if (!working) break
                     delay(400); continue
-                }
-                // Wi-Fi only: the song waits (shown in the list) until the phone is on Wi-Fi again.
-                if (mustWaitForWifi(ctx)) {
-                    update(next.key) { it.copy(msg = "Waiting for Wi-Fi") }
-                    while (mustWaitForWifi(ctx)) { try { WorkService.update(ctx, "Waiting for Wi-Fi", 0) } catch (e: Exception) { }; delay(5000) }
                 }
                 running.add(launch {
                     try { run(ctx, next) } finally { gate.release(); placeTwins(next.key); progressNote(ctx) }
@@ -302,9 +338,25 @@ object Online {
                 progressNote(ctx)
             }
             Td.repo.scanNow()
-            // Each imported playlist that just finished: written as a .m3u8 file too.
+            // Each imported playlist that just finished: written as a .m3u8 file too (its songs keep their places).
             for (id in _queue.value.mapNotNull { it.playlistId }.distinct()) writeM3u(ctx, id)
         }
+    }
+
+    /**
+     * The next song to download. With several playlists at once, the first N playlists that still have songs to
+     * do share the places (the one with the fewest songs downloading goes first).
+     */
+    private fun pickNext(): DlItem? {
+        val q = _queue.value
+        val waiting = q.filter { it.state == "queued" }
+        if (waiting.isEmpty()) return null
+        val n = Td.prefs.dlPlaylistsAtOnce.value.coerceIn(1, 3)
+        if (n == 1) return waiting.first()
+        fun group(i: DlItem) = i.playlistId ?: -i.key
+        val groups = q.filter { it.state == "queued" || it.state == "working" }.map { group(it) }.distinct().take(n)
+        val best = groups.filter { g -> waiting.any { group(it) == g } }.minByOrNull { g -> q.count { it.state == "working" && group(it) == g } } ?: return waiting.first()
+        return waiting.first { group(it) == best }
     }
 
     private suspend fun run(ctx: Context, item: DlItem) {
@@ -314,7 +366,15 @@ object Online {
             init()
             // Already in the library? Then it is only linked (unless "download again" is chosen).
             val lib = Td.repo.library.value
-            val have = if (!p.dlSkipExisting.value) null else lib.songs.firstOrNull { Library.fold(it.title) == Library.fold(s.title) && Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) }
+            // Another version of the same title (live, remix, acoustic…, or a clearly different length) is kept apart:
+            // both are kept, as in 1.x.
+            val wanted = versionWords(s.title)
+            val have = if (!p.dlSkipExisting.value) null else lib.songs.firstOrNull {
+                Library.fold(LyricsStore.cleanTitle(it.title)) == Library.fold(LyricsStore.cleanTitle(s.title)) &&
+                    Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) &&
+                    versionWords(it.title) == wanted &&
+                    (s.durationSec <= 0 || it.durationMs <= 0 || kotlin.math.abs(it.durationMs / 1000 - s.durationSec) <= 10)
+            }
             if (have != null) {
                 placed(item, have.uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
@@ -336,18 +396,19 @@ object Online {
             }
             // Title and artist cleaned as chosen in the settings.
             s = clean(s)
-            val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url ?: throw Exception("Not found online") }
+            val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url.orEmpty() }
             update(item.key) { it.copy(msg = "Reading") }
             // YouTube sometimes answers "The page needs to be reloaded" or refuses a first try: asked again, a bit later.
             var got: StreamInfo? = null
             var last: Exception? = null
             for (wait in listOf(0L, 1500L, 4000L)) {
                 if (wait > 0) { update(item.key) { it.copy(msg = "Trying again") }; delay(wait) }
+                if (url.isEmpty()) break
                 try { got = StreamInfo.getInfo(ServiceList.YouTube, url); break } catch (e: Exception) { last = e }
             }
             // A version much longer or shorter than the song (live, extended, a video with a long intro): another one.
             val expected = s.durationSec
-            fun lengthOk(sec: Long) = !p.dlCheckLength.value || expected <= 0 || sec <= 0 || kotlin.math.abs(sec - expected) <= maxOf(15, expected / 10)
+            fun lengthOk(sec: Long) = !isPreview(sec, expected) && (!p.dlCheckLength.value || expected <= 0 || sec <= 0 || kotlin.math.abs(sec - expected) <= maxOf(15, expected / 10))
             if (got != null && !lengthOk(got.duration)) { last = Exception("Only a version of a different length was found (live, remix…)."); got = null }
             // Still refused: another upload of the same song (an other video of it, a topic channel…).
             if (got == null) {
@@ -357,10 +418,15 @@ object Online {
                     try { got = StreamInfo.getInfo(ServiceList.YouTube, o.url).takeIf { lengthOk(it.duration) }; if (got != null) break } catch (e: Exception) { last = e }
                 }
             }
-            val info = got ?: throw Exception(friendly(last))
+            // Nothing usable on YouTube Music: plain YouTube videos, then SoundCloud (as MusicFlow did).
+            if (got == null && p.dlFallback.value) {
+                update(item.key) { it.copy(msg = "Looking on other sites") }
+                got = fallback(s, url) { lengthOk(it) }
+            }
+            val info = got ?: throw Exception(if (url.isEmpty() && last == null) "Not found online" else friendly(last))
             val format = Formats.of(p.dlFormat.value)
             val best = pickStream(info, format, p.dlSource.value == "saver") ?: throw Exception("No audio for this song")
-            val srcExt = best.format?.suffix ?: "m4a"
+            val srcExt = (best.format?.suffix ?: "m4a").lowercase()
             val sourceIsOpus = best.format == MediaFormat.WEBMA_OPUS || best.format == MediaFormat.OPUS
             val tmp = File(ctx.cacheDir, "dl-${item.key}.$srcExt")
             try {
@@ -377,6 +443,9 @@ object Online {
             // YouTube's M4A is "fragmented" (for streaming): rewritten as a normal M4A, or it can sound strange in the
             // first minutes on some phones and the tags written below can break it.
             if (srcExt == "m4a") { update(item.key) { it.copy(msg = "Finishing") }; com.musicflow.play.media.Remux.fix(tmp, ctx.cacheDir) }
+            // A 30-second preview instead of the song (SoundCloud, some uploads): refused.
+            val realSec = (fileDurationMs(tmp) / 1000).toInt()
+            if (isPreview(realSec.toLong(), expected)) { tmp.delete(); throw Exception("Only a 30-second preview was found for this song.") }
 
             // Song info: title and artist, then the album, track number, year, genre and cover from Deezer.
             val title = s.title.ifBlank { info.name }
@@ -386,15 +455,20 @@ object Online {
             val dz = if (p.dlAlbumInfo.value || p.dlCover.value) try {
                 Deezer.searchTracks(title, artist, seconds).firstOrNull { it.sure }?.let { Deezer.full(it) }
             } catch (e: Exception) { null } else null
-            val album = s.album.ifBlank { if (p.dlAlbumInfo.value) dz?.album.orEmpty() else "" }
+            // Numbered in the playlist's order: the playlist is the album, its order the track numbers.
+            val numbered = p.dlNumberTracks.value && item.playlistId != null && item.position >= 0
+            val listName = if (numbered) (try { Td.db.playlists().playlist(item.playlistId!!)?.name } catch (e: Exception) { null }).orEmpty() else ""
+            val album = if (numbered && listName.isNotEmpty()) listName else s.album.ifBlank { if (p.dlAlbumInfo.value) dz?.album.orEmpty() else "" }
             val lyrics = if (p.dlLyrics.value || p.dlLrcFile.value) try {
                 LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, album, "", "", 0, 0, seconds * 1000L, "", "", 0, 0, false, 0, 0, 0))
                     .firstOrNull { it.synced || !p.lyricsSyncedOnly.value }?.toLrc()
             } catch (e: Exception) { null } else null
-            val cover = if (!p.dlCover.value) null else listOf(dz?.cover.orEmpty(),
+            // The app's one cover search (the same cover as in the player, kept on the phone), then the cover of
+            // the import, then YouTube's picture as a last resort.
+            val cover = if (!p.dlCover.value) null else (try { com.musicflow.play.media.Covers.bytes(ctx, title, artist, album, seconds) } catch (e: Exception) { null })
+                ?: listOf(dz?.cover.orEmpty(),
                     // The album's square cover rather than YouTube's 16:9 picture with black bars.
                     s.cover.takeUnless { isVideoPicture(it) }.orEmpty(),
-                    if (dz == null) com.musicflow.play.media.Covers.url(title, artist, album, seconds) else "",
                     s.cover, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty())
                 .filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { u ->
                     try { http.newCall(okhttp3.Request.Builder().url(u).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size > 1000 } else null } } catch (e: Exception) { null }
@@ -421,17 +495,22 @@ object Online {
             }
             // A WebM file that could not become .opus: saved as .webm.
             val ext = if (out === tmp && srcExt != "m4a") srcExt else outFormat.ext
-            val mime = if (out === tmp && srcExt != "m4a") "audio/webm" else outFormat.mime
+            val mime = if (out === tmp && srcExt != "m4a") (if (srcExt == "mp3") "audio/mpeg" else "audio/webm") else outFormat.mime
+            // Saturated at the source (the sound sits at the maximum): said in the list.
+            if (p.dlCheckClipping.value && note.isEmpty()) {
+                update(item.key) { it.copy(msg = "Checking the sound") }
+                if (Convert.saturated(out)) note = "Saturated sound: this upload is distorted, another version may sound better"
+            }
             try {
                 com.musicflow.play.media.Tags.apply(out, com.musicflow.play.media.TagEdit(
                     title, artist, album,
-                    if (p.dlAlbumInfo.value) dz?.albumArtist.orEmpty() else "",
+                    if (numbered && listName.isNotEmpty()) "Various Artists" else if (p.dlAlbumInfo.value) dz?.albumArtist.orEmpty() else "",
                     if (p.dlAlbumInfo.value) dz?.genre.orEmpty() else "",
                     if (p.dlAlbumInfo.value) dz?.year.orEmpty() else "",
-                    if (p.dlAlbumInfo.value && (dz?.trackNo ?: 0) > 0) dz!!.trackNo.toString() else "",
+                    if (numbered) (item.position + 1).toString() else if (p.dlAlbumInfo.value && (dz?.trackNo ?: 0) > 0) dz!!.trackNo.toString() else "",
                     if (p.dlLyrics.value) lyrics else null, cover))
             } catch (e: Throwable) { }
-            val name = fileName(title, artist) + ".$ext"
+            val name = (if (numbered) "%02d ".format(item.position + 1) else "") + fileName(title, artist) + ".$ext"
             update(item.key) { it.copy(msg = "Saving") }
             val uri = save(ctx, out, name, mime, sub)
             out.delete(); tmp.delete()
@@ -442,6 +521,36 @@ object Online {
         } catch (e: Throwable) {
             update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
         }
+    }
+
+    /** A 30-second extract (a preview) when the song is longer. */
+    private fun isPreview(sec: Long, expected: Int) = sec in 1..31 && (expected <= 0 || expected > 45)
+
+    private fun fileDurationMs(f: File): Long = try {
+        val r = android.media.MediaMetadataRetriever()
+        try { r.setDataSource(f.absolutePath); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } finally { r.release() }
+    } catch (e: Exception) { 0L }
+
+    /** The song on plain YouTube (any video), then on SoundCloud: the first one of the right length. */
+    private fun fallback(s: OnlineSong, skip: String, ok: (Long) -> Boolean): StreamInfo? {
+        val q = "${s.artist} ${s.title}".trim()
+        val t = Library.fold(LyricsStore.cleanTitle(s.title)).take(14)
+        val asked = versionWords(s.title)
+        for ((service, filter) in listOf(ServiceList.YouTube to YoutubeSearchQueryHandlerFactory.VIDEOS, ServiceList.SoundCloud to "tracks")) {
+            val items = try {
+                val ex = service.getSearchExtractor(q, listOf(filter), "")
+                ex.fetchPage()
+                ex.initialPage.items.filterIsInstance<StreamInfoItem>().take(10)
+            } catch (e: Exception) { emptyList() }
+            val good = items.filter { it.url != skip && Library.fold(it.name).contains(t) && ok(it.duration) && (versionWords(it.name) - asked).isEmpty() }
+            for (it in good.take(3)) {
+                try {
+                    val info = StreamInfo.getInfo(service, it.url)
+                    if (ok(info.duration) && info.audioStreams.any { a -> a.isUrl && a.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }) return info
+                } catch (e: Exception) { }
+            }
+        }
+        return null
     }
 
     /** The downloaded file goes in its playlist: in the place of its tdstream address, or at the end. */
@@ -609,6 +718,8 @@ object Online {
             val chunk = 1_000_000L * 4
             var last = -1
             while (pos < total) {
+                // Paused: the song waits here and goes on from where it was.
+                while (_paused.value) Thread.sleep(500)
                 val end = minOf(total - 1, pos + chunk - 1)
                 // A part that fails (a short network cut, a busy server) is asked again twice before giving up.
                 var bytes: ByteArray? = null
