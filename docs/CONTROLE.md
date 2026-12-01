@@ -3,8 +3,8 @@
 Contrôleur indépendant : ce fichier ne code rien, il compare le **code réel** de chaque PR aux demandes de Dorra
 (1er décembre 2026) et aux lignes de `docs/AUDIT-2.0.md` (PR #58). Mis à jour à chaque passage.
 
-**Dernier passage : 1er décembre 2026, 16 h 45 UTC.** `main` = **2.6.0.0** (PR #60, formats, fusionnée à 16 h 41).
-PR ouvertes : #57, #58, #59, #61, #63 (partie D), #64 (partie E).
+**Dernier passage : 1er décembre 2026, 17 h 00 UTC.** `main` = **2.7.0.0** : formats (#60, 2.6.0.0), audit (#58) et
+playlists dynamiques (#61, 2.7.0.0) fusionnés. PR ouvertes : #57 (2.7.0.1), #59 (2.7.1.0), #63 (2.7.1.0), #64 (2.7.3.0).
 
 Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de casse · ⏳ pas encore commencé.
 
@@ -13,16 +13,16 @@ Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de c
 | # | Demande (ses mots) | Où | État | Ce qui a été vérifié |
 |---|---|---|---|---|
 | 1 | « même les musiques non téléchargées, une pochette lors de la lecture » | PR #59 | 🟡 | `Rows.rememberStreamCover` + `Artwork.forStream` : la pochette d'un titre écouté en ligne est cherchée sur Deezer (titre + artiste) quand la page n'en donne pas. Les captures de Dorra (2.5.0.1, « Can You Feel It ») montrent une note de musique dans le lecteur alors que la liste Discover a la pochette : c'est bien le bug que #59 vise. **Pas encore prouvé sur téléphone** ; le test émulateur ne vérifie que la notification d'un fichier local, pas le lecteur d'un titre en streaming. |
-| 2 | « réduire le temps de recherche » | aucune | ❌ | Aucune PR ne touche la vitesse de la recherche (Search → Online). La 2.5.0.1 a seulement accéléré Explorer et les pages artiste (préchargement). **Oublié : à confier à un fil.** |
+| 2 | « réduire le temps de recherche » | PR #57 | 🟡 | Ajouté au 3e passage : résultats en ligne sans appuyer sur Entrée, recherche répétée instantanée, plus de seconde recherche au moment de lire. Pas encore fusionné ni mesuré sur téléphone. |
 | 3 | « FLAC n'est plus disponible, les autres options non plus » | PR #60 (fusionnée) | ✅ | `Convert.kt` : MP3 320/256/192/128, AAC 256, FLAC, ALAC, WAV (FFmpegKit), AAC et Opus d'origine. `Prefs.dlFormat` est enfin lu (`Online.run` → `Formats.of`). |
 | 4 | « les options cachées de la 2.0 / 1.x ont disparu » | PR #60 | 🟡 | Revenus : silences, même volume, pochette, infos d'album, .lrc, feat., majuscules, durée, déjà présent, un dossier par playlist, .m3u8, noms de fichiers, Wi-Fi seulement. **Toujours absents** : extraits de 30 s rejetés, son saturé signalé, sources de secours (YouTube Music, SoundCloud), plusieurs versions d'un titre, numérotation dans l'ordre de la playlist (le n° de piste vient de l'album Deezer, pas de la position), sélecteur de dossier Android, pause globale, conversion de fichiers existants, diagnostic. |
 | 5 | « les différents types pour optimiser le téléchargement » | PR #60 | ✅ | Taille estimée par format affichée, « Best / Data saver », fréquence 44,1 kHz ou source pour le sans perte. |
 | 6 | « pas d'image pour les musiques, c'est le point principal » | PR #59 | 🟡 | Pochette en ligne pour tout titre sans image (fichier, streaming), gardée sur le téléphone, et donnée à Android (notification, écran verrouillé, Auto, widgets). **Reste de la partie A** : Deezer seulement (pas de Spotify ni iTunes HD), pas de bouton « pochettes originales » / « corriger les albums » sur toute la bibliothèque. |
-| 7 | « playlists dynamiques, importer depuis Spotify, dans ma galerie, écouter à la file ou télécharger » | PR #61 | ✅ (sous réserve) | `Remote.kt` : une playlist importée garde tous ses titres, ceux absents du téléphone sont lus en ligne (`tdstream://`), téléchargeables en bloc ou un par un, resynchronisée avec la source. Voir conflits 💥 ci-dessous avant fusion. |
+| 7 | « playlists dynamiques, importer depuis Spotify, dans ma galerie, écouter à la file ou télécharger » | PR #61 (fusionnée, 2.7.0.0) | ✅ | `Remote.kt` : une playlist importée garde tous ses titres, ceux absents du téléphone sont lus en ligne (`tdstream://`), téléchargeables en bloc ou un par un, resynchronisée avec la source. Voir conflits 💥 ci-dessous avant fusion. |
 | 8 | « tu finis toute la refonte, tu n'oublies aucun point » | toutes | 🟡 | D (#63) et E (#64) couvrent toutes leurs lignes. A, B et C laissent encore des lignes ❌ de l'audit (voir plus bas). |
 | 9 | « corrige les bugs » | PR #57 | ✅ | Téléchargements bloqués sur « queued », streaming qui s'arrête après une pause, paroles des titres en streaming, boutons morts après arrêt du lecteur, lecture depuis le casque juste après le démarrage. |
 | 10 | « une partie = un fil, un schéma principal d'abord » | PR #58 | ✅ | `docs/AUDIT-2.0.md` : audit fichier par fichier et schéma A à E. |
-| 11 | « pas de priorités » | PR #58 | 🟡 | L'audit écrit encore « Ordre conseillé : A et B d'abord… ». À retirer pour respecter la demande. |
+| 11 | « pas de priorités » | PR #58 (fusionnée) | ✅ | L'audit dit maintenant « Aucune priorité entre les parties ». |
 
 ## Par partie (lignes de l'audit)
 
@@ -42,7 +42,7 @@ Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de c
 | feat. → artiste, majuscules | ✅ (#60) |
 | Raccourcir les noms d'album longs (réglage global) | ❌ |
 
-### B — Formats et moteur de téléchargement (PR #60, 2.6.0.0)
+### B — Formats et moteur de téléchargement (PR #60, fusionnée en 2.6.0.0)
 
 | Ligne de l'audit | État |
 |---|---|
@@ -62,7 +62,7 @@ Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de c
 | Convertir/réduire des fichiers existants | ❌ |
 | Diagnostic / nettoyage des fichiers partiels | ❌ |
 
-### C — Import et playlists dynamiques (PR #61, 2.6.0.0)
+### C — Import et playlists dynamiques (PR #61, fusionnée en 2.7.0.0)
 
 | Ligne de l'audit | État |
 |---|---|
@@ -111,23 +111,22 @@ pochette en streaming (traité par #59).
 
 ## Conflits entre les fils (à régler avant de fusionner)
 
-1. **💥 Numéros de version qui reculent ou en double.** `main` est déjà en 2.6.0.0 (#60). Toutes les PR encore
-   ouvertes ont un numéro plus petit ou identique : #57 = 2.5.0.2, #59 = 2.5.1.0, **#63 et #64 = 2.5.2.0 toutes
-   les deux**, #61 = 2.6.0.0 (déjà pris). Renumérotation proposée, dans l'ordre de fusion : #57 → 2.6.0.1 (d),
-   #59 → 2.6.1.0 (c), #63 → 2.6.2.0 (c), #64 → 2.6.3.0 (c), #61 → 2.7.0.0 (b). Chaque fil prend le numéro suivant
-   de `main` au moment où il fusionne.
-2. **💥 Toutes les PR ouvertes sont en conflit avec `main`** depuis la fusion de #60 : `CHANGELOG.md` et
-   `server/mfp_server.py` pour toutes ; `Online.kt` pour #57, #59 et #61 ; `MainActivity.kt` pour #63 et #64 (qui
-   sont aussi en conflit entre elles). Chaque fil doit fusionner `main` dans sa branche et refaire ses tests.
+1. **💥 Encore deux numéros identiques.** Après renumérotation, **#59 et #63 sont toutes les deux en 2.7.1.0**
+   (`main` = 2.7.0.0, #57 = 2.7.0.1, #64 = 2.7.3.0). Ordre proposé : #57 → 2.7.0.1, #59 → 2.7.1.0, #63 → 2.7.2.0,
+   #64 → 2.7.3.0. Chaque fil prend le numéro suivant de `main` au moment où il fusionne.
+2. **Conflits avec `main`** : à chaque fusion, les PR restantes doivent refaire la fusion de `main` et leurs tests
+   (`CHANGELOG.md`, `server/mfp_server.py` toujours ; `Online.kt`, `Rows.kt`, `NowPlaying.kt` souvent).
 3. **💥 Pochettes faites trois fois.** #59 (`Covers.kt`, Deezer, gardées sur le téléphone), #60 (`Deezer.full` au
    téléchargement, option « Cover ») et #61 (`Remote.withCovers`, Deezer) cherchent chacun la pochette à leur façon,
    aux **mêmes lignes** de `Online.run` (#59 et #60) et de `Rows.Art` / `NowPlaying` (#59 et #61). Il faut une seule
    source : `Covers` de #59, utilisée par #60 (déjà dans `main`) au téléchargement et par #61 pour les titres non téléchargés. Sinon,
-   après fusion, un titre d'une playlist dynamique sans pochette Spotify garde la note de musique (#61 n'a pas le
-   repli Deezer de #59 dans `Art`).
+   après fusion, un titre d'une playlist dynamique sans pochette Spotify garde la note de musique. **Toujours vrai
+   dans `main` (2.7.0.0)** : `Rows.Art` renvoie `null` pour un titre `tdstream://` sans adresse de pochette. #59 doit
+   brancher ce cas sur `Covers.find` en fusionnant `main`.
 4. **💥 Doublons de téléchargement vs playlists dynamiques.** #57 ignore un titre déjà en file (clé artiste + titre).
    #61 place le fichier téléchargé à la place de son `tdstream://` grâce à `song.ref`. Le même titre dans deux
    playlists dynamiques : le second est ignoré par #57, donc **jamais remplacé** dans la seconde playlist.
+   **Toujours présent** dans #57 après fusion de `main` (`Online.dlKey` ne tient pas compte de `song.ref`).
 5. **💥 File gardée entre deux sessions.** #57 retire les titres en streaming (`http…`) de la file sauvegardée ;
    #61 restaure les `tdstream://`. Compatible tel quel (préfixes différents), mais à revérifier après la fusion.
 6. **💥 Paroles des titres en ligne.** #57 (`streamSong`) ne marche que pour les adresses `http` : les titres
@@ -137,7 +136,6 @@ pochette en streaming (traité par #59).
 
 ## Ce qui manque encore (à confier)
 
-- **Vitesse de la recherche** (demande directe de Dorra, oubliée par tous).
 - Partie A : correction en lot (albums, pochettes originales, paroles), titre/artiste d'après Spotify, source
   Spotify/iTunes HD.
 - Partie B : extraits de 30 s, sources de secours, numérotation dans l'ordre, sélecteur de dossier, pause globale,
