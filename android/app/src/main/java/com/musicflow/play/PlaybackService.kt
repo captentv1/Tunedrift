@@ -86,12 +86,17 @@ class PlaybackService : MediaLibraryService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(SoundProcessor(Td.sound, Td.meter)))
                     .setEnableFloatOutput(false)
+                    // A deeper sound buffer (0.5 to 1.5 s instead of 0.25 to 0.75 s): when a song starts, the phone is busy
+                    // (cover, colors, widgets, lyrics), and big files (FLAC, hi-res) must never run dry in the first seconds.
+                    .setAudioTrackBufferSizeProvider(androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
+                        .setMinPcmBufferDurationUs(500_000).setMaxPcmBufferDurationUs(1_500_000).setPcmBufferMultiplicationFactor(6).build())
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }.setEnableDecoderFallback(true)
-        // A bigger buffer than the default for local files: the sound never stops when the phone is busy.
+        // A bigger buffer than the default for local files: the sound never stops when the phone is busy. The music
+        // starts once one second of sound is ready (no wait when a song is started).
         val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 120_000, 1_500, 3_000)
+            .setBufferDurationsMs(30_000, 120_000, 1_000, 2_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         // MP3s without a proper length header (many downloaded files): their length and seeking are computed from the
@@ -121,6 +126,12 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_note) })
         updateButtons()
         restoreQueue()
+        // Once: the songs downloaded by an older version are checked, the fragmented ones rewritten (see Remux).
+        if (!Td.prefs.sp.getBoolean("repaired_downloads_v1", false)) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val n = com.musicflow.play.media.Remux.repairDownloads(this@PlaybackService)
+            Td.prefs.sp.edit().putBoolean("repaired_downloads_v1", true).apply()
+            if (n > 0) Td.repo.scanNow()
+        }
         running = true
         tick()
         PlayerWidget.draw(this)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.0.1 — 2026-12-01 (Android)
+
+- **Fixed: downloaded songs that sounded strange in the first minutes.** YouTube sends its M4A in "fragments"
+  (made for streaming), which some phones decode badly, and writing the song's info into them could damage
+  them. Every download is now rewritten as a normal M4A (same sound, nothing re-encoded) before its info and
+  cover are written. The songs downloaded before are checked and repaired once, by themselves, at the next start.
+- A download whose server ignored the parts asked for is downloaded again in one go (never a mix of pieces).
+- **Fixed: a strange sound in the first seconds of some songs (FLAC, hi-res).** The sound buffer is twice as
+  deep (0.5 to 1.5 s): when a song starts the phone is busy (cover, colors, widgets, lyrics) and big files could
+  run dry for a moment. The tests now play a hi-res FLAC (24 bits, 96 kHz) and a fragmented M4A too.
+
 ## 2.4.0.0 — 2026-12-01 (Android)
 
 Everything of the 1.x versions that the native app had lost is back.

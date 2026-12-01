@@ -213,6 +213,9 @@ object Online {
             val ext = best.format?.suffix ?: "m4a"
             val tmp = File(ctx.cacheDir, "dl-${item.key}.$ext")
             fetch(best.content, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
+            // YouTube's M4A is "fragmented" (for streaming): rewritten as a normal M4A, or it can sound strange in the
+            // first minutes on some phones and the tags written below can break it.
+            if (ext == "m4a") { update(item.key) { it.copy(msg = "Finishing") }; com.musicflow.play.media.Remux.fix(tmp, ctx.cacheDir) }
             // Song info, cover and lyrics, written into the file.
             val title = s.title.ifBlank { info.name }
             val artist = s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") }
@@ -248,8 +251,21 @@ object Online {
 
     private fun safe(s: String) = s.replace(Regex("""[\\/:*?"<>|]"""), " ").replace(Regex("\\s+"), " ").trim().take(150)
 
+    private class RangeIgnored : Exception("range")
+
     /** Downloads in parts (YouTube slows down one long request). */
     private fun fetch(url: String, out: File, progress: (Int) -> Unit) {
+        try { fetchParts(url, out, progress) } catch (e: RangeIgnored) {
+            out.outputStream().use { o ->
+                http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", UA).build()).execute().use { r ->
+                    if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
+                    r.body!!.byteStream().copyTo(o)
+                }
+            }
+        }
+    }
+
+    private fun fetchParts(url: String, out: File, progress: (Int) -> Unit) {
         val head = http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=0-0").header("User-Agent", UA).build()).execute()
         val total = head.use { r -> r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: r.body?.contentLength() ?: -1L }
         out.outputStream().use { o ->
@@ -267,6 +283,9 @@ object Online {
                 val end = minOf(total - 1, pos + chunk - 1)
                 http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", UA).build()).execute().use { r ->
                     if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
+                    // A server that ignores the range sends the whole file again: written as it is, the song would
+                    // be a mix of pieces. Then it is downloaded in one go instead.
+                    if (r.code != 206) throw RangeIgnored()
                     val bytes = r.body!!.bytes()
                     o.write(bytes)
                     pos += bytes.size
