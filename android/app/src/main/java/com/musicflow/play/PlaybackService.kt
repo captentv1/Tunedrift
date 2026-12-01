@@ -580,6 +580,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun runCommand(cmd: String) {
         val lib = Td.repo.library.value
+        android.util.Log.i("TdCmd", "$cmd: state=${player.playbackState} index=${player.currentMediaItemIndex}/${player.mediaItemCount} at=${player.currentPosition}/${player.duration} playWhenReady=${player.playWhenReady}")
         fun start(list: List<Song>, shuffled: Boolean) {
             if (list.isEmpty()) return
             player.shuffleModeEnabled = shuffled
