@@ -27,6 +27,7 @@ import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.images.ArtworkFactory
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
@@ -264,40 +265,51 @@ object Online {
                     if (running.isEmpty()) break
                     delay(400); continue
                 }
+                // Wi-Fi only: the song waits (shown in the list) until the phone is on Wi-Fi again.
+                if (mustWaitForWifi(ctx)) {
+                    update(next.key) { it.copy(msg = "Waiting for Wi-Fi") }
+                    while (mustWaitForWifi(ctx)) { try { WorkService.update(ctx, "Waiting for Wi-Fi", 0) } catch (e: Exception) { }; delay(5000) }
+                }
                 running.add(launch {
                     try { run(ctx, next) } finally { gate.release(); progressNote(ctx) }
                 })
                 progressNote(ctx)
             }
             Td.repo.scanNow()
+            // Each imported playlist that just finished: written as a .m3u8 file too.
+            for (id in _queue.value.mapNotNull { it.playlistId }.distinct()) writeM3u(ctx, id)
         }
     }
 
     private suspend fun run(ctx: Context, item: DlItem) {
-        val s = item.song
+        val p = Td.prefs
+        var s = item.song
         try {
             init()
-            // Already in the library? Then it is only linked.
+            // Already in the library? Then it is only linked (unless "download again" is chosen).
             val lib = Td.repo.library.value
-            val have = lib.songs.firstOrNull { Library.fold(it.title) == Library.fold(s.title) && Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) }
+            val have = if (!p.dlSkipExisting.value) null else lib.songs.firstOrNull { Library.fold(it.title) == Library.fold(s.title) && Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) }
             if (have != null) {
                 item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(have.uri)) }
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
                 return
             }
+            val sub = subfolder(item.playlistId)
             if (s.id.startsWith("pc:")) {
                 // A song of a computer's Tunedrift: the file itself, with its tags and cover, copied over Wi-Fi.
                 val ext = s.ext.ifEmpty { "mp3" }.lowercase()
                 val tmp = File(ctx.cacheDir, "dl-${item.key}.$ext")
                 fetch(s.url, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
                 val mime = when (ext) { "mp3" -> "audio/mpeg"; "m4a", "aac", "mp4" -> "audio/mp4"; "flac" -> "audio/flac"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"; else -> "audio/*" }
-                val uri = save(ctx, tmp, safe("${s.artist} - ${s.title}".trim(' ', '-')) + ".$ext", mime)
+                val uri = save(ctx, tmp, fileName(s.title, s.artist) + ".$ext", mime, sub)
                 tmp.delete()
                 item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
-            Td.repo.scanNow()
+                Td.repo.scanNow()
                 return
             }
+            // Title and artist cleaned as chosen in the settings.
+            s = clean(s)
             val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url ?: throw Exception("Not found online") }
             update(item.key) { it.copy(msg = "Reading") }
             // YouTube sometimes answers "The page needs to be reloaded" or refuses a first try: asked again, a bit later.
@@ -307,20 +319,24 @@ object Online {
                 if (wait > 0) { update(item.key) { it.copy(msg = "Trying again") }; delay(wait) }
                 try { got = StreamInfo.getInfo(ServiceList.YouTube, url); break } catch (e: Exception) { last = e }
             }
+            // A version much longer or shorter than the song (live, extended, a video with a long intro): another one.
+            val expected = s.durationSec
+            fun lengthOk(sec: Long) = !p.dlCheckLength.value || expected <= 0 || sec <= 0 || kotlin.math.abs(sec - expected) <= maxOf(15, expected / 10)
+            if (got != null && !lengthOk(got.duration)) { last = Exception("Only a version of a different length was found (live, remix…)."); got = null }
             // Still refused: another upload of the same song (an other video of it, a topic channel…).
             if (got == null) {
-                val others = try { search("${s.artist} ${s.title}".trim(), 6).filter { it.url != url && it.url.isNotEmpty() && (s.durationSec <= 0 || it.durationSec <= 0 || kotlin.math.abs(it.durationSec - s.durationSec) <= 8) } } catch (e: Exception) { emptyList() }
+                val others = try { search("${s.artist} ${s.title}".trim(), 8).filter { it.url != url && it.url.isNotEmpty() && lengthOk(it.durationSec.toLong()) } } catch (e: Exception) { emptyList() }
                 for (o in others.take(3)) {
                     update(item.key) { it.copy(msg = "Trying another version") }
-                    try { got = StreamInfo.getInfo(ServiceList.YouTube, o.url); break } catch (e: Exception) { last = e }
+                    try { got = StreamInfo.getInfo(ServiceList.YouTube, o.url).takeIf { lengthOk(it.duration) }; if (got != null) break } catch (e: Exception) { last = e }
                 }
             }
             val info = got ?: throw Exception(friendly(last))
-            val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
-            val best = streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate }
-                ?: streams.maxByOrNull { it.averageBitrate } ?: throw Exception("No audio for this song")
-            val ext = best.format?.suffix ?: "m4a"
-            val tmp = File(ctx.cacheDir, "dl-${item.key}.$ext")
+            val format = Formats.of(p.dlFormat.value)
+            val best = pickStream(info, format, p.dlSource.value == "saver") ?: throw Exception("No audio for this song")
+            val srcExt = best.format?.suffix ?: "m4a"
+            val sourceIsOpus = best.format == MediaFormat.WEBMA_OPUS || best.format == MediaFormat.OPUS
+            val tmp = File(ctx.cacheDir, "dl-${item.key}.$srcExt")
             try {
                 fetch(best.content, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
             } catch (e: Exception) {
@@ -328,46 +344,188 @@ object Online {
                 // download starts again.
                 update(item.key) { it.copy(msg = "Trying again", pct = 0) }
                 delay(1500)
-                val again = StreamInfo.getInfo(ServiceList.YouTube, info.url).audioStreams
-                    .filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP && it.format?.suffix == ext }
-                    .maxByOrNull { it.averageBitrate } ?: throw e
+                val again = pickStream(StreamInfo.getInfo(ServiceList.YouTube, info.url), format, p.dlSource.value == "saver")
+                    ?.takeIf { it.format == best.format } ?: throw e
                 fetch(again.content, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
             }
             // YouTube's M4A is "fragmented" (for streaming): rewritten as a normal M4A, or it can sound strange in the
             // first minutes on some phones and the tags written below can break it.
-            if (ext == "m4a") { update(item.key) { it.copy(msg = "Finishing") }; com.musicflow.play.media.Remux.fix(tmp, ctx.cacheDir) }
-            // Song info, cover and lyrics, written into the file.
+            if (srcExt == "m4a") { update(item.key) { it.copy(msg = "Finishing") }; com.musicflow.play.media.Remux.fix(tmp, ctx.cacheDir) }
+
+            // Song info: title and artist, then the album, track number, year, genre and cover from Deezer.
             val title = s.title.ifBlank { info.name }
             val artist = s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") }
-            val lyrics = if (Td.prefs.dlLyrics.value) try {
-                LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, s.album, "", "", 0, 0, (s.durationSec.takeIf { it > 0 } ?: info.duration.toInt()) * 1000L, "", "", 0, 0, false, 0, 0, 0))
-                    .firstOrNull { it.synced || !Td.prefs.lyricsSyncedOnly.value }?.toLrc()
+            val seconds = s.durationSec.takeIf { it > 0 } ?: info.duration.toInt()
+            update(item.key) { it.copy(msg = "Song info") }
+            val dz = if (p.dlAlbumInfo.value || p.dlCover.value) try {
+                Deezer.searchTracks(title, artist, seconds).firstOrNull { it.sure }?.let { Deezer.full(it) }
             } catch (e: Exception) { null } else null
-            val coverUrl = s.cover.ifEmpty { info.thumbnails.maxByOrNull { it.height }?.url.orEmpty() }
-            val cover = try { if (coverUrl.isNotEmpty()) http.newCall(okhttp3.Request.Builder().url(coverUrl).build()).execute().use { it.body?.bytes() } else null } catch (e: Exception) { null }
-            try {
-                val af = AudioFileIO.read(tmp)
-                val tag = af.tagOrCreateAndSetDefault
-                tag.setField(FieldKey.TITLE, title)
-                tag.setField(FieldKey.ARTIST, artist)
-                if (s.album.isNotBlank()) tag.setField(FieldKey.ALBUM, s.album)
-                if (lyrics != null) tag.setField(FieldKey.LYRICS, lyrics)
-                if (cover != null) {
-                    val art = ArtworkFactory.getNew(); art.binaryData = cover; art.mimeType = "image/jpeg"; art.pictureType = 3
-                    tag.setField(art)
+            val album = s.album.ifBlank { if (p.dlAlbumInfo.value) dz?.album.orEmpty() else "" }
+            val lyrics = if (p.dlLyrics.value || p.dlLrcFile.value) try {
+                LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, album, "", "", 0, 0, seconds * 1000L, "", "", 0, 0, false, 0, 0, 0))
+                    .firstOrNull { it.synced || !p.lyricsSyncedOnly.value }?.toLrc()
+            } catch (e: Exception) { null } else null
+            val cover = if (!p.dlCover.value) null else listOf(dz?.cover.orEmpty(), s.cover, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty())
+                .filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { u ->
+                    try { http.newCall(okhttp3.Request.Builder().url(u).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size > 1000 } else null } } catch (e: Exception) { null }
                 }
-                af.commit()
+
+            // The format chosen: converted with FFmpeg (or only put into an .opus file). If that fails the song is
+            // kept in its original format, never lost.
+            var out = tmp
+            var outFormat = Formats.of(if (srcExt == "m4a") "m4a" else "opus")
+            var note = ""
+            val opts = Convert.Options(format, p.dlSampleRate.value, p.dlTrimSilence.value, p.dlSameLoudness.value,
+                mapOf("title" to title, "artist" to artist, "album" to album), sourceIsOpus)
+            val needed = format.converted || format.id == "opus" || (format.id == "m4a" && srcExt != "m4a")
+            if (needed) {
+                update(item.key) { it.copy(msg = if (opts.reencode) "Converting to ${format.label}" else "Finishing") }
+                val target = if (format.id == "m4a" && srcExt != "m4a") Formats.of("aac-256") else format
+                val conv = File(ctx.cacheDir, "dl-${item.key}-out.${target.ext}")
+                if (Convert.run(tmp, conv, Convert.Options(target, opts.sampleRate, opts.trimSilence, opts.sameLoudness, opts.tags, sourceIsOpus))) {
+                    tmp.delete(); out = conv; outFormat = target
+                } else {
+                    conv.delete()
+                    note = "Kept as ${outFormat.label}: the conversion did not work on this phone"
+                }
+            }
+            // A WebM file that could not become .opus: saved as .webm.
+            val ext = if (out === tmp && srcExt != "m4a") srcExt else outFormat.ext
+            val mime = if (out === tmp && srcExt != "m4a") "audio/webm" else outFormat.mime
+            try {
+                com.musicflow.play.media.Tags.apply(out, com.musicflow.play.media.TagEdit(
+                    title, artist, album,
+                    if (p.dlAlbumInfo.value) dz?.albumArtist.orEmpty() else "",
+                    if (p.dlAlbumInfo.value) dz?.genre.orEmpty() else "",
+                    if (p.dlAlbumInfo.value) dz?.year.orEmpty() else "",
+                    if (p.dlAlbumInfo.value && (dz?.trackNo ?: 0) > 0) dz!!.trackNo.toString() else "",
+                    if (p.dlLyrics.value) lyrics else null, cover))
             } catch (e: Throwable) { }
-            val name = safe("$artist - $title") + ".$ext"
-            val uri = save(ctx, tmp, name, if (ext == "m4a") "audio/mp4" else "audio/webm")
-            tmp.delete()
-            if (lyrics != null) try { File(Environment.getExternalStorageDirectory(), Td.prefs.dlFolder.value + "/" + name.substringBeforeLast('.') + ".lrc").writeText(lyrics) } catch (e: Exception) { }
+            val name = fileName(title, artist) + ".$ext"
+            update(item.key) { it.copy(msg = "Saving") }
+            val uri = save(ctx, out, name, mime, sub)
+            out.delete(); tmp.delete()
+            if (lyrics != null && p.dlLrcFile.value) writeText(ctx, sub, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
             item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
-            update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
+            update(item.key) { it.copy(state = "done", pct = 100, msg = note, uri = uri) }
             Td.repo.scanNow()
         } catch (e: Throwable) {
             update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
         }
+    }
+
+    /** The stream to download: the one the format needs, the best (or the smallest, to save data). */
+    private fun pickStream(info: StreamInfo, format: Formats.Format, saver: Boolean): org.schabi.newpipe.extractor.stream.AudioStream? {
+        val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
+        if (streams.isEmpty()) return null
+        fun List<org.schabi.newpipe.extractor.stream.AudioStream>.pick() = if (saver) minByOrNull { it.averageBitrate } else maxByOrNull { it.averageBitrate }
+        val opus = streams.filter { it.format == MediaFormat.WEBMA_OPUS || it.format == MediaFormat.OPUS }
+        val aac = streams.filter { it.format?.suffix == "m4a" }
+        return when {
+            format.id == "m4a" -> aac.pick() ?: streams.pick()
+            format.id == "opus" -> opus.pick() ?: streams.pick()
+            // Converted: from the best sound there is (usually Opus ~160 kbps), or the smallest in data saver.
+            else -> streams.pick()
+        }
+    }
+
+    /** Title and artist as chosen: "(feat. X)" moved to the artist, TITLES IN CAPITALS fixed. */
+    private fun clean(s: OnlineSong): OnlineSong {
+        var title = s.title
+        var artist = s.artist
+        if (Td.prefs.dlFeatToArtist.value) {
+            val m = Regex("""\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)[)\]]""", RegexOption.IGNORE_CASE).find(title)
+            if (m != null) {
+                title = title.removeRange(m.range).trim()
+                val guests = m.groupValues[1].trim()
+                if (artist.isNotBlank() && !Library.fold(artist).contains(Library.fold(guests))) artist = "$artist, $guests"
+            }
+        }
+        if (Td.prefs.dlFixCase.value) { title = fixCase(title); artist = fixCase(artist) }
+        return s.copy(title = title, artist = artist)
+    }
+
+    private fun fixCase(t: String): String {
+        val letters = t.filter { it.isLetter() }
+        if (letters.length < 3 || (letters != letters.uppercase() && letters != letters.lowercase())) return t
+        val small = setOf("a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "for", "de", "la", "le", "les", "et", "du", "des")
+        return t.lowercase().split(' ').mapIndexed { i, w -> if (i > 0 && w in small) w else w.replaceFirstChar { it.titlecase() } }.joinToString(" ")
+    }
+
+    private fun fileName(title: String, artist: String): String = safe(when (Td.prefs.dlNaming.value) {
+        "title-artist" -> if (artist.isBlank()) title else "$title - $artist"
+        "title" -> title
+        else -> if (artist.isBlank()) title else "$artist - $title"
+    })
+
+    /** The folder of an imported playlist inside the download folder ("" when the option is off). */
+    private suspend fun subfolder(playlistId: Long?): String {
+        if (playlistId == null || !Td.prefs.dlSubfolders.value) return ""
+        val name = try { Td.db.playlists().playlist(playlistId)?.name } catch (e: Exception) { null } ?: return ""
+        return safe(name).trim('.', ' ')
+    }
+
+    private fun folderOf(sub: String): String {
+        val root = Td.prefs.dlFolder.value.trim('/').ifEmpty { "Music/Tunedrift" }
+        return if (sub.isEmpty()) root else "$root/$sub"
+    }
+
+    /** A small text file (.lrc, .m3u8) in the download folder: directly, or through Android's media store. */
+    private fun writeText(ctx: Context, sub: String, name: String, mime: String, text: String) {
+        val folder = folderOf(sub)
+        try {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStorageDirectory(), folder).apply { mkdirs() }
+            File(dir, name).writeText(text)
+            return
+        } catch (e: Exception) { }
+        if (Build.VERSION.SDK_INT < 29) return
+        try {
+            val cv = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/")
+            }
+            val uri = ctx.contentResolver.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: return
+            ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) }
+        } catch (e: Exception) { }
+    }
+
+    /** The playlist as a .m3u8 file next to its songs, so other music apps see it too. */
+    private suspend fun writeM3u(ctx: Context, playlistId: Long) {
+        if (!Td.prefs.dlM3u.value) return
+        try {
+            val row = Td.db.playlists().playlist(playlistId) ?: return
+            val sub = subfolder(playlistId)
+            @Suppress("DEPRECATION")
+            val base = File(Environment.getExternalStorageDirectory(), folderOf(sub)).absolutePath
+            val lines = ArrayList<String>()
+            lines += "#EXTM3U"
+            lines += "#PLAYLIST:${row.name}"
+            val songs = Td.repo.library.value.songs.associateBy { it.uri }
+            for (it in Td.db.playlists().items(playlistId).sortedBy { it.position }) {
+                val song = songs[it.uri]
+                val path = song?.path?.takeIf { p -> p.startsWith("/") } ?: pathOf(ctx, it.uri) ?: continue
+                if (song != null) lines += "#EXTINF:${song.durationMs / 1000},${song.artist} - ${song.title}"
+                lines += if (path.startsWith("$base/")) path.removePrefix("$base/") else path
+            }
+            if (lines.size > 2) writeText(ctx, sub, safe(row.name) + ".m3u8", "audio/x-mpegurl", lines.joinToString("\n") + "\n")
+        } catch (e: Exception) { }
+    }
+
+    private fun pathOf(ctx: Context, uri: String): String? {
+        if (uri.startsWith("/")) return uri
+        return try {
+            @Suppress("DEPRECATION")
+            ctx.contentResolver.query(android.net.Uri.parse(uri), arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        } catch (e: Exception) { null }
+    }
+
+    /** Wi-Fi only: true while the phone is on mobile data (or a metered hotspot). */
+    private fun mustWaitForWifi(ctx: Context): Boolean {
+        if (!Td.prefs.dlWifiOnly.value) return false
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        return cm.isActiveNetworkMetered
     }
 
     /** A message a person understands, instead of the extractor's. */
@@ -442,8 +600,8 @@ object Online {
     }
 
     /** Into the music folder of the phone (Music/Tunedrift by default), seen at once by every music app. */
-    private fun save(ctx: Context, file: File, name: String, mime: String): String {
-        val folder = Td.prefs.dlFolder.value.trim('/').ifEmpty { "Music/Tunedrift" }
+    private fun save(ctx: Context, file: File, name: String, mime: String, sub: String = ""): String {
+        val folder = folderOf(sub)
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, name)
