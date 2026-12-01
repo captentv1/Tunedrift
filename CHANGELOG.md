@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.5.0.2 — 2026-12-01 (Android)
+
+- **Fixed: downloads stuck on "queued".** A song added just as the previous downloads ended was never started.
+  Only the songs really downloading show "Starting" now (the others wait as queued, up to the "at once" setting),
+  the same song added twice is downloaded once, and a piece of a download that fails (a short network cut, a busy
+  server) is asked again; when YouTube's address expires halfway, a fresh one is taken and the download restarts.
+- **Fixed: songs played without downloading stopping after a pause.** Their address expires after a few hours:
+  a fresh one is asked and the song goes on at the same second, instead of an error.
+- **Lyrics for songs played without downloading,** synced like the others (found by title, artist and length).
+- **Fixed: buttons doing nothing** after Android stopped the player in the background: the app connects again
+  at the next tap.
+- **Fixed: Play on headphones, a car or the lock screen with the app closed** did nothing right after the phone
+  started (the library was not read yet): the last queue comes back, or all the songs shuffled.
+- The queue kept between sessions skips the songs played from the internet (their address does not last) and
+  comes back on the right song even when a song of it was deleted. Songs played from the internet no longer add
+  "unknown" entries to the statistics.
+
 ## 2.5.0.1 — 2026-12-01 (Android)
 
 - **Songs played without downloading show their cover** in the player, the bar, car mode and the notification,

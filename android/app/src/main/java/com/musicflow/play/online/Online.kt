@@ -149,6 +149,9 @@ object Online {
     }
 
     private val streamCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /** The address of this song stopped working (expired, refused): the next [stream] asks YouTube again. */
+    fun forgetStream(title: String, artist: String) { streamCache.remove("${artist.lowercase()}|${title.lowercase()}") }
     private val streamJobs = HashMap<String, kotlinx.coroutines.Deferred<String>>()
 
     /** Looks for the first songs of a list in the background, so a tap on them plays at once. */
@@ -176,19 +179,29 @@ object Online {
 
     // ---- Downloads ----
 
+    /** Same song, whatever the list it comes from: added twice, it is downloaded once. */
+    private fun dlKey(s: OnlineSong) = Library.fold(s.artist) + "|" + Library.fold(LyricsStore.cleanTitle(s.title))
+
     fun download(songs: List<OnlineSong>, playlistId: Long? = null) {
         if (!supported || songs.isEmpty()) return
-        _queue.value = _queue.value + songs.map { DlItem(keys.getAndIncrement(), it, playlistId = playlistId) }
+        synchronized(this) {
+            val busy = _queue.value.filter { it.state == "queued" || it.state == "working" }.map { dlKey(it.song) }.toHashSet()
+            val add = songs.filter { busy.add(dlKey(it)) }
+            if (add.isEmpty()) return
+            _queue.value = _queue.value + add.map { DlItem(keys.getAndIncrement(), it, playlistId = playlistId) }
+        }
         startWorker()
     }
 
     fun control(action: String, key: Long? = null) {
-        _queue.value = when (action) {
-            "retry" -> _queue.value.map { if ((key == null || it.key == key) && it.state in setOf("error", "stopped")) it.copy(state = "queued", msg = "", pct = 0) else it }
-            "stop" -> _queue.value.map { if ((key == null || it.key == key) && it.state == "queued") it.copy(state = "stopped", msg = "Stopped") else it }
-            "clear" -> _queue.value.filter { it.state == "queued" || it.state == "working" }
-            "remove" -> _queue.value.filter { it.key != key || it.state == "working" }
-            else -> _queue.value
+        synchronized(this) {
+            _queue.value = when (action) {
+                "retry" -> _queue.value.map { if ((key == null || it.key == key) && it.state in setOf("error", "stopped")) it.copy(state = "queued", msg = "", pct = 0) else it }
+                "stop" -> _queue.value.map { if ((key == null || it.key == key) && it.state == "queued") it.copy(state = "stopped", msg = "Stopped") else it }
+                "clear" -> _queue.value.filter { it.state == "queued" || it.state == "working" }
+                "remove" -> _queue.value.filter { it.key != key || it.state == "working" }
+                else -> _queue.value
+            }
         }
         if (action == "retry") startWorker()
     }
@@ -197,28 +210,47 @@ object Online {
         synchronized(this) { _queue.value = _queue.value.map { if (it.key == key) change(it) else it } }
     }
 
+    /** True while the worker runs; changed only under the lock, so a song added as it ends is never left waiting. */
+    private var working = false
+
+    private fun progressNote(ctx: Context) {
+        val q = _queue.value
+        val done = q.count { it.state !in setOf("queued", "working") }
+        try { WorkService.update(ctx, "Downloading: $done / ${q.size}", if (q.isEmpty()) 0 else done * 100 / q.size) } catch (e: Exception) { }
+    }
+
     private fun startWorker() {
-        if (worker?.isActive == true) return
+        synchronized(this) { if (working) return; working = true }
         worker = scope.launch {
             val ctx = Td.app
+            // At most "at once" songs download together; the others wait as "queued" (not all shown as starting).
             val gate = Semaphore(Td.prefs.dlParallel.value.coerceIn(1, 4))
             val running = mutableListOf<kotlinx.coroutines.Job>()
             try { WorkService.start(ctx, "Downloading…", 0) } catch (e: Exception) { }
             while (true) {
+                gate.acquire()
                 val next = synchronized(this@Online) {
-                    _queue.value.firstOrNull { it.state == "queued" }?.also { n -> _queue.value = _queue.value.map { if (it.key == n.key) it.copy(state = "working", msg = "Starting") else it } }
+                    val n = _queue.value.firstOrNull { it.state == "queued" }
+                    if (n != null) _queue.value = _queue.value.map { if (it.key == n.key) it.copy(state = "working", msg = "Starting") else it }
+                    else {
+                        running.removeAll { !it.isActive }
+                        if (running.isEmpty()) {
+                            working = false
+                            try { WorkService.stop(ctx) } catch (e: Exception) { }
+                        }
+                    }
+                    n
                 }
                 if (next == null) {
-                    running.removeAll { !it.isActive }
+                    gate.release()
                     if (running.isEmpty()) break
-                    delay(500); continue
+                    delay(400); continue
                 }
-                running.add(launch { gate.withPermit { run(ctx, next) } })
-                val q = _queue.value
-                val done = q.count { it.state !in setOf("queued", "working") }
-                try { WorkService.update(ctx, "Downloading: $done / ${q.size}", if (q.isEmpty()) 0 else done * 100 / q.size) } catch (e: Exception) { }
+                running.add(launch {
+                    try { run(ctx, next) } finally { gate.release(); progressNote(ctx) }
+                })
+                progressNote(ctx)
             }
-            try { WorkService.stop(ctx) } catch (e: Exception) { }
             Td.repo.scanNow()
         }
     }
@@ -271,7 +303,18 @@ object Online {
                 ?: streams.maxByOrNull { it.averageBitrate } ?: throw Exception("No audio for this song")
             val ext = best.format?.suffix ?: "m4a"
             val tmp = File(ctx.cacheDir, "dl-${item.key}.$ext")
-            fetch(best.content, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
+            try {
+                fetch(best.content, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
+            } catch (e: Exception) {
+                // The address of the sound expires or gets refused halfway: a fresh one is asked once, and the
+                // download starts again.
+                update(item.key) { it.copy(msg = "Trying again", pct = 0) }
+                delay(1500)
+                val again = StreamInfo.getInfo(ServiceList.YouTube, info.url).audioStreams
+                    .filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP && it.format?.suffix == ext }
+                    .maxByOrNull { it.averageBitrate } ?: throw e
+                fetch(again.content, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
+            }
             // YouTube's M4A is "fragmented" (for streaming): rewritten as a normal M4A, or it can sound strange in the
             // first minutes on some phones and the tags written below can break it.
             if (ext == "m4a") { update(item.key) { it.copy(msg = "Finishing") }; com.musicflow.play.media.Remux.fix(tmp, ctx.cacheDir) }
@@ -353,16 +396,27 @@ object Online {
             var last = -1
             while (pos < total) {
                 val end = minOf(total - 1, pos + chunk - 1)
-                http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", UA).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
-                    // A server that ignores the range sends the whole file again: written as it is, the song would
-                    // be a mix of pieces. Then it is downloaded in one go instead.
-                    if (r.code != 206) throw RangeIgnored()
-                    val bytes = r.body!!.bytes()
-                    o.write(bytes)
-                    pos += bytes.size
-                    if (bytes.isEmpty()) throw Exception("Download cut")
+                // A part that fails (a short network cut, a busy server) is asked again twice before giving up.
+                var bytes: ByteArray? = null
+                for (attempt in 0..2) {
+                    try {
+                        http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", UA).build()).execute().use { r ->
+                            if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
+                            // A server that ignores the range sends the whole file again: written as it is, the song
+                            // would be a mix of pieces. Then it is downloaded in one go instead.
+                            if (r.code != 206) throw RangeIgnored()
+                            bytes = r.body!!.bytes()
+                        }
+                        break
+                    } catch (e: RangeIgnored) { throw e } catch (e: Exception) {
+                        if (attempt == 2) throw e
+                        Thread.sleep(1000L * (attempt + 1))
+                    }
                 }
+                val b = bytes ?: throw Exception("Download cut")
+                if (b.isEmpty()) throw Exception("Download cut")
+                o.write(b)
+                pos += b.size
                 val pct = (pos * 100 / total).toInt()
                 if (pct != last) { last = pct; progress(pct) }
             }
