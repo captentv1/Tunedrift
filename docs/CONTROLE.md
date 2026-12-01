@@ -3,13 +3,12 @@
 Contrôleur indépendant : ce fichier ne code rien, il compare le **code réel** de chaque PR aux demandes de Dorra
 (1er décembre 2026) et aux lignes de `docs/AUDIT-2.0.md` (PR #58). Mis à jour à chaque passage.
 
-**Dernier passage : 1er décembre 2026, 17 h 25 UTC.** `main` = **2.7.0.1** : formats (#60), audit (#58), playlists
-dynamiques (#61) et bugs + recherche plus rapide (#57) fusionnés. PR ouvertes : #59 (2.7.1.0), #63 (2.7.1.0), #64 (2.7.3.0).
+**Dernier passage : 1er décembre 2026, 17 h 50 UTC.** `main` = **2.7.2.0** : formats (#60), audit (#58), playlists
+dynamiques (#61), bugs + recherche plus rapide (#57), tests émulateur fiables (#66, 2.7.0.2) et bibliothèque (#63)
+fusionnés. PR ouvertes : #59 pochettes (2.7.3.0), #64 lecture (2.7.1.0), #65 fin de la partie B (2.7.4.0).
 
-> **💥 `main` 2.7.0.0 a échoué au test émulateur** (« song 2 plays » : le premier « titre suivant » après « tout
-> lire en aléatoire » ne joue pas dans les 4 s). La publication de l'APK 2.7.0.0 a donc été **sautée**. Le même
-> test passait sur 2.6.0.0. Le changement suspect est la PR #61 (lecteur passé par `ResolvingDataSource` +
-> `prefetchNext`). Il échoue aussi sur les PR fusionnées avec ce `main` (#62, #60 relancée). À vérifier sur 2.7.0.1.
+> Le test émulateur « song 2 plays » qui faisait échouer 2.7.0.0 et 2.7.0.1 est réglé par #66 (2.7.0.2, « Lecture relance
+> une file terminée, tests émulateur fiables ») : le run de `main` dc97250 passe tous les tests.
 
 Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de casse · ⏳ pas encore commencé.
 
@@ -31,7 +30,7 @@ Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de c
 
 ## Par partie (lignes de l'audit)
 
-### A — Pochettes et infos des fichiers (PR #59, 2.5.1.0, et une part dans #60)
+### A — Pochettes et infos des fichiers (PR #59, ouverte en 2.7.3.0, et une part dans #60)
 
 | Ligne de l'audit | État |
 |---|---|
@@ -47,7 +46,9 @@ Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de c
 | feat. → artiste, majuscules | ✅ (#60) |
 | Raccourcir les noms d'album longs (réglage global) | ❌ |
 
-### B — Formats et moteur de téléchargement (PR #60, fusionnée en 2.6.0.0)
+### B — Formats et moteur de téléchargement (PR #60, fusionnée en 2.6.0.0 ; PR #65 ouverte pour le reste)
+
+Les lignes ❌ ci-dessous sont toutes annoncées par #65 (2.7.4.0) ; elles passeront ✅ à sa fusion.
 
 | Ligne de l'audit | État |
 |---|---|
@@ -81,7 +82,7 @@ Légende : ✅ fait · 🟡 partiel · ❌ oublié · 💥 cassé ou risque de c
 | Playlists populaires d'Explorer, recherche dans une catégorie | ❌ |
 | Transfert vers Spotify / YouTube | ❌ |
 
-### D — Bibliothèque et listes (PR #63)
+### D — Bibliothèque et listes (PR #63, fusionnée en 2.7.2.0)
 
 | Ligne de l'audit | État |
 |---|---|
@@ -108,43 +109,32 @@ Toutes les lignes D de l'audit sont couvertes. Pas encore testé sur téléphone
 
 Toutes les lignes E de l'audit sont couvertes. Pas encore testé sur téléphone.
 
-### Bugs (PR #57, 2.5.0.2)
+### Bugs (PR #57, fusionnée en 2.7.0.1)
 
 ✅ Les correctifs annoncés sont dans le code (`Online.enqueue` sous verrou, `refreshStream`, `streamSong`,
 `MediaController.Listener.onDisconnected`). Reste un bug vu sur les captures et non traité ici : le lecteur sans
 pochette en streaming (traité par #59).
 
-## Conflits entre les fils (à régler avant de fusionner)
+## Conflits entre les fils
 
-1. **💥 Encore deux numéros identiques.** Après renumérotation, **#59 et #63 sont toutes les deux en 2.7.1.0**
-   (`main` = 2.7.0.0, #57 = 2.7.0.1, #64 = 2.7.3.0). Ordre proposé : #57 → 2.7.0.1, #59 → 2.7.1.0, #63 → 2.7.2.0,
-   #64 → 2.7.3.0. Chaque fil prend le numéro suivant de `main` au moment où il fusionne.
-2. **Conflits avec `main`** : à chaque fusion, les PR restantes doivent refaire la fusion de `main` et leurs tests
+1. **💥 #64 recule de version.** Elle est en 2.7.1.0 alors que `main` est déjà en 2.7.2.0 ; #59 (2.7.3.0) et #65
+   (2.7.4.0) suivent. Règle : chaque fil prend le numéro suivant de `main` au moment où il fusionne.
+2. **Conflits avec `main`** : à chaque fusion, les PR restantes refont la fusion de `main` et leurs tests
    (`CHANGELOG.md`, `server/mfp_server.py` toujours ; `Online.kt`, `Rows.kt`, `NowPlaying.kt` souvent).
-3. **💥 Pochettes faites trois fois.** #59 (`Covers.kt`, Deezer, gardées sur le téléphone), #60 (`Deezer.full` au
-   téléchargement, option « Cover ») et #61 (`Remote.withCovers`, Deezer) cherchent chacun la pochette à leur façon,
-   aux **mêmes lignes** de `Online.run` (#59 et #60) et de `Rows.Art` / `NowPlaying` (#59 et #61). Il faut une seule
-   source : `Covers` de #59, utilisée par #60 (déjà dans `main`) au téléchargement et par #61 pour les titres non téléchargés. Sinon,
-   après fusion, un titre d'une playlist dynamique sans pochette Spotify garde la note de musique. **Toujours vrai
-   dans `main` (2.7.0.0)** : `Rows.Art` renvoie `null` pour un titre `tdstream://` sans adresse de pochette. #59 doit
-   brancher ce cas sur `Covers.find` en fusionnant `main`.
-4. **💥 Doublons de téléchargement vs playlists dynamiques.** #57 ignore un titre déjà en file (clé artiste + titre).
-   #61 place le fichier téléchargé à la place de son `tdstream://` grâce à `song.ref`. Le même titre dans deux
-   playlists dynamiques : le second est ignoré par #57, donc **jamais remplacé** dans la seconde playlist.
-   **Toujours présent** dans #57 après fusion de `main` (`Online.dlKey` ne tient pas compte de `song.ref`).
-5. **💥 File gardée entre deux sessions.** #57 retire les titres en streaming (`http…`) de la file sauvegardée ;
-   #61 restaure les `tdstream://`. Compatible tel quel (préfixes différents), mais à revérifier après la fusion.
-6. **💥 Paroles des titres en ligne.** #57 (`streamSong`) ne marche que pour les adresses `http` : les titres
-   `tdstream://` de #61 n'auront pas de paroles.
-7. Fichiers touchés par 3 ou 4 PR à la fois : `Online.kt`, `PlaybackService.kt`, `NowPlaying.kt`,
-   `PlayerConnection.kt`, `Rows.kt`. Chaque fil doit refaire ses tests après la fusion de la précédente.
+3. ✅ **Pochettes des titres non téléchargés des playlists dynamiques** : réglé dans #59 (`Rows.Art` cherche la
+   pochette en ligne d'un titre `tdstream://` sans adresse de pochette). Pas encore dans `main`.
+4. ✅ **Même titre dans deux playlists dynamiques** : réglé dans `main` par #57 (`Online.twins` : téléchargé une fois,
+   placé dans chaque playlist).
+5. ✅ **Paroles des titres `tdstream://`** : réglé dans `main` (`NowPlaying.streamSong` lit `Remote.parse`).
+6. ✅ **File gardée entre deux sessions** : compatible dans `main` (les `http…` retirés, les `tdstream://` gardés).
 
 ## Ce qui manque encore (à confier)
 
-- Partie A : correction en lot (albums, pochettes originales, paroles), titre/artiste d'après Spotify, source
-  Spotify/iTunes HD.
-- Partie B : extraits de 30 s, sources de secours, numérotation dans l'ordre, sélecteur de dossier, pause globale,
-  plusieurs playlists à la fois, conversion de fichiers existants, diagnostic.
+- Partie A : titre/artiste corrigés d'après Spotify avant d'écrire, source Spotify/iTunes HD, « corriger les
+  albums » et « synchroniser les paroles » sur toute la bibliothèque, réglage global « raccourcir les albums ».
+  (#59 ajoute « Find all missing covers » sur toute la bibliothèque.)
+- Partie B : rien, si #65 fusionne (extraits de 30 s, sources de secours YouTube/SoundCloud, son saturé signalé,
+  deux versions gardées, numérotation dans l'ordre, pause globale, plusieurs playlists à la fois, sélecteur de
+  dossier, conversion de fichiers existants, diagnostic et nettoyage : tout est annoncé dans #65).
 - Partie C : Radio Spotify, chaîne YouTube, fichiers m3u/csv/txt, Apple Music, SoundCloud, playlists populaires,
-  transfert.
-- Audit : retirer « Ordre conseillé » (pas de priorités).
+  recherche dans une catégorie d'Explorer, transfert vers Spotify/YouTube. **Aucun fil n'y travaille.**
