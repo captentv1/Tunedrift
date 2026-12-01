@@ -21,6 +21,9 @@ Playback and settings of the 1.x back in the native app (audit, part E), and the
 - The sound panel of the player now holds everything: mute, same volume, speed and tone, crossfade, equalizer,
   karaoke, sleep timer.
 - Settings that were stored but never used are removed (gapless "always on" row, old unused keys).
+
+## 2.7.5.0 — 2026-12-01 (Android)
+
 - **Radio, as in 1.x:** about 50 songs like a song or an artist, from Spotify's own radio when your account is
   connected (otherwise Deezer's). "Song radio" and "Artist radio" in the menu (⋮) of every song, and a Radio box in
   Import. The radio is kept as a playlist that plays from the internet, can be downloaded and made again.
