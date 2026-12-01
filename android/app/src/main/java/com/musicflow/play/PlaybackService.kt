@@ -61,6 +61,8 @@ class PlaybackService : MediaLibraryService() {
         @Volatile var uri = ""
         @Volatile var shuffle = false
         @Volatile var repeat = "off"
+        @Volatile var positionMs = 0L
+        @Volatile var durationMs = 0L
 
         /** Sleep timer: the time (ms) the music stops, 0 = off; -1 = at the end of the song. */
         val sleepAt = MutableStateFlow(0L)
@@ -150,6 +152,17 @@ class PlaybackService : MediaLibraryService() {
 
     /** Once a second: plays counted, sleep timer, saved position. */
     private fun tick() {
+        // A-B loop: back to A as soon as the music reaches B (checked often while a loop is on, rarely otherwise).
+        scope.launch {
+            while (isActive) {
+                val l = com.musicflow.play.player.AbLoop.playing
+                if (l != null && player.isPlaying && player.currentMediaItem?.mediaId == l.first) {
+                    val p = player.currentPosition
+                    if (p >= l.second.b) player.seekTo(l.second.a)
+                }
+                delay(if (l != null) 40 else 500)
+            }
+        }
         scope.launch {
             var n = 0
             while (isActive) {
@@ -166,6 +179,9 @@ class PlaybackService : MediaLibraryService() {
                     fadeOutAndPause()
                 }
                 if (n % 10 == 0 && player.isPlaying) Td.prefs.lastPosition.value = player.currentPosition
+                positionMs = player.currentPosition; durationMs = player.duration.coerceAtLeast(0)
+                // The progress bar of the widgets moves while the music plays (only that part is sent).
+                if (n % 2 == 0 && player.isPlaying) PlayerWidget.progress(this@PlaybackService)
             }
         }
     }
@@ -185,8 +201,10 @@ class PlaybackService : MediaLibraryService() {
             title = md.title?.toString().orEmpty()
             artist = md.artist?.toString().orEmpty()
             uri = p.currentMediaItem?.mediaId.orEmpty()
+            com.musicflow.play.player.AbLoop.songChanged(uri)
             shuffle = p.shuffleModeEnabled
             repeat = when (p.repeatMode) { Player.REPEAT_MODE_ONE -> "one"; Player.REPEAT_MODE_ALL -> "all"; else -> "off" }
+            positionMs = p.currentPosition; durationMs = p.duration.coerceAtLeast(0)
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_IS_PLAYING_CHANGED,
                     Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
                 saveQueue()
@@ -365,6 +383,8 @@ class PlaybackService : MediaLibraryService() {
             "pause" -> player.pause()
             "toggle" -> if (player.isPlaying) player.pause() else { player.prepare(); player.play() }
             "next" -> player.seekToNextMediaItem()
+            "back10" -> player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+            "fwd10" -> player.seekTo(player.currentPosition + 10_000)
             "prev" -> player.seekToPrevious()
             "fav" -> currentSong()?.let { Td.repo.setFavorite(it.uri, !it.favorite); main.postDelayed({ PlayerWidget.draw(this) }, 300) }
             "shuffle" -> player.shuffleModeEnabled = !player.shuffleModeEnabled

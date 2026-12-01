@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -74,12 +75,15 @@ import com.musicflow.play.Td
 import com.musicflow.play.data.Song
 import com.musicflow.play.media.Artwork
 import com.musicflow.play.media.Lyrics
+import com.musicflow.play.player.AbLoop
+import androidx.compose.foundation.interaction.DragInteraction
 import com.musicflow.play.media.LyricsStore
 import com.musicflow.play.ui.AppModel
 import com.musicflow.play.ui.Art
 import com.musicflow.play.ui.Btn
 import com.musicflow.play.ui.BtnKind
 import com.musicflow.play.ui.Chip
+import com.musicflow.play.ui.Field
 import com.musicflow.play.ui.Ic
 import com.musicflow.play.ui.Ico
 import com.musicflow.play.ui.IconBtn
@@ -227,6 +231,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             Spacer(Modifier.weight(1f))
             Txt("-" + fmtTime((dur - pos).coerceAtLeast(0)), Type.t2.copy(fontSize = 12.sp), look.muted)
         }
+        LoopStrip(m, ps.uri)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Ic.shuffle, { Td.player.setShuffle(!ps.shuffle) }, plain = true, tint = if (ps.shuffle) look.accent else look.muted)
@@ -241,6 +246,46 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
                 if (ps.repeat == Player.REPEAT_MODE_ONE) Txt("1", Type.kicker.copy(fontSize = 9.sp), look.accent, Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp))
             }
         }
+    }
+}
+
+/**
+ * The A-B loops of the song: its loops on the left (tap to play or stop one), and while "Loop A-B" is on, the
+ * A and B buttons on the right (A2/B2 for a second loop, and so on). A sets the start where the music is, B the end.
+ */
+@Composable
+private fun LoopStrip(m: AppModel, uri: String) {
+    val look = LocalTd.current
+    val ab by AbLoop.state.collectAsStateWithLifecycle()
+    if (ab.uri != uri || (!ab.editing && ab.loops.isEmpty())) return
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ico(Ic.repeat, if (ab.active >= 0) look.accent else look.muted, 18.dp)
+            ab.loops.forEachIndexed { i, l ->
+                Chip("${i + 1} · ${fmtTime(l.a)}–${fmtTime(l.b)}", ab.active == i, {
+                    AbLoop.toggle(i)
+                    if (AbLoop.state.value.active == i) Td.player.seekTo(l.a)
+                })
+                if (ab.editing) Box(Modifier.size(22.dp).clip(CircleShape).clickable { AbLoop.remove(i) }, contentAlignment = Alignment.Center) { Ico(Ic.close, look.muted, 14.dp) }
+            }
+            if (ab.loops.isEmpty()) Txt(if (ab.pendingA >= 0) "A at ${fmtTime(ab.pendingA)} · now B" else "Tap A at the start, B at the end (or a line of the lyrics)", Type.t2.copy(fontSize = 12.sp), look.muted)
+        }
+        if (ab.editing) {
+            val n = ab.nextNumber
+            val aSet = ab.pendingA >= 0
+            Box(Modifier.size(42.dp).clip(CircleShape).background(if (aSet) look.accentBrush else androidx.compose.ui.graphics.SolidColor(look.chip))
+                .clickable { AbLoop.setA(Td.player.position) }, contentAlignment = Alignment.Center) {
+                Txt("A$n", Type.t1.copy(fontSize = 14.sp), if (aSet) look.onAccent else look.ink)
+            }
+            Box(Modifier.size(42.dp).clip(CircleShape).background(androidx.compose.ui.graphics.SolidColor(if (aSet) look.ink else look.chip))
+                .clickable {
+                    m.say(AbLoop.setB(Td.player.position))
+                    AbLoop.state.value.current?.let { Td.player.seekTo(it.a) }
+                }, contentAlignment = Alignment.Center) {
+                Txt("B$n", Type.t1.copy(fontSize = 14.sp), if (aSet) look.p.bg else look.muted)
+            }
+            IconBtn(Ic.check, { AbLoop.stopEditing() }, size = 36.dp)
+        } else IconBtn(Ic.plus, { AbLoop.startEditing(uri) }, size = 36.dp)
     }
 }
 
@@ -268,6 +313,10 @@ class LyricsState {
     var busy by mutableStateOf(false)
     var results by mutableStateOf<List<Lyrics>?>(null)
     var message by mutableStateOf("")
+    /** Plain lyrics kept aside while "Synced lyrics only" is on. */
+    var hiddenPlain by mutableStateOf<Lyrics?>(null)
+    /** The words of the search by hand (the search view is open when not null). */
+    var query by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -277,12 +326,19 @@ fun rememberLyrics(song: Song?): LyricsState {
     LaunchedEffect(song?.uri) {
         if (song == null) return@LaunchedEffect
         st.busy = true
-        st.lyrics = LyricsStore.local(ctx, song)
-        if (st.lyrics == null && Td.prefs.lyricsOnline.value) {
+        val syncedOnly = Td.prefs.lyricsSyncedOnly.value
+        var l = LyricsStore.local(ctx, song)
+        // No lyrics, or plain ones while synced ones are wanted: look online, synced first.
+        if ((l == null || (syncedOnly && !l.synced)) && Td.prefs.lyricsOnline.value) {
             val found = try { LyricsStore.online(song) } catch (e: Exception) { emptyList() }
-            found.firstOrNull()?.let { st.lyrics = it; LyricsStore.save(ctx, song, it, false) }
-            if (found.isEmpty()) st.message = "No lyrics found for this song."
+            val pick = found.firstOrNull { it.synced } ?: if (l == null) found.firstOrNull() else null
+            if (pick != null) { l = pick; LyricsStore.save(ctx, song, pick, false) }
+            if (l == null) st.message = "No lyrics found for this song."
         }
+        if (l != null && syncedOnly && !l.synced) {
+            st.hiddenPlain = l
+            st.message = "This song only has plain lyrics, without timing."
+        } else st.lyrics = l
         st.busy = false
     }
     return st
@@ -296,20 +352,35 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
     val size by Td.prefs.lyricsSize.state.collectAsStateWithLifecycle()
     val l = st.lyrics
     val results = st.results
-    if (results != null) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Txt(if (results.isEmpty()) "Nothing found online." else "Pick the right lyrics", Type.h2)
-            Spacer(Modifier.height(10.dp))
-            for (r in results) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).glass(look, RoundedCornerShape(18.dp)).press({
-                    st.lyrics = r; st.results = null
-                    if (song != null) scope.launch { LyricsStore.save(ctx, song, r, Td.prefs.lyricsSaveToFile.value) }
-                }, scaleTo = .98f).padding(14.dp)) {
-                    Kicker(if (r.synced) "Synced · ${r.source}" else "Text · ${r.source}")
-                    Txt(r.plain.lines().filter { it.isNotBlank() }.take(3).joinToString(" / "), Type.body, maxLines = 3)
+    // The search view opens by itself when asked from the settings.
+    LaunchedEffect(m.lyricsSearch, song?.uri) {
+        if (m.lyricsSearch && song != null) { m.lyricsSearch = false; openSearch(scope, song, st) }
+    }
+    val query = st.query
+    if (query != null) {
+        Column(Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(query, { st.query = it }, "Title and artist", Modifier.weight(1f), icon = Ic.search, onDone = { searchLyrics(scope, song, st) })
+                IconBtn(Ic.close, { st.query = null; st.results = null }, size = 40.dp)
+            }
+            Txt("Pick the lyrics of this song. “Same song” means the title, the artist and the length match.", Type.t2.copy(fontSize = 12.sp), look.muted, Modifier.padding(vertical = 8.dp), maxLines = 3)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                if (st.busy) Txt("Searching…", Type.body, look.muted, Modifier.padding(8.dp))
+                else if (results != null && results.isEmpty()) Txt("Nothing found. Try other words (title and artist only).", Type.body, look.muted, Modifier.padding(8.dp), maxLines = 3)
+                for (r in results.orEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).glass(look, RoundedCornerShape(18.dp)).press({
+                        st.lyrics = r; st.results = null; st.query = null; st.hiddenPlain = null
+                        if (song != null) scope.launch { LyricsStore.save(ctx, song, r, Td.prefs.lyricsSaveToFile.value) }
+                    }, scaleTo = .98f).padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Kicker((if (r.synced) "Synced" else "Plain text") + (if (r.forSec > 0) " · " + fmtTime(r.forSec * 1000L) else ""), Modifier.weight(1f))
+                            if (r.checked) Txt("Same song", Type.kicker, look.accent)
+                        }
+                        Txt(r.forTitle.ifEmpty { "?" } + " · " + r.forArtist, Type.t1, maxLines = 2)
+                        Txt(r.plain.lines().filter { it.isNotBlank() }.take(2).joinToString(" / "), Type.t2, look.muted, maxLines = 2)
+                    }
                 }
             }
-            Btn("Back", { st.results = null }, Modifier.padding(top = 10.dp))
         }
         return
     }
@@ -319,7 +390,9 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
             Spacer(Modifier.height(12.dp))
             Txt(if (st.busy) "Looking for the lyrics…" else st.message.ifEmpty { "No lyrics for this song." }, Type.body, look.muted)
             Spacer(Modifier.height(14.dp))
-            if (!st.busy && song != null) Btn("Search online", { searchLyrics(scope, song, st) }, icon = Ic.search, kind = BtnKind.Primary)
+            if (!st.busy && song != null) Btn("Search online", { openSearch(scope, song, st) }, icon = Ic.search, kind = BtnKind.Primary)
+            val plain = st.hiddenPlain
+            if (!st.busy && plain != null) Btn("Show the text anyway", { st.lyrics = plain; st.hiddenPlain = null }, Modifier.padding(top = 8.dp))
         }
         return
     }
@@ -328,34 +401,71 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
     LaunchedEffect(ps.playing, song?.uri) { while (true) { pos = Td.player.position; delay(if (ps.playing) 120 else 600) } }
     val idx = l.indexAt(pos + 250)
     val list = rememberLazyListState()
-    LaunchedEffect(idx) { if (idx >= 0) list.animateScrollToItem(maxOf(0, idx - 2)) }
+    val ab by AbLoop.state.collectAsStateWithLifecycle()
+    val loopHere = ab.uri == ps.uri
+    // Scrolled by hand: the lyrics stay where they were put, then follow the song again a few seconds later.
+    var free by remember { mutableStateOf(false) }
+    var touchedAt by remember { mutableLongStateOf(0L) }
+    val freeSec by Td.prefs.lyricsFreeScroll.state.collectAsStateWithLifecycle()
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start || it is DragInteraction.Stop || it is DragInteraction.Cancel) { free = true; touchedAt = System.currentTimeMillis() }
+        }
+    }
+    LaunchedEffect(touchedAt, free) {
+        if (!free) return@LaunchedEffect
+        delay(freeSec * 1000L)
+        while (list.isScrollInProgress) delay(300)
+        free = false
+    }
+    LaunchedEffect(idx, free) { if (!free && idx >= 0) list.animateScrollToItem(maxOf(0, idx - 2)) }
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = if (big) 160.dp else 24.dp)) {
+      Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = if (big) 160.dp else 24.dp)) {
             if (l.synced) itemsIndexed(l.lines) { i, line ->
                 val active = i == idx
-                val a by animateFloatAsState(if (active) 1f else if (i < idx) .38f else .55f, tween(260), label = "ly")
+                val end = l.lines.getOrNull(i + 1)?.timeMs ?: (line.timeMs + 4000)
+                val loop = if (loopHere) ab.current else null
+                val inLoop = (loop != null && line.timeMs >= loop.a - 50 && line.timeMs < loop.b) ||
+                    (loopHere && ab.pendingA >= 0 && line.timeMs == ab.pendingA)
+                val a by animateFloatAsState(if (active) 1f else if (inLoop) .8f else if (i < idx) .38f else .55f, tween(260), label = "ly")
                 val s by animateFloatAsState(if (active) 1.04f else 1f, tween(260), label = "lys")
                 Text(line.text.ifBlank { "♪" }, Modifier.fillMaxWidth().graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (big) .5f else 0f, .5f) }
-                    .clip(RoundedCornerShape(12.dp)).clickable { Td.player.seekTo(line.timeMs) }.padding(vertical = 7.dp, horizontal = 4.dp),
+                    .clip(RoundedCornerShape(12.dp)).background(if (inLoop) look.accent.copy(alpha = .14f) else Color.Transparent)
+                    .clickable {
+                        // While the loop buttons are shown, a line sets A (its start) then B (its end).
+                        if (loopHere && ab.editing) {
+                            if (ab.pendingA < 0) AbLoop.setA(line.timeMs) else { m.say(AbLoop.setB(end)); Td.player.seekTo(AbLoop.state.value.current?.a ?: line.timeMs) }
+                        } else { Td.player.seekTo(line.timeMs); free = false }
+                    }.padding(vertical = 7.dp, horizontal = 4.dp),
                     color = look.ink, fontSize = (if (big) size + 8 else size).sp, fontWeight = FontWeight.ExtraBold, lineHeight = ((if (big) size + 8 else size) * 1.25f).sp,
                     textAlign = if (big) TextAlign.Center else TextAlign.Start)
             } else item {
                 Text(l.plain, color = look.ink, fontSize = (size - 6).sp, lineHeight = ((size - 6) * 1.5f).sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        if (free && l.synced) Chip("Back to the song", true, { free = false }, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), icon = Ic.lyrics)
+      }
         if (!big) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Kicker(l.source, Modifier.weight(1f))
-            IconBtn(Ic.search, { if (song != null) searchLyrics(scope, song, st) }, size = 36.dp)
+            Btn("Wrong lyrics?", { if (song != null) openSearch(scope, song, st) }, icon = Ic.search)
             IconBtn(Ic.minus, { Td.prefs.lyricsSize.value = (size - 2).coerceAtLeast(16) }, size = 36.dp)
             IconBtn(Ic.plus, { Td.prefs.lyricsSize.value = (size + 2).coerceAtMost(44) }, size = 36.dp)
         }
     }
 }
 
-private fun searchLyrics(scope: kotlinx.coroutines.CoroutineScope, song: Song, st: LyricsState) {
+private fun openSearch(scope: kotlinx.coroutines.CoroutineScope, song: Song, st: LyricsState) {
+    st.query = (LyricsStore.cleanTitle(song.title) + " " + song.mainArtist.takeIf { it.isNotBlank() && !song.title.contains(it, true) }.orEmpty()).trim()
+    st.results = null
+    searchLyrics(scope, song, st)
+}
+
+private fun searchLyrics(scope: kotlinx.coroutines.CoroutineScope, song: Song?, st: LyricsState) {
+    val q = st.query?.takeIf { it.isNotBlank() } ?: return
     st.busy = true
     scope.launch {
-        st.results = try { LyricsStore.online(song) } catch (e: Exception) { emptyList() }
+        st.results = try { LyricsStore.search(q, song) } catch (e: Exception) { emptyList() }
         st.busy = false
     }
 }

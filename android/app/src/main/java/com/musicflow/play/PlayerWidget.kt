@@ -6,62 +6,119 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.launch
 
-/** Home screen widgets. Every kind shows the song playing; the bigger ones add more (favorite, shuffle, repeat,
- *  the next songs, shortcuts). Buttons a layout does not have are simply skipped. */
-class PlayerWidget : AppWidgetProvider() {
+/**
+ * Home screen widgets. Every kind shows the song playing on a background made from its cover (blurred colors of
+ * the cover, tinted with its main color), so the widget changes color with each song. The bigger ones add more:
+ * favorite, shuffle, repeat, ±10 s, the progress, the next songs, lyrics, queue, DJ mode and shortcuts.
+ * Buttons a layout does not have are simply skipped.
+ */
+open class PlayerWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = draw(context)
 
     companion object {
         @Volatile var lastCover: Bitmap? = null
         @Volatile private var coverUri = ""
+        @Volatile private var accent = DEFAULT_ACCENT
         /** The next songs ("Title · Artist"), from the app's queue. */
         @Volatile var upNext: List<String> = emptyList()
         private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        /** Backgrounds and rounded covers already made for the current song, by size. */
+        private val made = HashMap<String, Bitmap>()
 
         const val EXTRA_ACTION = "widget_action"
+        private const val DEFAULT_ACCENT = 0xFF8B6CFF.toInt()
+
+        private class Kind(val cls: Class<*>, val layout: Int, val coverDp: Int, val fullCover: Boolean = false)
 
         private val KINDS = listOf(
-            PlayerWidget::class.java to R.layout.widget_player,
-            WidgetMini::class.java to R.layout.widget_mini,
-            WidgetCard::class.java to R.layout.widget_card,
-            WidgetBig::class.java to R.layout.widget_big,
-            WidgetShortcuts::class.java to R.layout.widget_shortcuts,
+            Kind(PlayerWidget::class.java, R.layout.widget_player, 46),
+            Kind(WidgetMini::class.java, R.layout.widget_mini, 0, fullCover = true),
+            Kind(WidgetCard::class.java, R.layout.widget_card, 100),
+            Kind(WidgetBig::class.java, R.layout.widget_big, 84),
+            Kind(WidgetShortcuts::class.java, R.layout.widget_shortcuts, 0),
+            Kind(WidgetNow::class.java, R.layout.widget_now, 220),
         )
 
         /** Called by the player service with the cover of the song (null while it loads or when nothing plays). */
         fun update(context: Context, cover: Bitmap?) {
-            lastCover = cover
+            if (cover != null && cover !== lastCover) setCover(cover)
             draw(context)
+        }
+
+        @Synchronized private fun setCover(b: Bitmap?) {
+            lastCover = b
+            made.clear()
+            accent = if (b != null) try { com.musicflow.play.media.Artwork.mainColor("w:$coverUri", b) } catch (e: Exception) { DEFAULT_ACCENT } else DEFAULT_ACCENT
         }
 
         fun draw(context: Context) {
             val uri = PlaybackService.uri
             if (uri != coverUri) {
                 coverUri = uri
-                lastCover = null
+                setCover(null)
                 val song = try { Td.repo.library.value.byUri[uri] } catch (e: Exception) { null }
                 if (song != null) scope.launch {
-                    val b = com.musicflow.play.media.Artwork.load(context.applicationContext, song.uri, song.path, 320)
-                    if (coverUri == uri && b != null) { lastCover = b; drawNow(context) }
+                    val b = com.musicflow.play.media.Artwork.load(context.applicationContext, song.uri, song.path, 480)
+                    if (coverUri == uri && b != null) { setCover(b); drawNow(context) }
                 }
             }
-            drawNow(context)
+            scope.launch { drawNow(context) }
         }
 
-        private fun drawNow(context: Context) {
+        @Synchronized private fun drawNow(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            for ((cls, layout) in KINDS) {
-                try {
-                    val ids = manager.getAppWidgetIds(ComponentName(context, cls))
-                    if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(context, layout))
+            for (k in KINDS) {
+                val ids = try { manager.getAppWidgetIds(ComponentName(context, k.cls)) } catch (e: Exception) { continue }
+                for (id in ids) try {
+                    manager.updateAppWidget(id, views(context, manager, id, k))
                 } catch (e: Exception) { }
             }
+        }
+
+        /** Every second while it plays: only the progress bar and the times change. */
+        fun progress(context: Context) {
+            if (!PlaybackService.running) return
+            val manager = AppWidgetManager.getInstance(context)
+            for (k in KINDS) {
+                if (k.layout == R.layout.widget_shortcuts) continue
+                val ids = try { manager.getAppWidgetIds(ComponentName(context, k.cls)) } catch (e: Exception) { continue }
+                if (ids.isEmpty()) continue
+                val v = RemoteViews(context.packageName, k.layout)
+                setProgress(v)
+                try { manager.partiallyUpdateAppWidget(ids, v) } catch (e: Exception) { }
+            }
+        }
+
+        private fun time(ms: Long): String {
+            val s = (ms / 1000).coerceAtLeast(0)
+            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+        }
+
+        private fun setProgress(v: RemoteViews) {
+            val on = PlaybackService.running
+            val d = PlaybackService.durationMs
+            val p = PlaybackService.positionMs.coerceIn(0, if (d > 0) d else Long.MAX_VALUE)
+            v.setProgressBar(R.id.w_progress, 1000, if (on && d > 0) (p * 1000 / d).toInt() else 0, false)
+            v.setTextViewText(R.id.w_pos, if (on && d > 0) time(p) else "")
+            v.setTextViewText(R.id.w_dur, if (on && d > 0) time(d) else "")
         }
 
         private fun open(context: Context, action: String?, code: Int): PendingIntent {
@@ -70,15 +127,44 @@ class PlayerWidget : AppWidgetProvider() {
             return PendingIntent.getActivity(context, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        private fun views(context: Context, layout: Int): RemoteViews {
-            val v = RemoteViews(context.packageName, layout)
+        /** The widget's size in dp (portrait), from what the launcher says; a guess from the layout otherwise. */
+        private fun sizeDp(manager: AppWidgetManager, id: Int, k: Kind): Pair<Int, Int> {
+            val o = try { manager.getAppWidgetOptions(id) } catch (e: Exception) { null }
+            val w = o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
+            val h = o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0
+            val guess = when (k.layout) {
+                R.layout.widget_mini -> 110 to 110
+                R.layout.widget_card -> 250 to 110
+                R.layout.widget_big -> 250 to 250
+                R.layout.widget_now -> 250 to 180
+                else -> 250 to 60
+            }
+            return (if (w > 0) w else guess.first) to (if (h > 0) h else guess.second)
+        }
+
+        private fun views(context: Context, manager: AppWidgetManager, id: Int, k: Kind): RemoteViews {
+            val v = RemoteViews(context.packageName, k.layout)
             val on = PlaybackService.running
             val playing = on && PlaybackService.playing
+            val cover = if (on) lastCover else null
+            val color = if (cover != null) accent else DEFAULT_ACCENT
+            val (wDp, hDp) = sizeDp(manager, id, k)
+            val density = context.resources.displayMetrics.density
+
+            // The background: the colors of the cover, blurred and darkened, with rounded corners drawn in.
+            v.setImageViewBitmap(R.id.w_bg, background(cover, color, wDp, hDp))
+
             v.setTextViewText(R.id.w_title, if (on && PlaybackService.title.isNotEmpty()) PlaybackService.title else "Tunedrift")
-            v.setTextViewText(R.id.w_artist, if (on) PlaybackService.artist else "Tap play to listen")
-            val cover = lastCover
-            if (on && cover != null) v.setImageViewBitmap(R.id.w_cover, cover) else v.setImageViewResource(R.id.w_cover, R.mipmap.ic_launcher)
+            v.setTextViewText(R.id.w_artist, if (on) PlaybackService.artist.ifEmpty { "Unknown artist" } else "Tap play to listen")
+            if (cover != null) {
+                val px = if (k.fullCover) (minOf(wDp, hDp) * density).toInt().coerceIn(96, 480) else (k.coverDp * density).toInt().coerceIn(64, 480)
+                val radius = if (k.fullCover) px * 24f / minOf(wDp, hDp).coerceAtLeast(1) else px * 0.14f
+                v.setImageViewBitmap(R.id.w_cover, rounded(cover, px, radius, if (k.fullCover) "full" else "c"))
+            } else v.setImageViewResource(R.id.w_cover, R.mipmap.ic_launcher)
+
             v.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
+            // The play button: a white disc with the glyph in the color of the cover.
+            v.setInt(R.id.w_play, "setColorFilter", darker(color))
             val favorite = try { Td.repo.library.value.byUri[PlaybackService.uri]?.favorite == true } catch (e: Exception) { false }
             v.setImageViewResource(R.id.w_fav, if (on && favorite) R.drawable.ic_w_heart_f else R.drawable.ic_w_heart)
             v.setImageViewResource(R.id.w_shuffle, if (PlaybackService.shuffle) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle_off)
@@ -87,12 +173,17 @@ class PlayerWidget : AppWidgetProvider() {
                 "all" -> R.drawable.ic_repeat_all
                 else -> R.drawable.ic_repeat_off
             })
-            val next = if (on) upNext else emptyList()
-            listOf(R.id.w_up1, R.id.w_up2, R.id.w_up3).forEachIndexed { k, id -> v.setTextViewText(id, next.getOrNull(k) ?: if (k == 0) "Nothing after this song" else "") }
-            v.setViewVisibility(R.id.w_upbox, if (on) View.VISIBLE else View.INVISIBLE)
+            setProgress(v)
+            if (Build.VERSION.SDK_INT >= 31) try {
+                v.setColorStateList(R.id.w_progress, "setProgressTintList", ColorStateList.valueOf(lighter(color)))
+            } catch (e: Exception) { }
 
-            val openApp = open(context, null, 10)
-            v.setOnClickPendingIntent(R.id.w_root, openApp)
+            val next = if (on) upNext else emptyList()
+            listOf(R.id.w_up1, R.id.w_up2, R.id.w_up3).forEachIndexed { n, vid -> v.setTextViewText(vid, next.getOrNull(n) ?: if (n == 0) "Nothing after this song" else "") }
+            v.setViewVisibility(R.id.w_upbox, if (on) View.VISIBLE else View.INVISIBLE)
+            v.setTextViewText(R.id.w_kicker, if (playing) "NOW PLAYING" else if (on) "PAUSED" else "TUNEDRIFT")
+
+            v.setOnClickPendingIntent(R.id.w_root, open(context, "now", 10))
             // Every button works with the app closed: the music starts in the background, the app does not open.
             fun cmd(c: String, code: Int): PendingIntent {
                 val i = Intent(context, PlaybackService::class.java).setAction(PlaybackService.ACTION_COMMAND).putExtra(PlaybackService.EXTRA_COMMAND, c)
@@ -105,28 +196,118 @@ class PlayerWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_fav, cmd("fav", 14))
             v.setOnClickPendingIntent(R.id.w_shuffle, cmd("shuffle", 15))
             v.setOnClickPendingIntent(R.id.w_repeat, cmd("repeat", 16))
+            v.setOnClickPendingIntent(R.id.w_back10, cmd("back10", 18))
+            v.setOnClickPendingIntent(R.id.w_fwd10, cmd("fwd10", 19))
             v.setOnClickPendingIntent(R.id.w_upbox, open(context, "queue", 17))
+            v.setOnClickPendingIntent(R.id.w_queue, open(context, "queue", 24))
+            v.setOnClickPendingIntent(R.id.w_lyrics, open(context, "lyrics", 25))
+            v.setOnClickPendingIntent(R.id.w_dj, open(context, "dj", 26))
             v.setOnClickPendingIntent(R.id.w_sc_shuffle, cmd("shuffleall", 20))
             v.setOnClickPendingIntent(R.id.w_sc_fav, cmd("favorites", 21))
             v.setOnClickPendingIntent(R.id.w_sc_top, cmd("mixtop", 22))
             v.setOnClickPendingIntent(R.id.w_sc_new, cmd("mixnew", 23))
             return v
         }
+
+        private fun darker(c: Int): Int {
+            val hsv = FloatArray(3); Color.colorToHSV(c, hsv)
+            hsv[2] = (hsv[2] * 0.7f).coerceAtMost(0.62f); hsv[1] = hsv[1].coerceAtLeast(0.45f)
+            return Color.HSVToColor(hsv)
+        }
+
+        private fun lighter(c: Int): Int {
+            val hsv = FloatArray(3); Color.colorToHSV(c, hsv)
+            hsv[2] = hsv[2].coerceAtLeast(0.85f); hsv[1] = (hsv[1] * 0.8f).coerceAtMost(0.7f)
+            return Color.HSVToColor(hsv)
+        }
+
+        /** The cover cut to a square of [px] with rounded corners (drawn into the image: older Androids do not clip). */
+        @Synchronized private fun rounded(src: Bitmap, px: Int, radius: Float, tag: String): Bitmap {
+            val key = "$tag:$px:${radius.toInt()}"
+            made[key]?.let { return it }
+            val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val c = Canvas(out)
+            val side = minOf(src.width, src.height)
+            val from = Rect((src.width - side) / 2, (src.height - side) / 2, (src.width + side) / 2, (src.height + side) / 2)
+            val square = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            Canvas(square).drawBitmap(src, from, Rect(0, 0, px, px), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            c.drawRoundRect(RectF(0f, 0f, px.toFloat(), px.toFloat()), radius, radius, p)
+            square.recycle()
+            made[key] = out
+            return out
+        }
+
+        /**
+         * The widget's background, one pixel per dp (it is soft anyway): the cover shrunk to a few pixels and blown up
+         * again (a cheap blur), a wash of its main color, a darker corner for the text, and the 24 dp rounded corners.
+         */
+        @Synchronized private fun background(cover: Bitmap?, color: Int, wDp: Int, hDp: Int): Bitmap {
+            val w = wDp.coerceIn(40, 520); val h = hDp.coerceIn(40, 520)
+            val key = "bg:$w:$h:${cover != null}:$color"
+            made[key]?.let { return it }
+            val inner = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(inner)
+            val hsv = FloatArray(3); Color.colorToHSV(color, hsv)
+            val base = Color.HSVToColor(floatArrayOf(hsv[0], (hsv[1] * 0.9f).coerceAtMost(0.75f), 0.20f))
+            c.drawColor(base)
+            if (cover != null) {
+                val tiny = Bitmap.createScaledBitmap(cover, 6, 6, true)
+                val soft = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 150 }
+                // Wider than the widget so the edges of the tiny image (the hardest part) stay outside.
+                val big = maxOf(w, h) * 1.3f
+                c.drawBitmap(tiny, null, RectF((w - big) / 2, (h - big) / 2, (w + big) / 2, (h + big) / 2), soft)
+                if (tiny != cover) tiny.recycle()
+            }
+            // The main color glows from the top left; the bottom right is darker so the white text reads well.
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(w * 0.15f, h * 0.1f, maxOf(w, h) * 0.9f,
+                    Color.argb(120, Color.red(color), Color.green(color), Color.blue(color)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            }
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glow)
+            val shade = Paint().apply {
+                shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Color.argb(40, 0, 0, 0), Color.argb(150, 0, 0, 0), Shader.TileMode.CLAMP)
+            }
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), shade)
+            // A thin light edge, like glass.
+            val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; this.color = Color.argb(50, 255, 255, 255) }
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val oc = Canvas(out)
+            val r = 24f
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(inner, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            oc.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, fill)
+            oc.drawRoundRect(RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), r, r, edge)
+            inner.recycle()
+            // Keep only the latest sizes: a few widgets at most.
+            if (made.size > 24) made.keys.filter { it.startsWith("bg:") }.forEach { made.remove(it) }
+            made[key] = out
+            return out
+        }
     }
 }
 
 class WidgetMini : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
 }
 
 class WidgetCard : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
 }
 
 class WidgetBig : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
 }
 
 class WidgetShortcuts : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
+}
+
+/** The cover first: a big cover, the title, the progress and the controls. */
+class WidgetNow : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
 }
