@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.1.0 — 2026-12-01 (Android)
+## 2.7.3.0 — 2026-12-01 (Android)
 
 Playback and settings of the 1.x back in the native app (audit, part E), and the settings that showed but did nothing.
 
@@ -21,6 +21,23 @@ Playback and settings of the 1.x back in the native app (audit, part E), and the
 - The sound panel of the player now holds everything: mute, same volume, speed and tone, crossfade, equalizer,
   karaoke, sleep timer.
 - Settings that were stored but never used are removed (gapless "always on" row, old unused keys).
+## 2.7.2.0 — 2026-12-01 (Android)
+
+Library and playlists: what Tunedrift 1.x had and the native app had lost.
+
+- **Smart playlists are back:** Playlists → Smart. Songs chosen by rules on the title, artist, album, genre,
+  folder, format, year, length, stars, plays, last played, date added or favorite ("all the rules" or "any rule"),
+  in the order you pick (or random, a new order each day), with a limit if you want. The number of songs is shown
+  while you write the rules, and the playlist updates by itself when you add, play or rate songs. Its rules are
+  shown under its name; the pencil changes them.
+- **Mixes:** "On repeat" (most played in the last 2 weeks) and "Favorites mix" are back, and every mix is on the
+  Playlists page. The shuffled mixes (Never played, Favorites mix) keep their order all day instead of moving
+  while you look at them or play them.
+- **Reorder a playlist:** the arrows button shows up and down arrows on each song, and chips to sort the whole
+  playlist (title, artist, album, year…) or reverse it. Each move is saved at once.
+- **More sorts** in Library → Songs: year, genre, recently played and rating, as in 1.x. An artist's page lists
+  the songs by album, a genre page by artist.
+- **Go to each artist** of a song ("A feat. B & C": up to 3) from its menu and from the player screen.
 ## 2.7.0.2 — 2026-12-01 (Android)
 
 - **Fixed: "Play" from a widget, a shortcut or the headphones did nothing once the queue had played to its end.**

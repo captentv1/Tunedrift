@@ -158,6 +158,14 @@ class MainActivity : ComponentActivity() {
             "settings-playback" -> m.go(Route.Settings("playback"))
             "settings-sound" -> m.go(Route.Settings("sound"))
             "sound" -> { m.nowOpen = true; m.soundOpen = true }
+            "library" -> m.tab(Route.Library)
+            "playlists" -> m.tab(Route.Playlists)
+            // The smart playlist editor, with a rule on the format (the automatic tests: every format is in the library).
+            "smart" -> {
+                m.tab(Route.Playlists)
+                m.smartEdit = com.musicflow.play.ui.SmartEdit(null, "Lossless", com.musicflow.play.data.SmartRules(
+                    rules = listOf(com.musicflow.play.data.Rule("format", "is", "flac")), sort = "title"))
+            }
             "settings-downloads" -> m.go(Route.Settings("downloads"))
             "explore" -> m.tab(Route.Explore)
             "dj" -> m.openDj(null, 0)
