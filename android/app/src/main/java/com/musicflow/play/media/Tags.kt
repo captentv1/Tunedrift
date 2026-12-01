@@ -77,7 +77,7 @@ object Tags {
         }
     }
 
-    private fun apply(f: File, e: TagEdit) {
+    fun apply(f: File, e: TagEdit) {
         val af = AudioFileIO.read(f)
         val tag = af.tagOrCreateAndSetDefault
         fun set(k: FieldKey, v: String) {

@@ -80,8 +80,12 @@ fun PlaylistsScreen(m: AppModel) {
         }
         if (lists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Ic.list, "No playlist yet. Create one, then add songs from their menu (⋮).") }
         items(lists, key = { it.id }) { p ->
-            Card(p.name, plural(p.songs.size, "song"), p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(p.songs) },
-                icon = Ic.list, width = 400.dp, mosaic = p.songs.distinctBy { it.albumKey }.take(4))
+            // An imported playlist: the source's cover, every song counted, the ones not on the phone play online.
+            val web = p.dynamic && Online.supported
+            val all = if (web) p.entries.map { it.song } else p.songs
+            Card(p.name, plural(all.size, "song") + if (web) " · synced" else "", p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(all) },
+                icon = Ic.list, width = 400.dp, mosaic = if (web && p.coverUrl.isNotEmpty()) emptyList() else p.songs.distinctBy { it.albumKey }.take(4),
+                url = if (web || p.songs.isEmpty()) p.coverUrl else "")
         }
     }
 }
