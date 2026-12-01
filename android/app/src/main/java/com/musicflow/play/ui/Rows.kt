@@ -77,7 +77,9 @@ fun rememberUrlCover(url: String, px: Int): ImageBitmap? {
 fun Art(song: Song?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(11.dp), icon: androidx.compose.ui.graphics.vector.ImageVector = Ic.note, url: String = "") {
     val look = LocalTd.current
     val px = with(LocalDensity.current) { size.toPx().toInt().coerceIn(96, 720) }.let { if (it > 300) 640 else if (it > 140) 300 else 140 }
-    val img = if (url.isNotEmpty()) rememberUrlCover(url, px) else rememberCover(song, px)
+    // A song of an imported playlist that is not on the phone: its cover found online.
+    val web = url.ifEmpty { com.musicflow.play.online.Remote.parse(song?.uri)?.cover.orEmpty() }
+    val img = if (web.isNotEmpty()) rememberUrlCover(web, px) else if (song != null && com.musicflow.play.online.Remote.isRemote(song.uri)) null else rememberCover(song, px)
     Box(modifier.size(size).clip(shape).background(if (look.dark) Color.White.copy(alpha = .08f) else Color.Black.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Ico(icon, look.muted.copy(alpha = .7f), size * .4f)
