@@ -77,6 +77,19 @@ adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)  # closes a permi
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
 time.sleep(2)
 
+# 1b. Playback and sound settings, and the sound panel of the player (before the music: the test songs are short,
+# and the time spent here must not bring the queue to its end before the background test).
+for route in ["settings-playback", "settings-sound"]:
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", route)
+    time.sleep(2)
+    shot(f"04-{route}")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "sound")
+time.sleep(2)
+shot("04-sound-panel")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+check(alive(), "the playback and sound settings open")
+
 # 2. Music from the player service, as the "Shuffle everything" widget button does.
 adb("shell", "am", "start-foreground-service", "-n", f"{PACKAGE}/.PlaybackService",
     "-a", "com.musicflow.play.COMMAND", "--es", "command", "shuffleall", check=False)
@@ -130,15 +143,6 @@ adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "
 time.sleep(3)
 shot("04b-settings-downloads")
 check(alive(), "the download settings open")
-adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
-for route in ["settings-playback", "settings-sound"]:
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", route)
-    time.sleep(2)
-    shot(f"04-{route}")
-    adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
-adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "sound")
-time.sleep(2)
-shot("04-sound-panel")
 adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "import")
 time.sleep(2)
