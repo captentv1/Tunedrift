@@ -588,7 +588,14 @@ class PlaybackService : MediaLibraryService() {
         }
         // Play again: a queue played to its end starts over (it stayed silent, from a widget or a shortcut).
         fun resume() {
-            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0, 0)
+            // Ended, or stopped on the last song's very end (the player can be idle there after the queue ended):
+            // back to the first song of the play order.
+            val atEnd = player.playbackState == Player.STATE_ENDED ||
+                (!player.hasNextMediaItem() && player.duration > 0 && player.currentPosition >= player.duration - 1500)
+            if (atEnd && player.mediaItemCount > 0) {
+                val tl = player.currentTimeline
+                player.seekTo(if (tl.isEmpty) 0 else tl.getFirstWindowIndex(player.shuffleModeEnabled), 0)
+            }
             player.prepare(); player.play()
         }
         when (cmd) {
