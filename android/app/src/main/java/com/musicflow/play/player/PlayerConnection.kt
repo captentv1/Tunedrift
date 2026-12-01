@@ -128,7 +128,11 @@ class PlayerConnection(private val ctx: Context) {
     }
 
     /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
+    /** Covers of the songs played from the internet (by their address): shown by the player screens. */
+    val streamCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun playStream(url: String, title: String, artist: String, album: String, cover: String) = withPlayer { c ->
+        if (cover.isNotEmpty()) streamCovers[url] = cover
         val uri = android.net.Uri.parse(url)
         val item = androidx.media3.common.MediaItem.Builder().setMediaId(url).setUri(uri)
             .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())

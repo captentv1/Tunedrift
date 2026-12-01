@@ -13,6 +13,7 @@ import com.musicflow.play.media.TagEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,7 +136,28 @@ object Online {
      * The address of the sound of a song, to play it without downloading it. Asked again when YouTube refuses
      * once, then another upload of the same song is tried.
      */
-    suspend fun stream(title: String, artist: String, durationSec: Int, url: String = ""): String = withContext(Dispatchers.IO) {
+    suspend fun stream(title: String, artist: String, durationSec: Int, url: String = ""): String {
+        val key = "${artist.lowercase()}|${title.lowercase()}"
+        streamCache[key]?.let { (u, at) -> if (System.currentTimeMillis() - at < 3 * 3600_000L) return u }
+        // Already being looked for (a prefetch): wait for that one instead of asking YouTube twice.
+        val job = synchronized(streamJobs) { streamJobs.getOrPut(key) { scope.async { resolve(title, artist, durationSec, url) } } }
+        try {
+            val u = job.await()
+            streamCache[key] = u to System.currentTimeMillis()
+            return u
+        } finally { synchronized(streamJobs) { if (streamJobs[key] === job) streamJobs.remove(key) } }
+    }
+
+    private val streamCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private val streamJobs = HashMap<String, kotlinx.coroutines.Deferred<String>>()
+
+    /** Looks for the first songs of a list in the background, so a tap on them plays at once. */
+    fun prefetch(songs: List<Triple<String, String, Int>>) {
+        if (!supported) return
+        for ((title, artist, sec) in songs.take(4)) scope.launch { try { stream(title, artist, sec) } catch (e: Exception) { } }
+    }
+
+    private suspend fun resolve(title: String, artist: String, durationSec: Int, url: String): String = withContext(Dispatchers.IO) {
         init()
         val first = url.ifEmpty { find(title, artist, durationSec)?.url ?: throw Exception("“$title” was not found online.") }
         val tries = listOf(first) + (try { search("$artist $title".trim(), 6).map { it.url }.filter { it.isNotEmpty() && it != first }.take(2) } catch (e: Exception) { emptyList() })

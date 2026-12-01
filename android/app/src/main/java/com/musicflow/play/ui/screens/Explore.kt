@@ -158,6 +158,8 @@ fun ExploreScreen(m: AppModel) {
     LaunchedEffect(genre) {
         chart = null; error = ""
         chart = try { WebCache.get("chart:$genre") { Deezer.chart(genre) } } catch (e: Exception) { error = e.message ?: "No connection."; null }
+        // The first songs are looked for at once: a tap on them plays without waiting.
+        chart?.first?.let { l -> Online.prefetch(l.filter { inLibrary(lib.songs, it) == null }.map { Triple(it.title, it.artist, it.durationSec) }) }
     }
     // New releases of the followed artists (this year and last year).
     LaunchedEffect(followedSet) {
@@ -309,6 +311,7 @@ fun WebArtistScreen(m: AppModel, r: Route.WebArtist) {
         try {
             artist = WebCache.get("artist:${r.id}") { Deezer.artist(r.id) }
             top = try { WebCache.get("top10:${r.id}") { Deezer.topTracks(r.id, 10) } } catch (e: Exception) { emptyList() }
+            Online.prefetch(top.filter { inLibrary(lib.songs, it) == null }.map { Triple(it.title, it.artist, it.durationSec) })
             albums = try { WebCache.get("albums:${r.id}") { Deezer.albums(r.id) } } catch (e: Exception) { emptyList() }
             related = try { WebCache.get("related:${r.id}") { Deezer.related(r.id) } } catch (e: Exception) { emptyList() }
         } catch (e: Exception) { error = e.message ?: "No connection." }
