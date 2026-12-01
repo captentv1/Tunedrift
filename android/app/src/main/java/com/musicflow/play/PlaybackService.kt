@@ -139,9 +139,9 @@ class PlaybackService : MediaLibraryService() {
         updateButtons()
         restoreQueue()
         // Once: the songs downloaded by an older version are checked, the fragmented ones rewritten (see Remux).
-        if (!Td.prefs.sp.getBoolean("repaired_downloads_v1", false)) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        if (!Td.prefs.sp.getBoolean("repaired_downloads_v2", false)) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val n = com.musicflow.play.media.Remux.repairDownloads(this@PlaybackService)
-            Td.prefs.sp.edit().putBoolean("repaired_downloads_v1", true).apply()
+            Td.prefs.sp.edit().putBoolean("repaired_downloads_v2", true).apply()
             if (n > 0) Td.repo.scanNow()
         }
         running = true
