@@ -173,8 +173,8 @@ Légende : ✅ présent · 🟡 partiel · ❌ manquant · 💥 cassé · 👻 a
 ## Schéma principal de la refonte (une partie = un fil de travail)
 
 Chaque partie a son propre fil, son propre thème, et s'arrête au-delà de 5 heures d'échanges (on en ouvre un
-nouveau). Ordre conseillé : A et B d'abord (c'est l'essentiel), puis C, puis D et E. Les bugs signalés vont dans la
-partie concernée.
+nouveau). Aucune priorité entre les parties : chacune avance en parallèle sur son propre thème. Les bugs signalés
+vont dans la partie concernée.
 
 | Partie | Thème | Contenu (lignes de cet audit) | Dépend de |
 |---|---|---|---|
