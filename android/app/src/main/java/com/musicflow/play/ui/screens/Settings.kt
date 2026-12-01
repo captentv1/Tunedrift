@@ -478,7 +478,24 @@ private fun DownloadsSection(m: AppModel) {
     val m3u by p.dlM3u.state.collectAsStateWithLifecycle()
     val naming by p.dlNaming.state.collectAsStateWithLifecycle()
     val wifi by p.dlWifiOnly.state.collectAsStateWithLifecycle()
+    val clip by p.dlCheckClipping.state.collectAsStateWithLifecycle()
+    val fallback by p.dlFallback.state.collectAsStateWithLifecycle()
+    val avoid by p.dlAvoidVersions.state.collectAsStateWithLifecycle()
+    val numbered by p.dlNumberTracks.state.collectAsStateWithLifecycle()
+    val lists by p.dlPlaylistsAtOnce.state.collectAsStateWithLifecycle()
     val fmt = com.musicflow.play.online.Formats.of(fmtId)
+    // The Android folder picker: a folder of the phone's storage, inside Music, Download, Podcasts…
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val id = try { android.provider.DocumentsContract.getTreeDocumentId(uri) } catch (e: Exception) { "" }
+        val path = id.substringAfter(':', "").trim('/')
+        val top = path.substringBefore('/')
+        when {
+            !id.startsWith("primary:") -> m.say("Choose a folder of the phone's own storage (not an SD card)")
+            top !in setOf("Music", "Download", "Podcasts", "Audiobooks", "Recordings") -> m.say("Choose a folder inside Music or Download (Android only lets songs go there)")
+            else -> { p.dlFolder.value = path; m.say("Songs will go to $path") }
+        }
+    }
 
     Panel(title = "Download format") {
         Txt("Search online from the search screen and download with one tap; import playlists from the Import tab.", Type.t2, look.muted, maxLines = 3)
@@ -533,11 +550,19 @@ private fun DownloadsSection(m: AppModel) {
         ToggleRow("Lyrics file (.lrc)", "Also saved next to the song, for other players (needs access to all files on some phones).", lrc, Ic.lyrics) { p.dlLrcFile.value = it }
         ToggleRow("“feat.” in the artist", "“Song (feat. X)” becomes “Song” by “Artist, X”.", feat, Ic.person) { p.dlFeatToArtist.value = it }
         ToggleRow("Fix capitals", "TITLES IN CAPITALS or all in lowercase are written as Normal Titles.", case, Ic.edit) { p.dlFixCase.value = it }
-        ToggleRow("Check the length", "A version much longer or shorter than the song (live, extended, a clip with an intro) is not taken.", len, Ic.timer) { p.dlCheckLength.value = it }
+    }
+
+    Panel(title = "Finding the right version") {
+        ToggleRow("Avoid other versions", "Live, cover, remix, karaoke, sped up, slowed, 8D… are not taken unless the title asks for one. A song in two versions (the original and a remix) is kept twice.", avoid, Ic.search) { p.dlAvoidVersions.value = it }
+        ToggleRow("Check the length", "A version much longer or shorter than the song (live, extended, a clip with an intro) is not taken. 30-second previews are always refused.", len, Ic.timer) { p.dlCheckLength.value = it }
+        ToggleRow("Backup sources", "When YouTube Music has nothing usable: plain YouTube videos, then SoundCloud.", fallback, Ic.refresh) { p.dlFallback.value = it }
+        ToggleRow("Report saturated sound", "A song whose sound is distorted at the source is marked in the list, to try another version.", clip, Ic.wave) { p.dlCheckClipping.value = it }
     }
 
     Panel(title = "Files and folders") {
-        SettingRow("Folder", folder, Ic.folder, { m.prompt = com.musicflow.play.ui.Prompt("Download folder", folder, "Save", "Music/Tunedrift") { p.dlFolder.value = it.trim('/').ifEmpty { "Music/Tunedrift" } } })
+        SettingRow("Folder", folder, Ic.folder, { try { pickFolder.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, trailing = {
+            Btn("Type", { m.prompt = com.musicflow.play.ui.Prompt("Download folder", folder, "Save", "Music/Tunedrift") { p.dlFolder.value = it.trim('/').ifEmpty { "Music/Tunedrift" } } })
+        })
         SettingRow("File names", when (naming) { "title-artist" -> "Title - Artist"; "title" -> "Title"; else -> "Artist - Title" }, Ic.edit)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Artist - Title", naming == "artist-title", { p.dlNaming.value = "artist-title" })
@@ -546,6 +571,7 @@ private fun DownloadsSection(m: AppModel) {
         }
         Spacer(Modifier.height(6.dp))
         ToggleRow("One folder per playlist", "Each imported playlist goes into its own folder inside this one.", subs, Ic.folder) { p.dlSubfolders.value = it }
+        ToggleRow("Number in the playlist's order", "Songs of an imported playlist get its order as track numbers (01, 02…) and its name as album: they play in order in any app.", numbered, Ic.list) { p.dlNumberTracks.value = it }
         ToggleRow("Playlist file (.m3u8)", "An imported playlist is also written as a file: Samsung Music and other players see it.", m3u, Ic.list) { p.dlM3u.value = it }
         ToggleRow("Skip songs already on the phone", "They are only added to the playlist, never downloaded twice. Off: downloaded again.", skip, Ic.check) { p.dlSkipExisting.value = it }
     }
@@ -554,6 +580,98 @@ private fun DownloadsSection(m: AppModel) {
         ToggleRow("Wi-Fi only", "Downloads wait for Wi-Fi: no mobile data used.", wifi, Ic.download) { p.dlWifiOnly.value = it }
         SettingRow("At the same time", plural(par, "download"), Ic.download)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in 1..4) Chip("$n", par == n, { p.dlParallel.value = n }) }
+        Spacer(Modifier.height(6.dp))
+        SettingRow("Playlists at the same time", if (lists == 1) "One playlist after the other." else "$lists playlists share the downloads.", Ic.list)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in 1..3) Chip("$n", lists == n, { p.dlPlaylistsAtOnce.value = n }) }
+        SettingRow("Pause all", "In Import → Downloads: the pause button stops every download, play goes on from where they were.", Ic.pause)
+    }
+
+    ShrinkPanel(m)
+    CheckPanel(m)
+}
+
+/** Songs already on the phone converted to another format (smaller, or one format for a car). */
+@Composable
+private fun ShrinkPanel(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val st by com.musicflow.play.online.Shrink.state.collectAsStateWithLifecycle()
+    var target by remember { mutableStateOf("opus") }
+    var which by remember { mutableStateOf("lossless") }
+    val format = com.musicflow.play.online.Formats.of(target)
+    val list = remember(lib, target, which) { com.musicflow.play.online.Shrink.candidates(lib.songs, which, format) }
+    Panel(title = "Convert songs on the phone") {
+        Txt("Makes big files smaller, or puts your music in one format (for a car or an old player). A new file is made next to each song, with its info, cover and lyrics.", Type.t2, look.muted, maxLines = 4)
+        Spacer(Modifier.height(8.dp))
+        Kicker("Into")
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (id in listOf("opus", "mp3-320", "mp3-192", "mp3-128", "aac-256", "flac")) Chip(com.musicflow.play.online.Formats.of(id).label.removeSuffix(" original"), target == id, { target = id })
+        }
+        Kicker("Which songs")
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("FLAC and WAV", which == "lossless", { which = "lossless" })
+            Chip("Above 256 kbps", which == "big", { which = "big" })
+            Chip("All", which == "all", { which = "all" })
+        }
+        val bytes = list.sumOf { it.size }
+        Txt(plural(list.size, "song") + " · %.1f GB now".format(java.util.Locale.US, bytes / 1e9) +
+            if (list.isNotEmpty()) " · about %.1f GB after".format(java.util.Locale.US, list.sumOf { it.durationMs } / 240_000.0 * format.mbPer4Min / 1000) else "", Type.t2, look.muted, maxLines = 2)
+        Spacer(Modifier.height(8.dp))
+        if (st.running) {
+            Txt("Converting ${st.done + 1} / ${st.total}: ${st.current}", Type.t2, look.ink, maxLines = 2)
+            Spacer(Modifier.height(6.dp))
+            Btn("Stop", { com.musicflow.play.online.Shrink.stop() }, icon = Ic.close)
+        } else {
+            Btn("Convert ${plural(list.size, "song")}", {
+                m.confirm = Confirm("Convert ${plural(list.size, "song")} to ${format.label}?", "The originals are kept until you delete them.", "Convert", false) { com.musicflow.play.online.Shrink.start(ctx, list, format) }
+            }, icon = Ic.refresh, kind = BtnKind.Primary, enabled = list.isNotEmpty())
+        }
+        if (st.total > 0 && !st.running) {
+            Spacer(Modifier.height(8.dp))
+            Txt("${st.done - st.failed} converted" + (if (st.failed > 0) ", ${st.failed} failed" else "") + " · %.0f MB saved".format(java.util.Locale.US, st.savedBytes / 1e6), Type.t2, look.muted, maxLines = 2)
+        }
+        if (st.originals.isNotEmpty() && !st.running) {
+            Spacer(Modifier.height(6.dp))
+            Btn("Delete the ${plural(st.originals.size, "original")}", {
+                m.confirm = Confirm("Delete ${plural(st.originals.size, "original file")}?", "The converted copies stay.", "Delete", true) {
+                    val uris = st.originals
+                    val sender = com.musicflow.play.media.Tags.deleteRequest(ctx, uris)
+                    if (sender != null) m.askSystem(sender) { com.musicflow.play.online.Shrink.forgetOriginals(); Td.repo.scanNow() }
+                    else {
+                        for (u in uris) try { ctx.contentResolver.delete(Uri.parse(u), null, null) } catch (e: Exception) { }
+                        com.musicflow.play.online.Shrink.forgetOriginals(); Td.repo.scanNow()
+                    }
+                }
+            }, icon = Ic.trash, kind = BtnKind.Danger)
+        }
+    }
+}
+
+/** What works for downloading, and the unfinished files left behind. */
+@Composable
+private fun CheckPanel(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var lines by remember { mutableStateOf<List<com.musicflow.play.online.Diagnostic.Line>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    Panel(title = "Check and clean") {
+        Txt("When downloads fail: checks the connection to each site, FFmpeg and the free space.", Type.t2, look.muted, maxLines = 3)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn(if (busy) "Checking…" else "Check", { busy = true; scope.launch { lines = com.musicflow.play.online.Diagnostic.run(ctx); busy = false } }, icon = Ic.search, enabled = !busy)
+            Btn("Clean unfinished files", {
+                val n = com.musicflow.play.online.Diagnostic.clean(ctx)
+                m.say(if (n > 0) "%.1f MB freed".format(java.util.Locale.US, n / 1e6) else "Nothing to clean")
+            }, icon = Ic.trash)
+        }
+        lines?.let { l ->
+            Spacer(Modifier.height(8.dp))
+            for (x in l) SettingRow((if (x.ok) "✓ " else "✗ ") + x.name, x.detail, if (x.ok) Ic.check else Ic.close)
+        }
     }
 }
 

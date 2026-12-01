@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.6.1.0 — 2026-12-01 (Android)
+
+- **The last download options of 1.x are back (GitHub version):**
+  - **The right version of a song:** live, cover, remix, karaoke, sped up, slowed, 8D… are avoided unless the
+    title asks for one; **30-second previews are refused**; when YouTube Music has nothing usable, **plain YouTube
+    and SoundCloud** are tried (backup sources); a song whose sound is **saturated** at the source is marked in the
+    list.
+  - **Two versions of a title are both kept** (the original and its remix, or a live): no longer taken for the
+    same song.
+  - **Imported playlists keep their order** (the downloads finish in any order), and can be **numbered** in that
+    order (01, 02…, album = the playlist's name), so they play in order in any app.
+  - **Pause all** the downloads (Import → Downloads): the songs started go on from where they were.
+  - **Several playlists at the same time** (1 to 3).
+  - **The download folder is chosen with Android's folder picker** (it can still be typed).
+- **Convert songs on the phone:** FLAC and WAV (or songs above 256 kbps, or all) made into Opus, MP3, AAC or FLAC,
+  with their info, cover and lyrics; the originals are deleted only when you ask.
+- **Check and clean:** a check of each site used to download (YouTube Music, Deezer, LRCLIB, SoundCloud), FFmpeg
+  and the free space, and a button that deletes the unfinished pieces of downloads.
+- Fixed: every song waiting showed "Starting" at once; now only the songs really downloading do.
+
 ## 2.6.0.0 — 2026-12-01 (Android)
 
 - **The download formats of Tunedrift 1.x are back, and more (GitHub version):** AAC and Opus kept as YouTube

@@ -123,7 +123,12 @@ object Importer {
         val id = if (existing != null) {
             Td.repo.addToPlaylist(existing.id, have); existing.id
         } else Td.repo.createPlaylist(name, have, p.source)
-        if (Online.supported) Online.download(missing, id)
+        if (Online.supported) {
+            // The playlist's own order is kept (the downloads finish in any order) and can number the songs.
+            Online.setOrder(id, p.tracks)
+            val place = p.tracks.withIndex().associate { (i, t) -> t.id to i }
+            Online.download(missing, id, missing.map { place[it.id] ?: -1 })
+        }
         return have.size to missing.size
     }
 }
