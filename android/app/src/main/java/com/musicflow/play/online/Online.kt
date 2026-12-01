@@ -209,10 +209,20 @@ object Online {
     fun download(songs: List<OnlineSong>, playlistId: Long? = null) {
         if (!supported || songs.isEmpty()) return
         synchronized(this) {
-            val busy = _queue.value.filter { it.state == "queued" || it.state == "working" }.map { dlKey(it.song) }.toHashSet()
-            val add = songs.filter { busy.add(dlKey(it)) }
+            val busy = HashMap<String, Long>()
+            for (it in _queue.value) if (it.state == "queued" || it.state == "working") busy[dlKey(it.song)] = it.key
+            val add = ArrayList<DlItem>()
+            for (song in songs) {
+                val item = DlItem(keys.getAndIncrement(), song, playlistId = playlistId)
+                val same = busy[dlKey(song)]
+                // Already waiting or downloading (from another playlist, say): not downloaded twice, but the file
+                // also goes in this playlist (in the place of this song's own address) once it is there.
+                if (same != null) { twins.getOrPut(same) { ArrayList() }.add(item); continue }
+                busy[dlKey(song)] = item.key
+                add.add(item)
+            }
             if (add.isEmpty()) return
-            _queue.value = _queue.value + add.map { DlItem(keys.getAndIncrement(), it, playlistId = playlistId) }
+            _queue.value = _queue.value + add
         }
         startWorker()
     }
@@ -232,6 +242,17 @@ object Online {
 
     private fun update(key: Long, change: (DlItem) -> DlItem) {
         synchronized(this) { _queue.value = _queue.value.map { if (it.key == key) change(it) else it } }
+    }
+
+    /** Songs added again while already in the list, by the key of the one downloaded: placed in their playlists too. */
+    private val twins = HashMap<Long, MutableList<DlItem>>()
+
+    private fun placeTwins(key: Long) {
+        val (list, done) = synchronized(this) { twins.remove(key) to _queue.value.firstOrNull { it.key == key } }
+        if (list.isNullOrEmpty() || done == null) return
+        if (done.state == "done" && done.uri.isNotEmpty()) for (t in list) try { placed(t, done.uri) } catch (e: Exception) { }
+        // The one downloaded failed: the others are put back in the list, to be tried with their own info.
+        else synchronized(this) { _queue.value = _queue.value + list }
     }
 
     /** True while the worker runs; changed only under the lock, so a song added as it ends is never left waiting. */
@@ -276,7 +297,7 @@ object Online {
                     while (mustWaitForWifi(ctx)) { try { WorkService.update(ctx, "Waiting for Wi-Fi", 0) } catch (e: Exception) { }; delay(5000) }
                 }
                 running.add(launch {
-                    try { run(ctx, next) } finally { gate.release(); progressNote(ctx) }
+                    try { run(ctx, next) } finally { gate.release(); placeTwins(next.key); progressNote(ctx) }
                 })
                 progressNote(ctx)
             }
