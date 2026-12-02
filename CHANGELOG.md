@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.8.2.0 — 2026-12-02 (Android)
+
+- **New app icon:** a glowing ring on a night-violet background, with a pink wave and a violet-to-pink play
+  button. It replaces the old blue note, on the phone (adaptive icon) and in the browser tab.
+
 ## 2.8.1.0 — 2026-12-02 (Android)
 
 Converting songs on the phone (Settings → Downloads → Convert songs on the phone):

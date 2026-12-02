@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Tunedrift icon "nuit néon": glowing ring, pink wave and a violet-to-pink play button.
+     Drawn in a 512 space and scaled into the 108dp adaptive-icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#29E0E8"
-        android:pathData="M62,24 L62,64 A14,12 0 1,1 56,53 L56,34 L74,29 L74,55 A14,12 0 1,1 68,44 L68,20 Z" />
+    <group android:scaleX="0.17" android:scaleY="0.17" android:translateX="10.48" android:translateY="10.48">
+        <path android:fillAlpha="0.18" android:pathData="M84,256 a172,172 0 1,0 344,0 a172,172 0 1,0 -344,0 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="84" android:startY="84" android:endX="428" android:endY="428"><item android:offset="0" android:color="#FF6D4BFF"/><item android:offset="1" android:color="#FFFF4F9E"/></gradient></aapt:attr></path>
+        <path android:strokeWidth="6" android:pathData="M84,256 a172,172 0 1,0 344,0 a172,172 0 1,0 -344,0 Z"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="84" android:startY="84" android:endX="428" android:endY="428"><item android:offset="0" android:color="#FF6D4BFF"/><item android:offset="1" android:color="#FFFF4F9E"/></gradient></aapt:attr></path>
+        <path android:strokeColor="#FFFFB0D6" android:strokeAlpha="0.8" android:strokeWidth="10" android:strokeLineCap="round"
+            android:pathData="M96,300 C150,250 196,340 256,294 S356,250 416,294" />
+        <path android:pathData="M212,168 Q200,160 200,176 V336 Q200,352 212,344 L352,266 Q366,256 352,246 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="84" android:startY="84" android:endX="428" android:endY="428"><item android:offset="0" android:color="#FF6D4BFF"/><item android:offset="1" android:color="#FFFF4F9E"/></gradient></aapt:attr></path>
+        <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.5" android:strokeWidth="8" android:strokeLineCap="round"
+            android:pathData="M214,180 L214,230" />
+    </group>
 </vector>
