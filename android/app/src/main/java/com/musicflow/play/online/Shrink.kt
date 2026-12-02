@@ -108,11 +108,14 @@ object Shrink {
             if (!Convert.run(src, dst, opts)) return -1
             // Same info, cover and lyrics as the original.
             try {
-                val tag = AudioFileIO.read(src).tag
+                val tag = try { AudioFileIO.read(src).tag } catch (e: Throwable) { null }
                 fun g(k: FieldKey) = try { tag?.getFirst(k).orEmpty() } catch (e: Exception) { "" }
                 Tags.apply(dst, TagEdit(g(FieldKey.TITLE).ifEmpty { s.title }, g(FieldKey.ARTIST).ifEmpty { s.artist }, g(FieldKey.ALBUM).ifEmpty { s.album },
-                    g(FieldKey.ALBUM_ARTIST), g(FieldKey.GENRE), g(FieldKey.YEAR), g(FieldKey.TRACK),
-                    g(FieldKey.LYRICS).ifEmpty { null }, try { tag?.firstArtwork?.binaryData } catch (e: Exception) { null }))
+                    g(FieldKey.ALBUM_ARTIST).ifEmpty { s.albumArtist }, g(FieldKey.GENRE).ifEmpty { s.genre },
+                    g(FieldKey.YEAR).ifEmpty { if (s.year > 0) "${s.year}" else "" }, g(FieldKey.TRACK).ifEmpty { if (s.trackNo > 0) "${s.trackNo}" else "" },
+                    g(FieldKey.LYRICS).ifEmpty { null },
+                    (try { tag?.firstArtwork?.binaryData } catch (e: Exception) { null })
+                        ?: try { kotlinx.coroutines.runBlocking { com.musicflow.play.media.Covers.bytes(ctx, s.title, s.artist, s.album, (s.durationMs / 1000).toInt()) } } catch (e: Throwable) { null }))
             } catch (e: Throwable) { }
             val name = File(s.path).nameWithoutExtension + "." + format.ext
             @Suppress("DEPRECATION")
