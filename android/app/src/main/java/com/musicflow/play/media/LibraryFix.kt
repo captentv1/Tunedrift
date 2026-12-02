@@ -156,6 +156,8 @@ object LibraryFix {
             val found = try { LyricsStore.online(s).firstOrNull { it.synced || (have == null && !Td.prefs.lyricsSyncedOnly.value) } } catch (e: Exception) { null }
             if (found == null) { step(notFound = 1); continue }
             try { LyricsStore.save(ctx, s, found, Td.prefs.dlLrcFile.value) } catch (e: Exception) { }
+            // Also inside the file itself, so other apps show them.
+            try { Tags.write(ctx, s, Tags.read(ctx, s).copy(lyrics = found.toLrc())) } catch (e: Throwable) { }
             step(changed = 1)
             delay(80)
         }

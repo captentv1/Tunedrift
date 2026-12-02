@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.2.0 — 2026-12-02 (Android)
+
+- **Cover, song info and lyrics inside every downloaded file:** FLAC and Ogg files got no cover before (the phone's
+  file manager and other apps showed a plain note). Now every format (MP3, FLAC, ALAC/AAC .m4a, WAV, Opus) carries
+  its cover, title, artist, album, album artist, year, genre, track number and lyrics, so the Samsung file manager
+  and other music apps see them. The .lrc file next to the song is still saved.
+- **Opus files** get their info, cover and lyrics too (written with FFmpeg, the sound is not touched).
+- **Same for the fixes and the conversion:** "Find missing covers", the album covers fix and the synced lyrics
+  pass now write into the file itself, so songs downloaded before can be fixed. A converted song keeps its cover
+  (found again online if the original had none readable).
+
 ## 2.8.1.0 — 2026-12-02 (Android)
 
 Converting songs on the phone (Settings → Downloads → Convert songs on the phone):
