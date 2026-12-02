@@ -526,6 +526,14 @@ private fun LibrarySection(m: AppModel) {
             }
         }
     }
+    val hiddenF by p.hiddenFolders.state.collectAsStateWithLifecycle()
+    val hiddenS by p.hiddenSongs.state.collectAsStateWithLifecycle()
+    Panel(title = "Hidden") {
+        Txt(if (hiddenF.isEmpty() && hiddenS.isEmpty()) "Nothing hidden. In a song's menu, “Hide this song” or “Hide this folder” takes it out of the app (the file stays on the phone)."
+            else "Not shown in the app; the files stay on the phone. Tap one to show it again.", Type.t2, look.muted, maxLines = 4)
+        for (f in hiddenF.sorted()) SettingRow(f.trimEnd('/'), "Folder · tap to show it again", Ic.folder, onClick = { p.hiddenFolders.value = p.hiddenFolders.value - f; Td.repo.scanNow() })
+        for (x in hiddenS.sortedBy { it.substringAfterLast('/').lowercase() }) SettingRow(x.substringAfterLast('/'), "Song · tap to show it again", Ic.note, onClick = { p.hiddenSongs.value = p.hiddenSongs.value - x; Td.repo.scanNow() })
+    }
     Panel(title = "Short sounds") {
         SettingRow("Hide sounds shorter than", "$minDur seconds (ringtones, voice notes…)", Ic.timer)
         Slide(minDur / 120f, { p.minDurationSec.value = Math.round(it * 120) }, onEnd = { Td.repo.scanNow() })

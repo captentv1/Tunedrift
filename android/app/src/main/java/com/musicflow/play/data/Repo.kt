@@ -82,7 +82,10 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
             scanLock.withLock {
                 scan.value = scan.value.copy(running = true, error = "")
                 try {
+                    val hf = prefs.hiddenFolders.value
+                    val hs = prefs.hiddenSongs.value
                     val found = Scanner.scan(ctx, prefs.folders.value, prefs.minDurationSec.value) { n -> scan.value = scan.value.copy(found = n) }
+                        .filter { r -> r.path !in hs && hf.none { r.folder.startsWith(it, ignoreCase = true) } }
                     val old = db.tracks().rows().associateBy { it.id }
                     val gone = old.keys - found.map { it.id }.toSet()
                     val changed = found.filter { old[it.id] != it }

@@ -55,6 +55,10 @@ class AppModel(val scope: CoroutineScope) {
     var menuContext by mutableStateOf<MenuContext?>(null)
     var addTo by mutableStateOf<List<Song>?>(null)
     var editSong by mutableStateOf<Song?>(null)
+    /** File details of a song (format, quality, size, where it is). */
+    var infoSong by mutableStateOf<Song?>(null)
+    /** Choose ringtone, notification or alarm for this song. */
+    var ringSong by mutableStateOf<Song?>(null)
     var prompt by mutableStateOf<Prompt?>(null)
     var confirm by mutableStateOf<Confirm?>(null)
     var soundOpen by mutableStateOf(false)
