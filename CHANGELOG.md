@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.8.3.0 — 2026-12-02 (Android)
+
+- **Song details** (song menu → Song details): format, lossless or not, bitrate, sample rate, bit depth, mono or
+  stereo, size, where the file is, when it was added, how many plays and the last one.
+- **Set as ringtone** (song menu → Set as ringtone): ringtone, notification sound or alarm sound. The first time,
+  Android asks to let Tunedrift change the sounds.
+- **Hide a song or a whole folder** (song menu → Hide this song / Hide this folder): voice notes, call recordings
+  or WhatsApp sounds no longer show up in the library. The files stay on the phone. Settings → Library → Hidden
+  lists them, and a tap shows one again.
+
 ## 2.8.2.1 — 2026-12-02 (Android)
 
 - **New app icon:** a glowing ring on a night-violet background, with a pink wave and a violet-to-pink play

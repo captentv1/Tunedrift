@@ -68,6 +68,10 @@ class Prefs(ctx: Context) {
     /** Folders shown (relative paths like "Music/", "Download/"); empty: every song of the phone. */
     val folders = Pref("folders", emptySet<String>())
     val minDurationSec = Pref("min_duration", 20)
+    /** Folders hidden from the library (relative paths like "Music/WhatsApp Audio/"), with their subfolders. */
+    val hiddenFolders = Pref("hidden_folders", emptySet<String>())
+    /** Single songs hidden from the library (file paths). */
+    val hiddenSongs = Pref("hidden_songs", emptySet<String>())
     val libraryTab = Pref("library_tab", "songs")
     val songSort = Pref("song_sort", "title")
 

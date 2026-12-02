@@ -56,6 +56,7 @@ import com.musicflow.play.media.Artwork
 import com.musicflow.play.media.TagEdit
 import com.musicflow.play.media.TagResult
 import com.musicflow.play.media.Tags
+import com.musicflow.play.media.SongDetails
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 import kotlinx.coroutines.launch
@@ -166,6 +167,22 @@ fun Overlays(m: AppModel) {
                 MenuItem(Ic.mic, if (Td.player.karaoke.value) "Karaoke off" else "Karaoke (lower the voice)") { close(); Td.player.setKaraoke(!Td.player.karaoke.value) }
                 MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
             }
+            MenuItem(Ic.info, "Song details") { close(); m.infoSong = live }
+            MenuItem(Ic.bolt, "Set as ringtone") { close(); m.ringSong = live }
+            MenuItem(Ic.close, "Hide this song") {
+                close()
+                m.confirm = Confirm("Hide this song?", "“${live.title}” is no longer shown in the app. The file stays on the phone. Show it again in Settings → Library → Hidden.", "Hide", false) {
+                    Td.prefs.hiddenSongs.value = Td.prefs.hiddenSongs.value + live.path
+                    Td.repo.scanNow()
+                }
+            }
+            if (live.folder.isNotBlank()) MenuItem(Ic.folder, "Hide this folder") {
+                close()
+                m.confirm = Confirm("Hide the folder?", "Every song in “${live.folder.trimEnd('/')}” and its subfolders is no longer shown (voice notes, recordings…). The files stay on the phone. Show it again in Settings → Library → Hidden.", "Hide", false) {
+                    Td.prefs.hiddenFolders.value = Td.prefs.hiddenFolders.value + live.folder
+                    Td.repo.scanNow()
+                }
+            }
             MenuItem(Ic.up, "Share") {
                 close()
                 try {
@@ -182,6 +199,48 @@ fun Overlays(m: AppModel) {
                         try { ctx.contentResolver.delete(Uri.parse(live.uri), null, null); java.io.File(live.path).delete() } catch (e: Exception) { }
                         Td.repo.scanNow()
                     }
+                }
+            }
+        }
+    }
+
+    // ---- Song details ----
+    val inf = m.infoSong
+    var lastInfo by remember { mutableStateOf<Song?>(null) }
+    if (inf != null) lastInfo = inf
+    Sheet(inf != null, { m.infoSong = null }) {
+        val song = lastInfo ?: return@Sheet
+        var tech by remember(song.uri) { mutableStateOf<SongDetails.Tech?>(null) }
+        LaunchedEffect(song.uri) { tech = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SongDetails.read(ctx, song) } }
+        Txt("Song details", Type.h2, modifier = Modifier.padding(8.dp))
+        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            for ((k, v) in SongDetails.rows(song, tech)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Txt(k, Type.t2, look.muted, Modifier.width(120.dp))
+                    Txt(v, Type.t2, look.ink, Modifier.weight(1f), maxLines = 4)
+                }
+            }
+        }
+    }
+
+    // ---- Ringtone ----
+    val ring = m.ringSong
+    var lastRing by remember { mutableStateOf<Song?>(null) }
+    if (ring != null) lastRing = ring
+    Sheet(ring != null, { m.ringSong = null }) {
+        val song = lastRing ?: return@Sheet
+        Txt("Use “${song.title}” as", Type.h2, modifier = Modifier.padding(8.dp))
+        for ((type, label) in listOf(android.media.RingtoneManager.TYPE_RINGTONE to "Ringtone", android.media.RingtoneManager.TYPE_NOTIFICATION to "Notification sound", android.media.RingtoneManager.TYPE_ALARM to "Alarm sound")) {
+            MenuItem(Ic.bolt, label) {
+                if (!android.provider.Settings.System.canWrite(ctx)) {
+                    m.say("Allow Tunedrift to change the sounds, then choose again")
+                    try { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+                } else {
+                    m.ringSong = null
+                    try {
+                        android.media.RingtoneManager.setActualDefaultRingtoneUri(ctx, type, Uri.parse(song.uri))
+                        m.say("$label set")
+                    } catch (e: Exception) { m.say("Android did not allow it") }
                 }
             }
         }
