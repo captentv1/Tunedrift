@@ -56,6 +56,7 @@ import com.musicflow.play.media.Artwork
 import com.musicflow.play.media.TagEdit
 import com.musicflow.play.media.TagResult
 import com.musicflow.play.media.Tags
+import com.musicflow.play.media.SongDetails
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 import kotlinx.coroutines.launch
