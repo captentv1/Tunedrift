@@ -507,7 +507,8 @@ private fun LibrarySection(m: AppModel) {
         }
         if (fix.running) Btn("Stop", { com.musicflow.play.media.LibraryFix.stop() }, icon = Ic.close, kind = BtnKind.Primary)
         else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Btn("Add the album cover to songs without one", { go(com.musicflow.play.media.LibraryFix.Task.MISSING_COVERS) }, icon = Ic.album, kind = BtnKind.Primary)
+            Btn("Check every song (cover, info, lyrics)", { go(com.musicflow.play.media.LibraryFix.Task.CHECK_ALL) }, icon = Ic.refresh, kind = BtnKind.Primary)
+            Btn("Add the album cover to songs without one", { go(com.musicflow.play.media.LibraryFix.Task.MISSING_COVERS) }, icon = Ic.album)
             Btn("Original album covers (replace every cover)", { m.confirm = Confirm("Replace every cover?", "Each album gets its original cover from the internet, written into all its songs. Songs whose album is not found keep theirs.", "Replace", false) { go(com.musicflow.play.media.LibraryFix.Task.ORIGINAL_COVERS) } }, icon = Ic.album)
             Btn("Fix all albums", { m.confirm = Confirm("Fix all albums?", "Album name, album artist, year, genre and track numbers from the album found online, for the albums whose songs are surely on it.", "Fix", false) { go(com.musicflow.play.media.LibraryFix.Task.ALBUMS) } }, icon = Ic.refresh)
             Btn("Sync all lyrics", { go(com.musicflow.play.media.LibraryFix.Task.LYRICS) }, icon = Ic.lyrics)

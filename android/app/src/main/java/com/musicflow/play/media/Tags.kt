@@ -77,7 +77,37 @@ object Tags {
         }
     }
 
+    /**
+     * The cover as jaudiotagger needs it on Android: its own Android picture refuses to give its size, so FLAC and
+     * Ogg files silently got no cover. Here the size is read from the picture itself.
+     */
+    private class SizedArt(base: org.jaudiotagger.tag.images.Artwork) : org.jaudiotagger.tag.images.Artwork by base {
+        override fun setImageFromData() = true
+    }
+
+    private fun mimeOf(b: ByteArray) = if (b.size > 3 && b[0] == 0x89.toByte()) "image/png" else "image/jpeg"
+
+    private fun sizeOf(b: ByteArray): Pair<Int, Int> = try {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        maxOf(o.outWidth, 0) to maxOf(o.outHeight, 0)
+    } catch (e: Throwable) { 0 to 0 }
+
+    private fun artwork(bytes: ByteArray): org.jaudiotagger.tag.images.Artwork {
+        val art = ArtworkFactory.getNew()
+        art.binaryData = bytes
+        art.mimeType = mimeOf(bytes)
+        art.pictureType = 3
+        art.description = ""
+        val (w, h) = sizeOf(bytes)
+        art.width = w; art.height = h
+        return SizedArt(art)
+    }
+
+    /** All the song info, cover and lyrics written into the file itself, so every app and file manager sees them. */
     fun apply(f: File, e: TagEdit) {
+        val ext = f.extension.lowercase()
+        if (ext == "opus" || ext == "webm") { if (!applyWithFfmpeg(f, e)) throw Exception("Could not write the tags"); return }
         val af = AudioFileIO.read(f)
         val tag = af.tagOrCreateAndSetDefault
         fun set(k: FieldKey, v: String) {
@@ -89,15 +119,41 @@ object Tags {
         e.lyrics?.let { set(FieldKey.LYRICS, it) }
         e.cover?.let { bytes ->
             try {
-                val art = ArtworkFactory.getNew()
-                art.binaryData = bytes
-                art.mimeType = if (bytes.size > 3 && bytes[0] == 0x89.toByte()) "image/png" else "image/jpeg"
-                art.pictureType = 3
+                val art = artwork(bytes)
                 tag.deleteArtworkField()
                 tag.setField(art)
             } catch (x: Exception) { }
         }
         af.commit()
+    }
+
+    /** The FLAC picture block (also how Ogg and Opus files carry their cover, in base64). */
+    private fun pictureBlock(b: ByteArray): ByteArray {
+        val (w, h) = sizeOf(b)
+        val mime = mimeOf(b).toByteArray()
+        val o = java.io.ByteArrayOutputStream()
+        val d = java.io.DataOutputStream(o)
+        d.writeInt(3); d.writeInt(mime.size); d.write(mime); d.writeInt(0)
+        d.writeInt(w); d.writeInt(h); d.writeInt(24); d.writeInt(0)
+        d.writeInt(b.size); d.write(b); d.flush()
+        return o.toByteArray()
+    }
+
+    /** Opus (which jaudiotagger can't write): the file is copied as it is by FFmpeg, with its info, cover and lyrics. */
+    private fun applyWithFfmpeg(f: File, e: TagEdit): Boolean {
+        val out = File(f.parentFile, "tags-${System.nanoTime()}.${f.extension}")
+        val args = arrayListOf("-y", "-hide_banner", "-loglevel", "error", "-i", f.absolutePath, "-map", "0:a", "-c", "copy", "-map_metadata", "0")
+        fun meta(k: String, v: String?) { if (v != null) args += listOf("-metadata", "$k=${v.trim()}") }
+        meta("title", e.title); meta("artist", e.artist); meta("album", e.album); meta("album_artist", e.albumArtist)
+        meta("genre", e.genre); meta("date", e.year); meta("track", e.track.filter { it.isDigit() }); meta("LYRICS", e.lyrics)
+        if (f.extension.lowercase() == "opus") e.cover?.let { meta("METADATA_BLOCK_PICTURE", android.util.Base64.encodeToString(pictureBlock(it), android.util.Base64.NO_WRAP)) }
+        args += out.absolutePath
+        return try {
+            val s = com.arthenica.ffmpegkit.FFmpegKit.executeWithArguments(args.toTypedArray())
+            val ok = com.arthenica.ffmpegkit.ReturnCode.isSuccess(s.returnCode) && out.length() > 1024
+            if (ok) out.copyTo(f, overwrite = true)
+            ok
+        } catch (x: Throwable) { false } finally { out.delete() }
     }
 
     /** Writes [edit] into the song. Android may first ask the person (NeedPermission): then call again. */

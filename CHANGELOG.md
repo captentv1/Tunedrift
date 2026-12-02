@@ -1,9 +1,23 @@
 # Changelog
 
-## 2.8.2.0 — 2026-12-02 (Android)
+## 2.8.2.1 — 2026-12-02 (Android)
 
 - **New app icon:** a glowing ring on a night-violet background, with a pink wave and a violet-to-pink play
   button. It replaces the old blue note, on the phone (adaptive icon) and in the browser tab.
+
+## 2.8.2.0 — 2026-12-02 (Android)
+
+- **Cover, song info and lyrics inside every downloaded file:** FLAC and Ogg files got no cover before (the phone's
+  file manager and other apps showed a plain note). Now every format (MP3, FLAC, ALAC/AAC .m4a, WAV, Opus) carries
+  its cover, title, artist, album, album artist, year, genre, track number and lyrics, so the Samsung file manager
+  and other music apps see them. The .lrc file next to the song is still saved.
+- **Opus files** get their info, cover and lyrics too (written with FFmpeg, the sound is not touched).
+- **New button "Check every song (cover, info, lyrics)"** (Settings → Library → Covers and song info): every song
+  is checked, and the ones missing a cover, album, album artist, year, genre, track number or lyrics get them
+  automatically, written into the file. What a song already has is kept.
+- **Same for the fixes and the conversion:** "Find missing covers", the album covers fix and the synced lyrics
+  pass now write into the file itself, so songs downloaded before can be fixed. A converted song keeps its cover
+  (found again online if the original had none readable).
 
 ## 2.8.1.0 — 2026-12-02 (Android)
 
