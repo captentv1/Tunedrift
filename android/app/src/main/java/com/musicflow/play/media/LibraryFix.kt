@@ -25,6 +25,7 @@ object LibraryFix {
         ORIGINAL_COVERS("Putting the albums' original covers"),
         MISSING_COVERS("Adding the missing covers"),
         LYRICS("Syncing the lyrics"),
+        CHECK_ALL("Checking every song"),
     }
 
     data class State(
@@ -53,13 +54,14 @@ object LibraryFix {
         val list = songs.filter { !com.musicflow.play.online.Remote.isRemote(it.uri) }
         rows = null
         job = scope.launch {
-            state.value = State(task, true, 0, if (task == Task.LYRICS || task == Task.MISSING_COVERS) list.size else albums(list).size)
+            state.value = State(task, true, 0, if (task == Task.LYRICS || task == Task.MISSING_COVERS || task == Task.CHECK_ALL) list.size else albums(list).size)
             try {
                 when (task) {
                     Task.ALBUMS -> fixAlbums(app, list)
                     Task.ORIGINAL_COVERS -> albumCovers(app, list, onlyMissing = false)
                     Task.MISSING_COVERS -> albumCovers(app, list, onlyMissing = true)
                     Task.LYRICS -> syncLyrics(app, list)
+                    Task.CHECK_ALL -> checkAll(app, list)
                 }
             } finally {
                 state.value = state.value.copy(running = false)
@@ -159,6 +161,41 @@ object LibraryFix {
             // Also inside the file itself, so other apps show them.
             try { Tags.write(ctx, s, Tags.read(ctx, s).copy(lyrics = found.toLrc())) } catch (e: Throwable) { }
             step(changed = 1)
+            delay(80)
+        }
+    }
+    /**
+     * Every song checked: the ones without a cover, album, album artist, year, genre, track number or lyrics in the
+     * file get what is missing (Deezer for the info, the app's cover search, LRCLIB for the lyrics), written into
+     * the file. What the song already has is kept.
+     */
+    private suspend fun checkAll(ctx: Context, songs: List<Song>) {
+        for (s in songs) {
+            if (job?.isActive != true) return
+            val old = try { Tags.read(ctx, s) } catch (e: Throwable) { step(failed = 1); continue }
+            val hasCover = try { Artwork.hasOwnCover(ctx, s.uri, s.path) } catch (e: Throwable) { true }
+            val needInfo = old.album.isBlank() || old.albumArtist.isBlank() || old.year.isBlank() || old.genre.isBlank() || old.track.isBlank()
+            val needLyrics = old.lyrics.isNullOrBlank()
+            if (hasCover && !needInfo && !needLyrics) { step(); continue }
+            val sec = (s.durationMs / 1000).toInt()
+            val dz = if (needInfo) try { Deezer.searchTracks(old.title, old.artist, sec).firstOrNull { it.sure }?.let { Deezer.full(it) } } catch (e: Throwable) { null } else null
+            var ed = old
+            if (dz != null) ed = ed.copy(
+                album = old.album.ifBlank { AlbumNames.written(dz.album) },
+                albumArtist = old.albumArtist.ifBlank { dz.albumArtist },
+                year = old.year.ifBlank { dz.year }, genre = old.genre.ifBlank { dz.genre },
+                track = old.track.ifBlank { if (dz.trackNo > 0) "${dz.trackNo}" else "" })
+            val cover = if (hasCover) null else try {
+                (if (ed.album.isNotBlank()) Covers.albumBytes(ctx, ed.album, ed.albumArtist.ifBlank { s.mainArtist }) else null)
+                    ?: Covers.bytes(ctx, ed.title, ed.artist, ed.album, sec)
+            } catch (e: Throwable) { null }
+            val lyrics = if (!needLyrics) null else try {
+                (LyricsStore.local(ctx, s) ?: LyricsStore.online(s).firstOrNull { it.synced || !Td.prefs.lyricsSyncedOnly.value })?.toLrc()
+            } catch (e: Throwable) { null }
+            ed = ed.copy(lyrics = lyrics, cover = cover)
+            if (ed == old.copy(lyrics = null)) { step(notFound = 1); continue }
+            val ok = write(ctx, s, ed)
+            step(changed = if (ok) 1 else 0, failed = if (ok) 0 else 1)
             delay(80)
         }
     }
