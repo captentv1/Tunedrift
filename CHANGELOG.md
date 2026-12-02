@@ -12,6 +12,12 @@ Converting songs on the phone (Settings → Downloads → Convert songs on the p
   An AAC file (.m4a) can now become ALAC (.m4a) and the other way round.
 - **Formats and quality compared:** a table of every format with its bitrate, size per minute, a quality rating,
   lossless or not, and what you hear in practice, plus what each kind of conversion does to the sound.
+## 2.8.0.1 — 2026-12-02 (Android)
+
+- **Spotify sign-in no longer stays black** (Import → Your Spotify account → Connect Spotify): Spotify's page now
+  opens the same way as YouTube's, which works (it is shown to Spotify as a computer browser, like the hidden
+  page that reads your playlists). While it opens, the screen says so, and if it cannot open, it says why with a
+  "Try again" button, instead of a black screen. YouTube's sign-in gets the same.
 
 ## 2.8.0.0 — 2026-12-01 (Android)
 
