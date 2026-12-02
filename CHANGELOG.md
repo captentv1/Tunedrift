@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.8.2.1 — 2026-12-02 (Android)
+
+- **New app icon:** a glowing ring on a night-violet background, with a pink wave and a violet-to-pink play
+  button. It replaces the old blue note, on the phone (adaptive icon) and in the browser tab.
+
 ## 2.8.2.0 — 2026-12-02 (Android)
 
 - **Cover, song info and lyrics inside every downloaded file:** FLAC and Ogg files got no cover before (the phone's
