@@ -36,7 +36,18 @@ object Shrink {
         val current: String = "",
         /** The songs converted: their original files, to delete when the person asks. */
         val originals: List<String> = emptyList(),
-    )
+        /** When it started, and how much music (ms) is converted out of the total: the time left is measured. */
+        val startedAt: Long = 0L,
+        val doneMs: Long = 0L,
+        val totalMs: Long = 0L,
+    ) {
+        /** Seconds left, from the real speed of this phone (null until one song is done). */
+        val secondsLeft: Long? get() {
+            if (doneMs <= 0 || startedAt <= 0) return null
+            val spent = (System.currentTimeMillis() - startedAt) / 1000.0
+            return (spent / doneMs * (totalMs - doneMs)).toLong().coerceAtLeast(0)
+        }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
@@ -47,7 +58,12 @@ object Shrink {
     fun candidates(songs: List<Song>, scopeId: String, format: Formats.Format): List<Song> = songs.filter { s ->
         val ext = s.path.substringAfterLast('.', "").lowercase()
         val kbps = if (s.durationMs > 0) s.size * 8 / s.durationMs else 0L
-        val same = ext == format.ext
+        // AAC and ALAC are both .m4a: told apart by their bitrate.
+        val same = when (format.id) {
+            "alac" -> ext == "m4a" && kbps > 500
+            "aac-256", "m4a" -> ext == "m4a" && kbps <= 500
+            else -> ext == format.ext
+        }
         !same && when (scopeId) {
             "lossless" -> ext in setOf("flac", "wav", "aiff", "aif") || (ext == "m4a" && kbps > 500)
             "big" -> kbps > 256
@@ -57,7 +73,7 @@ object Shrink {
 
     fun start(ctx: Context, songs: List<Song>, format: Formats.Format) {
         if (job?.isActive == true || songs.isEmpty()) return
-        _state.value = State(running = true, total = songs.size)
+        _state.value = State(running = true, total = songs.size, startedAt = System.currentTimeMillis(), totalMs = songs.sumOf { it.durationMs })
         job = scope.launch {
             for (s in songs) {
                 if (!isActive) break
@@ -67,6 +83,7 @@ object Shrink {
                     done = _state.value.done + 1,
                     failed = _state.value.failed + if (saved < 0) 1 else 0,
                     savedBytes = _state.value.savedBytes + saved.coerceAtLeast(0),
+                    doneMs = _state.value.doneMs + s.durationMs,
                     originals = if (saved >= 0) _state.value.originals + s.uri else _state.value.originals)
             }
             _state.value = _state.value.copy(running = false, current = "")

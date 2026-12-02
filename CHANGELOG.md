@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.8.1.0 — 2026-12-02 (Android)
+
+Converting songs on the phone (Settings → Downloads → Convert songs on the phone):
+
+- **An estimate before converting:** the size now and after, the space freed or needed, about how long it takes,
+  and the sound lost for each kind of source file ("24 × FLAC → MP3 320: 680 MB → 230 MB, tiny loss";
+  "12 × MP3 128 → FLAC: no gain, the file is only bigger"). The confirmation repeats it, and while it runs the
+  time left is measured on the phone.
+- **Every format as a target:** MP3 256, ALAC and WAV added next to Opus, AAC 256, MP3 320/192/128 and FLAC.
+  An AAC file (.m4a) can now become ALAC (.m4a) and the other way round.
+- **Formats and quality compared:** a table of every format with its bitrate, size per minute, a quality rating,
+  lossless or not, and what you hear in practice, plus what each kind of conversion does to the sound.
 ## 2.8.0.1 — 2026-12-02 (Android)
 
 - **Spotify sign-in no longer stays black** (Import → Your Spotify account → Connect Spotify): Spotify's page now
