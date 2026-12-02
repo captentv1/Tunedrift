@@ -396,43 +396,16 @@ fun ImportScreen(m: AppModel) {
     }
 }
 
-/** Spotify's own sign-in page, over the screen; closes by itself once signed in. */
-@android.annotation.SuppressLint("SetJavaScriptEnabled")
+/**
+ * Spotify's own sign-in page, over the screen; closes by itself once signed in.
+ * Same page as YouTube's (WebLogin, with a computer browser's identity): with the phone's WebView identity,
+ * Spotify's sign-in page stayed black.
+ */
 @Composable
 private fun SpotifyLogin(onDone: (Boolean) -> Unit) {
-    val look = LocalTd.current
-    androidx.activity.compose.BackHandler { onDone(false) }
-    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("Spotify", Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
-            IconBtn(Ic.close, { onDone(false) })
-        }
-        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-            android.webkit.WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                val cm = android.webkit.CookieManager.getInstance()
-                cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(this, true)
-                var finished = false
-                fun check(url: String?) {
-                    if (finished || !SpotifyAccount.connected()) return
-                    val u = url.orEmpty()
-                    if (u.startsWith(SpotifyAccount.WEB) || (!u.contains("accounts.spotify.com") && u.contains("spotify.com"))) {
-                        finished = true; SpotifyAccount.signedIn(); onDone(true)
-                    }
-                }
-                webViewClient = object : android.webkit.WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean {
-                        val s = request?.url?.scheme?.lowercase()
-                        return s != "https" && s != "http" // "open in the Spotify app" links: stay here
-                    }
-                    override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) = check(url)
-                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) = check(url)
-                }
-                loadUrl(SpotifyAccount.LOGIN)
-            }
-        }, onRelease = { it.stopLoading(); it.destroy() })
-    }
+    WebLogin("Spotify", SpotifyAccount.LOGIN, SpotifyAccount.UA,
+        done = { u -> SpotifyAccount.connected() && (u.startsWith(SpotifyAccount.WEB) || (!u.contains("accounts.spotify.com") && u.contains("spotify.com"))) },
+        onDone = { ok -> if (ok) SpotifyAccount.signedIn(); onDone(ok) })
 }
 
 @Composable
@@ -483,20 +456,31 @@ private fun agoText(t: Long): String {
     return when { min < 1 -> "just now"; min < 60 -> "$min min ago"; min < 48 * 60 -> "${min / 60} h ago"; else -> "${min / 1440} days ago" }
 }
 
-/** A site's own sign-in page over the screen (YouTube / Google); closes by itself once [done] says so. */
+/** A site's own sign-in page over the screen (YouTube / Google, Spotify); closes by itself once [done] says so. */
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun WebLogin(title: String, url: String, ua: String, done: (String) -> Boolean, onDone: (Boolean) -> Unit) {
     androidx.activity.compose.BackHandler { onDone(false) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf("") }
+    var web by remember { mutableStateOf<android.webkit.WebView?>(null) }
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(title, Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
             IconBtn(Ic.close, { onDone(false) })
         }
+        if (loading || failed.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Txt(if (failed.isNotEmpty()) "$title's page did not open: $failed" else "Opening $title's sign-in page…",
+                Type.t2, androidx.compose.ui.graphics.Color(0xFFB3B3B3), maxLines = 3)
+            if (failed.isNotEmpty()) Btn("Try again", { failed = ""; loading = true; web?.loadUrl(url) }, icon = Ic.refresh)
+        }
         androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             android.webkit.WebView(ctx).apply {
+                web = this
+                setBackgroundColor(android.graphics.Color.WHITE)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.databaseEnabled = true
                 settings.userAgentString = ua
                 val cm = android.webkit.CookieManager.getInstance()
                 cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(this, true)
@@ -511,10 +495,14 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                         return s != "https" && s != "http"
                     }
                     override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) = check(url)
-                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) = check(url)
+                    override fun onPageCommitVisible(view: android.webkit.WebView?, url: String?) { loading = false }
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) { loading = false; check(url) }
+                    override fun onReceivedError(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                        if (request?.isForMainFrame == true) { loading = false; failed = error?.description?.toString().orEmpty().ifEmpty { "no connection" } }
+                    }
                 }
                 loadUrl(url)
             }
-        }, onRelease = { it.stopLoading(); it.destroy() })
+        }, onRelease = { web = null; it.stopLoading(); it.destroy() })
     }
 }
