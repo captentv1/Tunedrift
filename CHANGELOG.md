@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.0.1 — 2026-12-02 (Android)
+
+- **Spotify sign-in no longer stays black** (Import → Your Spotify account → Connect Spotify): Spotify's page now
+  opens the same way as YouTube's, which works (it is shown to Spotify as a computer browser, like the hidden
+  page that reads your playlists). While it opens, the screen says so, and if it cannot open, it says why with a
+  "Try again" button, instead of a black screen. YouTube's sign-in gets the same.
+
 ## 2.8.0.0 — 2026-12-01 (Android)
 
 - **HD covers:** iTunes (1400 × 1400) first, then Deezer (1000 × 1000), then Spotify, for the player, the

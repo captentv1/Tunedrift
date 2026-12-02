@@ -38,7 +38,7 @@ object SpotifyAccount {
     const val WEB = "https://open.spotify.com"
     const val API = "https://api.spotify.com/v1"
     const val LOGIN = "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
-    private const val UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private const val TOKEN_AGE_MS = 40 * 60 * 1000L
 
     data class SpList(val id: String, val name: String, val count: Int, val image: String)
@@ -80,7 +80,7 @@ object SpotifyAccount {
         val w = WebView(Td.app)
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true
-        w.settings.userAgentString = UA_DESKTOP
+        w.settings.userAgentString = UA
         w.settings.blockNetworkImage = true
         w.settings.mediaPlaybackRequiresUserGesture = true
         w.settings.useWideViewPort = true
