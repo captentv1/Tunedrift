@@ -21,19 +21,28 @@ object Formats {
         val mbPer4Min: Double,
         val converted: Boolean,
         val lossless: Boolean = false,
-    )
+        /** Bitrate in kbps (nominal for compressed formats, typical for lossless ones). */
+        val kbps: Int = 0,
+        /** Sound quality, 1 to 5 (5 = the exact sound of the source). */
+        val stars: Int = 3,
+        /** What you hear in practice (the quality table). */
+        val hear: String = "",
+    ) {
+        /** About how many MB for one minute. */
+        val mbPerMin: Double get() = mbPer4Min / 4
+    }
 
     val all = listOf(
-        Format("m4a", "AAC original", "The sound YouTube gives, kept as it is (M4A). Fastest, small, plays everywhere.", "m4a", "audio/mp4", 3.9, false),
-        Format("opus", "Opus original", "YouTube's best sound, kept as it is (.opus). Fast and small; a bit better than AAC.", "opus", "audio/ogg", 4.2, false),
-        Format("mp3-320", "MP3 320", "MP3 at 320 kbps: the best MP3, plays on every device and car.", "mp3", "audio/mpeg", 9.6, true),
-        Format("mp3-256", "MP3 256", "MP3 at 256 kbps.", "mp3", "audio/mpeg", 7.7, true),
-        Format("mp3-192", "MP3 192", "MP3 at 192 kbps: good sound, smaller files.", "mp3", "audio/mpeg", 5.8, true),
-        Format("mp3-128", "MP3 128", "MP3 at 128 kbps: the smallest MP3, to save space.", "mp3", "audio/mpeg", 3.9, true),
-        Format("aac-256", "AAC 256", "AAC (M4A) at 256 kbps, made from the best source.", "m4a", "audio/mp4", 7.7, true),
-        Format("flac", "FLAC", "Lossless FLAC: an exact copy of the best sound YouTube gives (it can't add detail the source does not have).", "flac", "audio/flac", 26.0, true, true),
-        Format("alac", "ALAC", "Apple Lossless (M4A): lossless like FLAC, for iPhone, iTunes and Apple Music.", "m4a", "audio/mp4", 27.0, true, true),
-        Format("wav", "WAV", "Uncompressed WAV: for editing software and DJ gear. Very big files.", "wav", "audio/wav", 42.0, true, true),
+        Format("m4a", "AAC original", "The sound YouTube gives, kept as it is (M4A). Fastest, small, plays everywhere.", "m4a", "audio/mp4", 3.9, false, kbps = 128, stars = 3, hear = "Good on phone speakers and earbuds; on good headphones the cymbals and reverb are a little less clean."),
+        Format("opus", "Opus original", "YouTube's best sound, kept as it is (.opus). Fast and small; a bit better than AAC.", "opus", "audio/ogg", 4.2, false, kbps = 140, stars = 4, hear = "Very close to the source for most people: Opus sounds better than MP3 or AAC at the same size."),
+        Format("mp3-320", "MP3 320", "MP3 at 320 kbps: the best MP3, plays on every device and car.", "mp3", "audio/mpeg", 9.6, true, kbps = 320, stars = 4, hear = "Almost nobody hears a difference with the original, even on good headphones."),
+        Format("mp3-256", "MP3 256", "MP3 at 256 kbps.", "mp3", "audio/mpeg", 7.7, true, kbps = 256, stars = 4, hear = "Very hard to tell from 320; a good choice for a big library."),
+        Format("mp3-192", "MP3 192", "MP3 at 192 kbps: good sound, smaller files.", "mp3", "audio/mpeg", 5.8, true, kbps = 192, stars = 3, hear = "Good for the car, earbuds and the phone; small details are lost on very good headphones."),
+        Format("mp3-128", "MP3 128", "MP3 at 128 kbps: the smallest MP3, to save space.", "mp3", "audio/mpeg", 3.9, true, kbps = 128, stars = 2, hear = "Fine on phone speakers; a little dull or swirly (cymbals, applause) on good headphones."),
+        Format("aac-256", "AAC 256", "AAC (M4A) at 256 kbps, made from the best source.", "m4a", "audio/mp4", 7.7, true, kbps = 256, stars = 4, hear = "Like Apple Music: transparent for almost everyone."),
+        Format("flac", "FLAC", "Lossless FLAC: an exact copy of the best sound YouTube gives (it can't add detail the source does not have).", "flac", "audio/flac", 26.0, true, true, kbps = 870, stars = 5, hear = "Exactly the sound of its source, bit for bit. Only better than MP3 320 when the source itself is lossless (CD, FLAC)."),
+        Format("alac", "ALAC", "Apple Lossless (M4A): lossless like FLAC, for iPhone, iTunes and Apple Music.", "m4a", "audio/mp4", 27.0, true, true, kbps = 900, stars = 5, hear = "The same sound as FLAC (exact copy), in Apple's format."),
+        Format("wav", "WAV", "Uncompressed WAV: for editing software and DJ gear. Very big files.", "wav", "audio/wav", 42.0, true, true, kbps = 1411, stars = 5, hear = "The same sound as FLAC, not compressed at all: 1.6 times bigger for nothing more to hear."),
     )
 
     /** Old saved values (2.1 to 2.5 had "m4a" and "opus"; 1.x had "aac") are read as the closest format. */

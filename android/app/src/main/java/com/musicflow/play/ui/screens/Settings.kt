@@ -707,6 +707,7 @@ private fun DownloadsSection(m: AppModel) {
     }
 
     ShrinkPanel(m)
+    QualityPanel()
     CheckPanel(m)
 }
 
@@ -727,7 +728,7 @@ private fun ShrinkPanel(m: AppModel) {
         Kicker("Into")
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (id in listOf("opus", "mp3-320", "mp3-192", "mp3-128", "aac-256", "flac")) Chip(com.musicflow.play.online.Formats.of(id).label.removeSuffix(" original"), target == id, { target = id })
+            for (id in listOf("opus", "aac-256", "mp3-320", "mp3-256", "mp3-192", "mp3-128", "flac", "alac", "wav")) Chip(com.musicflow.play.online.Formats.of(id).label.removeSuffix(" original"), target == id, { target = id })
         }
         Kicker("Which songs")
         @OptIn(ExperimentalLayoutApi::class)
@@ -736,17 +737,21 @@ private fun ShrinkPanel(m: AppModel) {
             Chip("Above 256 kbps", which == "big", { which = "big" })
             Chip("All", which == "all", { which = "all" })
         }
-        val bytes = list.sumOf { it.size }
-        Txt(plural(list.size, "song") + " · %.1f GB now".format(java.util.Locale.US, bytes / 1e9) +
-            if (list.isNotEmpty()) " · about %.1f GB after".format(java.util.Locale.US, list.sumOf { it.durationMs } / 240_000.0 * format.mbPer4Min / 1000) else "", Type.t2, look.muted, maxLines = 2)
+        val rate by Td.prefs.dlSampleRate.state.collectAsStateWithLifecycle()
+        val est = remember(list, format, rate) { com.musicflow.play.online.Estimate.of(list, format, rate) }
+        if (list.isEmpty()) Txt("No song to convert: they are all in this format already, or none matches.", Type.t2, look.muted, maxLines = 2)
+        else EstimateCard(est, list.size, format)
         Spacer(Modifier.height(8.dp))
         if (st.running) {
             Txt("Converting ${st.done + 1} / ${st.total}: ${st.current}", Type.t2, look.ink, maxLines = 2)
+            st.secondsLeft?.let { Txt("About ${com.musicflow.play.online.Estimate.time(it)} left (measured on this phone)", Type.t2, look.muted) }
             Spacer(Modifier.height(6.dp))
             Btn("Stop", { com.musicflow.play.online.Shrink.stop() }, icon = Ic.close)
         } else {
             Btn("Convert ${plural(list.size, "song")}", {
-                m.confirm = Confirm("Convert ${plural(list.size, "song")} to ${format.label}?", "The originals are kept until you delete them.", "Convert", false) { com.musicflow.play.online.Shrink.start(ctx, list, format) }
+                m.confirm = Confirm("Convert ${plural(list.size, "song")} to ${format.label}?",
+                    "${com.musicflow.play.online.Estimate.size(est.bytesNow)} → about ${com.musicflow.play.online.Estimate.size(est.bytesAfter)}, " +
+                    "${com.musicflow.play.online.Estimate.timeRange(est.secondsMin, est.secondsMax)}. ${est.worst.label}. The originals are kept until you delete them.", "Convert", false) { com.musicflow.play.online.Shrink.start(ctx, list, format) }
             }, icon = Ic.refresh, kind = BtnKind.Primary, enabled = list.isNotEmpty())
         }
         if (st.total > 0 && !st.running) {
@@ -766,6 +771,86 @@ private fun ShrinkPanel(m: AppModel) {
                     }
                 }
             }, icon = Ic.trash, kind = BtnKind.Danger)
+        }
+    }
+}
+
+/** Color of a loss: green when nothing is lost, amber for a small loss, red for an audible one. */
+private fun lossColor(l: com.musicflow.play.online.Estimate.Loss): Color = when (l) {
+    com.musicflow.play.online.Estimate.Loss.NONE, com.musicflow.play.online.Estimate.Loss.INAUDIBLE -> Color(0xFF2FB36B)
+    com.musicflow.play.online.Estimate.Loss.NO_GAIN -> Color(0xFF4F8BFF)
+    com.musicflow.play.online.Estimate.Loss.SMALL -> Color(0xFFE0A100)
+    com.musicflow.play.online.Estimate.Loss.AUDIBLE -> Color(0xFFE5484D)
+}
+
+/** Before converting: the size after, how long it takes, and the sound lost, for each kind of source file. */
+@Composable
+private fun EstimateCard(est: com.musicflow.play.online.Estimate.Result, count: Int, format: com.musicflow.play.online.Formats.Format) {
+    val look = LocalTd.current
+    val E = com.musicflow.play.online.Estimate
+    Box(Modifier.fillMaxWidth().glass(look, RoundedCornerShape(18.dp)).padding(14.dp)) {
+        Column {
+            Kicker("Estimate")
+            Spacer(Modifier.height(6.dp))
+            Txt(plural(count, "song") + " · ${E.size(est.bytesNow)} → about ${E.size(est.bytesAfter)}", Type.body, look.ink, weight = FontWeight.SemiBold, maxLines = 2)
+            val diff = est.bytesAfter - est.bytesNow
+            Txt((if (diff <= 0) "${E.size(-diff)} freed" else "${E.size(diff)} more space needed") + " · ${E.timeRange(est.secondsMin, est.secondsMax)} on most phones", Type.t2, look.muted, maxLines = 2)
+            for (g in est.groups) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(lossColor(g.loss)))
+                    Spacer(Modifier.width(8.dp))
+                    Txt("${g.count} × ${g.from} → ${format.label.removeSuffix(" original")}", Type.t2, look.ink, Modifier.weight(1f), weight = FontWeight.SemiBold)
+                    Txt(g.loss.label, Type.t2, lossColor(g.loss), weight = FontWeight.SemiBold)
+                }
+                Txt("${E.size(g.bytesNow)} → ${E.size(g.bytesAfter)} · ${g.why}", Type.t2, look.muted, Modifier.padding(start = 17.dp), maxLines = 4)
+            }
+        }
+    }
+}
+
+/** Every format side by side: bitrate, lossless or not, size and what you really hear. */
+@Composable
+private fun QualityPanel() {
+    val look = LocalTd.current
+    val all = com.musicflow.play.online.Formats.all.sortedWith(compareByDescending<com.musicflow.play.online.Formats.Format> { it.stars }.thenByDescending { it.kbps })
+    Panel(title = "Formats and quality compared") {
+        Txt("What each format and quality gives, for downloads and conversions. Sizes for one minute of music.", Type.t2, look.muted, maxLines = 3)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            Txt("FORMAT", Type.kicker, look.muted, Modifier.weight(1.4f))
+            Txt("KBPS", Type.kicker, look.muted, Modifier.weight(0.8f))
+            Txt("MB / MIN", Type.kicker, look.muted, Modifier.weight(0.9f))
+            Txt("QUALITY", Type.kicker, look.muted, Modifier.weight(1f))
+        }
+        for (f in all) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(look.strokeColor))
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt(f.label, Type.body, look.ink, Modifier.weight(1.4f), weight = FontWeight.SemiBold)
+                    Txt(if (f.lossless) "~${f.kbps}" else "${f.kbps}", Type.t2, look.ink, Modifier.weight(0.8f))
+                    Txt("%.1f".format(java.util.Locale.US, f.mbPerMin), Type.t2, look.ink, Modifier.weight(0.9f))
+                    Txt("★".repeat(f.stars) + "☆".repeat(5 - f.stars), Type.t2, look.accent, Modifier.weight(1f))
+                }
+                Txt((if (f.lossless) "Lossless · " else "Compressed (lossy) · ") + f.hear, Type.t2, look.muted, maxLines = 4)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(look.strokeColor))
+        Spacer(Modifier.height(12.dp))
+        Kicker("From one format to another")
+        Spacer(Modifier.height(6.dp))
+        for ((l, t) in listOf(
+            com.musicflow.play.online.Estimate.Loss.NONE to "Lossless → lossless (FLAC, ALAC, WAV): no loss at all.",
+            com.musicflow.play.online.Estimate.Loss.INAUDIBLE to "Lossless → MP3 320, AAC 256 or Opus: a tiny loss almost nobody hears, files 3 to 5 times smaller.",
+            com.musicflow.play.online.Estimate.Loss.SMALL to "Lossless → MP3 192: small loss, heard only on very good headphones.",
+            com.musicflow.play.online.Estimate.Loss.AUDIBLE to "Anything → MP3 128, or a compressed file to a lower quality: audible loss on good headphones.",
+            com.musicflow.play.online.Estimate.Loss.NO_GAIN to "Compressed (MP3, AAC, Opus) → FLAC, ALAC or WAV, or to a higher bitrate: no gain, the sound stays as it was, the file is only bigger.",
+        )) {
+            Row(Modifier.padding(vertical = 3.dp)) {
+                Box(Modifier.padding(top = 5.dp).size(9.dp).clip(CircleShape).background(lossColor(l)))
+                Spacer(Modifier.width(8.dp))
+                Txt(t, Type.t2, look.ink, maxLines = 4)
+            }
         }
     }
 }
