@@ -103,7 +103,7 @@ object Stream {
 }
 
 /** What was already fetched from Deezer, so going back and forth does not ask again. */
-private object WebCache {
+internal object WebCache {
     private val map = HashMap<String, Any>()
     @Suppress("UNCHECKED_CAST")
     suspend fun <T : Any> get(key: String, load: suspend () -> T): T = (map[key] as? T) ?: load().also { map[key] = it }
@@ -136,11 +136,11 @@ private object LibIndex {
 }
 
 /** The song of the phone that is this song found online, if any. */
-private fun inLibrary(lib: List<Song>, t: Deezer.Track): Song? =
+internal fun inLibrary(lib: List<Song>, t: Deezer.Track): Song? =
     LibIndex.of(lib)[LibIndex.key(t.title)]?.firstOrNull { Deezer.same(t, it.title, it.artist, (it.durationMs / 1000).toInt()) }
 
 /** The library's songs that are not online songs: what to discover. */
-private fun notOwned(lib: List<Song>, tracks: List<Deezer.Track>) = tracks.filter { inLibrary(lib, it) == null }
+internal fun notOwned(lib: List<Song>, tracks: List<Deezer.Track>) = tracks.filter { inLibrary(lib, it) == null }
 
 @Composable
 fun ExploreScreen(m: AppModel) {
@@ -349,7 +349,7 @@ private fun AlbumShelf(m: AppModel, albums: List<Deezer.Album>) {
     }
 }
 
-private fun typeName(t: String) = when (t) { "single" -> "Single"; "ep" -> "EP"; "compile" -> "Compilation"; else -> "Album" }
+internal fun typeName(t: String) = when (t) { "single" -> "Single"; "ep" -> "EP"; "compile" -> "Compilation"; else -> "Album" }
 
 /**
  * A song found online. On the phone already: tap plays it. Otherwise tap plays a 30-second preview, and the GitHub
@@ -449,6 +449,8 @@ fun WebArtistScreen(m: AppModel, r: Route.WebArtist) {
             item { Section("Albums and singles") }
             item { AlbumShelf(m, albums.map { it.copy(artist = "") }) }
         }
+        // All their songs, album by album: choose one, or download all the missing ones.
+        if (a != null) item(key = "all-songs") { ArtistOnline(m, a.name, a.id, showTop = false) }
         if (related.isNotEmpty()) {
             item { Section("Similar artists") }
             item {

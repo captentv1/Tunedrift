@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.10.1.0 — 2026-12-03 (Android)
+
+**Every song of an album or an artist, back from 1.x**
+
+- **Album page → "The whole album online"**: every song of the album, also the ones that are not on your phone.
+  Tap one to play it (from the internet when it is not on the phone), download it alone with its button, or
+  "Play all" and "Download N missing (≈ MB)".
+- **Artist page → "All the songs of …"**: their popular songs, then every album and single (tap one to see its
+  songs). Each song can be played or downloaded alone, each album downloaded at once, and "Download all the songs
+  of …" downloads everything you don't have yet (each song once), after showing how many songs and about how many MB.
+- The same "every album and single, with their songs" list is on the artist pages of Explore.
+
 ## 2.10.0.0 — 2026-12-03 (Android)
 
 **Explore → Mixes**
