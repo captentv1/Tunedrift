@@ -7,6 +7,10 @@
   Le reste de l'écran ne change pas.
 - **Dossier des téléchargements** : le bouton « Type » (écrire le chemin à la main) est remplacé par « Choose », qui
   ouvre le sélecteur de dossier habituel d'Android, comme ailleurs dans l'appli.
+- **Connexion Spotify (et YouTube)** : la page de connexion se présente maintenant entièrement comme Chrome (avant,
+  une partie disait encore « appli », et Spotify restait sur une page noire). Nouveau bouton « Start over » qui
+  oublie une ancienne connexion à moitié faite et rouvre la page. Sans connexion, coller le lien d'une playlist
+  Spotify dans Import marche toujours.
 
 ## 2.14.4.1 — 2026-12-03 (Android)
 
