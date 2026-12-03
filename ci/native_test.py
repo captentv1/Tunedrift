@@ -106,6 +106,11 @@ time.sleep(5)
 state2, pos2 = session()
 print("session", state, pos1, "→", state2, pos2)
 check(state2 == 3 and pos2 > pos1, "the music plays and the position moves")
+if not (state2 == 3 and pos2 > pos1):
+    # Why it did not play: the app's and the player's lines, in the job's log.
+    lines = adb("logcat", "-d", "-v", "brief", check=False).splitlines()
+    keep = [l for l in lines if re.search(r"musicflow|Td[A-Z]|ExoPlayer|MediaSession|AndroidRuntime|ActivityManager.*(musicflow|ANR|Killing)", l)]
+    print("\n".join(keep[-120:]))
 
 # 4. Android Auto: the player service seen exactly as Auto sees it.
 adb("logcat", "-c", check=False)

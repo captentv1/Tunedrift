@@ -41,8 +41,11 @@ object Deezer {
     private fun get(path: String): JSONObject {
         val url = if (path.startsWith("http")) path else API + path
         var tries = 0
+        // Never waits on the app's main thread (the player and the screens run there): it asks once, as before.
+        val main = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (main) tries = 3
         while (true) {
-            synchronized(pace) {
+            if (!main) synchronized(pace) {
                 val wait = last + 110 - System.currentTimeMillis()
                 if (wait > 0) Thread.sleep(wait)
                 last = System.currentTimeMillis()
