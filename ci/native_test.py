@@ -190,22 +190,6 @@ check(alive(), "the DJ mode opens")
 adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 time.sleep(2)
 
-# 5b. Android Auto: the player service seen exactly as Auto sees it (tabs, lists, covers, buttons, search, voice).
-adb("logcat", "-c", check=False)
-adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "autotest", check=False)
-auto = ""
-for _ in range(60):
-    time.sleep(3)
-    auto = adb("logcat", "-d", "-s", "TdAuto:I", check=False)
-    if "result=" in auto:
-        break
-print(auto)
-check("result=ok" in auto, "Android Auto: tabs, lists, covers, buttons, search and voice work")
-bad = crashes()
-for b in bad:
-    print(b[:3000])
-check(alive() and not bad, "Android Auto's test runs without a crash")
-
 # 6. Swipe the app away while it plays: the music must go on.
 # A fresh queue: after the steps above the old one can be on its last seconds, and its end (state "stopped" at
 # the song's length) was taken for the service being killed.

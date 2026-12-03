@@ -180,7 +180,7 @@ class Prefs(ctx: Context) {
     val djPitchRange = Pref("dj_pitch_range", 8)
     val djAutomixSec = Pref("dj_automix_sec", 10)
     val djAccentA = Pref("dj_accent_a", "#29E0E8")
-    val djAccentB = Pref("dj_accent_b", "#FF4F7B")
+    val djAccentB = Pref("dj_accent_b", "#FFC21A")
     /** The DJ button is shown on the main screens (Home, top bar, menus). */
     val djShow = Pref("dj_show", true)
     /** The colors of each deck follow the cover of its song. */

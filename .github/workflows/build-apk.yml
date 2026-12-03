@@ -209,7 +209,8 @@ jobs:
           path: dist/MusicFlowPlay.exe
 
   release:
-    needs: [build, emulator, windows]
+    # Dorra's rule: the APK is published once it builds; the emulator test is informative only.
+    needs: [build, windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
