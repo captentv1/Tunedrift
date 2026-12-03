@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.14.4.0 — 2026-12-03 (Android)
+
+**Le stockage ne se remplit plus.**
+- La conversion met le nouveau fichier **dans le même dossier** que l'original et le remplace. Avant, une partie des
+  morceaux convertis partait ailleurs, et l'appli en refaisait une copie à chaque conversion : l'appareil se remplissait.
+- L'appli s'arrête toute seule avant que l'appareil soit plein (elle garde toujours 500 Mo libres). Rien n'est perdu.
+- Les morceaux de téléchargements ratés ou arrêtés et les restes de conversion sont effacés tout seuls à l'ouverture.
+- Quand l'appli a le droit, l'original est effacé tout de suite après la conversion (avant, il restait en attente).
+- Un fichier déjà présent dans le dossier n'est plus recopié une deuxième fois.
+
+**Dossiers**
+- **Convertir → « Where »** : un menu pour choisir « In the same folder » ou « Everything into one folder ». Le second
+  déplace toutes les musiques dans le dossier choisi en gardant les sous-dossiers (un dossier du même nom est fusionné),
+  puis convertit celles qui ne sont pas encore dans le format choisi.
+- Après la fusion, le même morceau en double dans le dossier (même titre et artiste, même si l'un est en M4A et
+  l'autre en FLAC) est signalé dans **Bibliothèque → Duplicates**, où tu choisis la copie à garder.
+- **Remettre les morceaux convertis dans leur dossier** (Réglages → Storage → « Put converted songs back ») : chaque
+  morceau converti retourne dans son dossier d'origine, et les dossiers vides laissés par l'appli sont effacés.
+- **Un seul dossier pour les téléchargements** (Réglages → Downloads → Folder) : n'importe quel dossier choisi.
+- **Tout dans un dossier** (Réglages → Storage → « Choose the folder », ou la puce « One folder » de l'accueil).
+- L'appli ne parle plus de « téléphone » ou de « carte SD » : seulement du dossier choisi.
+- Favoris, playlists, paroles et statistiques suivent chaque morceau. Rien n'a été retiré.
+
 ## 2.14.3.0 — 2026-12-03 (Android)
 
 - **Mise à jour trouvée toute seule** : à chaque ouverture de l'appli (et quand on y revient après une heure),

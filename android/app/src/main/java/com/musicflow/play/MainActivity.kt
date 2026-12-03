@@ -113,6 +113,11 @@ class MainActivity : ComponentActivity() {
         com.musicflow.play.online.SpotifyAccount.host = { findViewById(android.R.id.content) }
         // Imported playlists (Spotify, Deezer, YouTube) follow their source: synced again when they are old.
         if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(4000); com.musicflow.play.online.Dynamic.syncStale() }
+        // Pieces of downloads and conversions left by a crash or a stop: deleted by themselves, so they never fill the device.
+        if (savedInstanceState == null) lifecycleScope.launch {
+            kotlinx.coroutines.delay(8000)
+            withContext(Dispatchers.IO) { try { com.musicflow.play.online.Diagnostic.clean(this@MainActivity) } catch (e: Throwable) { } }
+        }
         m.askSystem = { sender, then ->
             afterSystem = then
             try { systemAsk.launch(IntentSenderRequest.Builder(sender).build()) } catch (e: Exception) { afterSystem = null }
@@ -128,11 +133,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Songs moved into one folder: the originals Android must allow to delete, asked once for all of them.
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                com.musicflow.play.media.Gather.state.collect { st ->
+                    if (!st.askDelete || st.running) return@collect
+                    com.musicflow.play.media.Gather.askedDelete()
+                    val sender = com.musicflow.play.media.Tags.deleteRequest(this@MainActivity, st.originals) ?: return@collect
+                    m.askSystem(sender) { com.musicflow.play.media.Gather.forgetOriginals(); Td.repo.scanNow(); m.say("Songs moved") }
+                }
+            }
+        }
         // Exact copies of a file (same name and type): deleted by themselves, once the library is read and nothing is
         // being converted. Android asks once for all of them; a refused list is not asked again until it changes.
         lifecycleScope.launch {
             var lastAsked = emptySet<String>()
-            kotlinx.coroutines.flow.combine(Td.repo.library, com.musicflow.play.online.Shrink.state) { lib, st -> lib to st.running }
+            kotlinx.coroutines.flow.combine(Td.repo.library, com.musicflow.play.online.Shrink.state, com.musicflow.play.media.Gather.state) { lib, st, g -> lib to (st.running || g.running) }
                 .collectLatest { (lib, converting) ->
                     if (converting || lib.songs.isEmpty() || !Td.prefs.dedupeAuto.value) return@collectLatest
                     kotlinx.coroutines.delay(4000)

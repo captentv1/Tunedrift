@@ -73,7 +73,15 @@ class Library(val songs: List<Song>) {
     /** The same song more than once (same title and artist, about the same length): the best file first in each group. */
     val duplicates: List<List<Song>> by lazy {
         songs.groupBy { fold(it.title).replace(Regex("[^\\p{L}\\p{N}]"), "") + "|" + fold(it.mainArtist).replace(Regex("[^\\p{L}\\p{N}]"), "") }
-            .values.flatMap { g -> g.groupBy { it.durationMs / 4000 }.values }
+            // Same length, 4 s apart at most, whatever the format (an M4A and a FLAC of the same song are a duplicate).
+            .values.flatMap { g ->
+                val out = ArrayList<MutableList<Song>>()
+                for (s in g.sortedBy { it.durationMs }) {
+                    val last = out.lastOrNull()
+                    if (last != null && s.durationMs - last.last().durationMs <= 4000) last += s else out += mutableListOf(s)
+                }
+                out
+            }
             .filter { it.size > 1 }
             // The best first: lossless (FLAC, WAV, ALAC), then the highest bitrate.
             .map { g -> g.sortedWith(compareByDescending<Song> { it.ext in setOf("flac", "wav", "alac", "aiff") }.thenByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size }) }

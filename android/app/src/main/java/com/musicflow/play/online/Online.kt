@@ -422,7 +422,11 @@ object Online {
                     delay(400); continue
                 }
                 running.add(launch {
-                    try { run(ctx, next) } finally { gate.release(); placeTwins(next.key); progressNote(ctx) }
+                    try { run(ctx, next) } finally {
+                        // The pieces of this download never stay on the phone, even when it failed or was stopped.
+                        try { ctx.cacheDir.listFiles()?.filter { it.isFile && (it.name.startsWith("dl-${next.key}.") || it.name.startsWith("dl-${next.key}-")) }?.forEach { it.delete() } } catch (e: Throwable) { }
+                        gate.release(); placeTwins(next.key); progressNote(ctx)
+                    }
                 })
                 progressNote(ctx)
             }
@@ -751,24 +755,16 @@ object Online {
         return if (sub.isEmpty()) root else "$root/$sub"
     }
 
-    /** A small text file (.lrc, .m3u8) in the download folder: directly, or through Android's media store. */
+    /** The download folder (or one inside it), on the phone or on the SD card chosen in Settings. */
+    private fun placeOf(sub: String) = com.musicflow.play.media.SongFiles.place(Td.prefs.dlRoot.value, folderOf(sub))
+
+    /** The folder chosen in the picker, when its permission is still kept. */
+    private fun dlTree(): android.net.Uri? = Td.prefs.dlTree.value.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) }
+
+    /** A small text file (.lrc, .m3u8) in the download folder: directly, through Android's media store, or the picked folder. */
     private fun writeText(ctx: Context, sub: String, name: String, mime: String, text: String) {
-        val folder = folderOf(sub)
         try {
-            @Suppress("DEPRECATION")
-            val dir = File(Environment.getExternalStorageDirectory(), folder).apply { mkdirs() }
-            File(dir, name).writeText(text)
-            return
-        } catch (e: Exception) { }
-        if (Build.VERSION.SDK_INT < 29) return
-        try {
-            val cv = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/")
-            }
-            val uri = ctx.contentResolver.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: return
-            ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) }
+            com.musicflow.play.media.SongFiles.write(ctx, placeOf(sub), name, mime, dlTree(), unique = false) { it.write(text.toByteArray()) }
         } catch (e: Exception) { }
     }
 
@@ -779,7 +775,7 @@ object Online {
             val row = Td.db.playlists().playlist(playlistId) ?: return
             val sub = subfolder(playlistId)
             @Suppress("DEPRECATION")
-            val base = File(Environment.getExternalStorageDirectory(), folderOf(sub)).absolutePath
+            val base = placeOf(sub).dir.absolutePath
             val lines = ArrayList<String>()
             lines += "#EXTM3U"
             lines += "#PLAYLIST:${row.name}"
@@ -908,28 +904,13 @@ object Online {
         }
     }
 
-    /** Into the music folder of the phone (Music/Tunedrift by default), seen at once by every music app. */
+    /**
+     * Into the download folder (Music/Tunedrift by default), on the phone or on the SD card chosen in Settings, seen
+     * at once by every music app. Never somewhere else: when that folder can't be written, the song is not saved.
+     */
     private fun save(ctx: Context, file: File, name: String, mime: String, sub: String = ""): String {
-        val folder = folderOf(sub)
-        if (Build.VERSION.SDK_INT >= 29) {
-            val cv = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
-                put(MediaStore.Audio.Media.MIME_TYPE, mime)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "$folder/")
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-            val uri = ctx.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: throw Exception("Could not save the song")
-            ctx.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
-            ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
-            val id = uri.lastPathSegment ?: ""
-            return "content://media/external/audio/media/$id"
-        } else {
-            @Suppress("DEPRECATION")
-            val dir = File(Environment.getExternalStorageDirectory(), folder).apply { mkdirs() }
-            val f = File(dir, name)
-            file.copyTo(f, overwrite = true)
-            android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf(mime), null)
-            return f.absolutePath
-        }
+        val to = placeOf(sub)
+        return com.musicflow.play.media.SongFiles.writeFile(ctx, file, to, name, mime, dlTree())
+            ?: throw Exception("Could not save in ${to.folder}: choose the folder again in Settings → Downloads")
     }
 }
