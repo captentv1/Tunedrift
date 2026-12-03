@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.musicflow.play.player.Cast.init(this)
         m = AppModel(lifecycleScope)
         com.musicflow.play.online.SpotifyAccount.host = { findViewById(android.R.id.content) }
         // Imported playlists (Spotify, Deezer, YouTube) follow their source: synced again when they are old.
@@ -270,19 +271,28 @@ class MainActivity : ComponentActivity() {
         // New releases of the followed artists: looked for in the background; the ones waiting download now.
         com.musicflow.play.online.Releases.schedule(applicationContext)
         lifecycleScope.launch { try { com.musicflow.play.online.Releases.downloadWaiting() } catch (e: Exception) { } }
+        // Songs heard often from the internet that waited for Wi-Fi.
+        Online.keepWaiting()
         // The shortcuts of the app's icon follow the playlists.
-        lifecycleScope.launch { Td.repo.playlists.collect { Shortcuts.update(applicationContext, it) } }
+        lifecycleScope.launch { Td.repo.playlists.collect { Shortcuts.update(applicationContext, it); PlayerWidget.draw(applicationContext) } }
         // Automatic backup: restored by itself after a new install (Android brings it back from the Google account),
         // then written again once a day at least.
         lifecycleScope.launch {
             kotlinx.coroutines.withTimeoutOrNull(90_000) { Td.repo.library.first { it.songs.isNotEmpty() } } ?: return@launch
             Backup.autoRestore(this@MainActivity)?.let { m.say("Your backup is back: $it") }
             Backup.autoSave(this@MainActivity, 20 * 3600_000L)
+            // The daily mixes of the day (once a day).
+            try { com.musicflow.play.online.DailyMix.refresh() } catch (e: Exception) { }
+            // Phone ↔ computer (favorites, stars, playlists), when a computer is linked and on: once an hour at most.
+            if (Td.prefs.pcLink.value.isNotBlank() && System.currentTimeMillis() - Td.prefs.pcSynced.value > 3600_000L)
+                try { com.musicflow.play.online.PcLink.sync() } catch (e: Exception) { }
         }
         if (!Td.isPlay && !BuildConfig.CI_TEST && Td.prefs.autoUpdates.value) lifecycleScope.launch {
             // Once a day at most (can be turned off in Settings → About): a newer version is downloaded quietly, then offered.
             val last = Td.prefs.sp.getLong("updateCheckedAt", 0L)
-            if (System.currentTimeMillis() - last > 20 * 3600_000L) {
+            // On mobile data with "Wi-Fi only": looked for later, on Wi-Fi.
+            val wait = Td.prefs.updatesWifiOnly.value && Online.onMobileData(this@MainActivity)
+            if (!wait && System.currentTimeMillis() - last > 20 * 3600_000L) {
                 Td.prefs.sp.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
                 try { Updates.check(this@MainActivity, quiet = true) } catch (e: Exception) { }
             }

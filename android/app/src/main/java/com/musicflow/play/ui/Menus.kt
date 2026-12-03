@@ -336,7 +336,7 @@ fun Overlays(m: AppModel) {
         Txt(cf.text, Type.body, look.muted, maxLines = 6)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-            Btn("Cancel", { m.confirm = null })
+            if (cf.other.isNotEmpty()) Btn(cf.other, { m.confirm = null; cf.onOther() }) else Btn("Cancel", { m.confirm = null })
             Btn(cf.ok, { m.confirm = null; cf.onOk() }, kind = if (cf.danger) BtnKind.Danger else BtnKind.Primary)
         }
     }

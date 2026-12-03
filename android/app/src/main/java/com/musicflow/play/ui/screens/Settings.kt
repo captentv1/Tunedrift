@@ -798,6 +798,14 @@ private fun DownloadsSection(m: AppModel) {
 
     Panel(title = "Speed and data") {
         ToggleRow("Wi-Fi only", "Downloads wait for Wi-Fi: no mobile data used.", wifi, Ic.download) { p.dlWifiOnly.value = it }
+        val daily by p.dailyDownload.state.collectAsStateWithLifecycle()
+        ToggleRow("Download the Discover mix", "Each morning on Wi-Fi, the songs of “Daily mix · Discover” download, ready without a connection.", daily, Ic.wave) { p.dailyDownload.value = it }
+        val keep by p.keepStreamed.state.collectAsStateWithLifecycle()
+        SettingRow("Keep the songs you replay", if (keep == 0) "Off" else "A song played $keep times from the internet is downloaded by itself, on Wi-Fi.", Ic.download)
+        FlowRow(Modifier.padding(start = 52.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (v in listOf(2, 3, 5)) Chip("$v plays", keep == v, { p.keepStreamed.value = v })
+            Chip("Off", keep == 0, { p.keepStreamed.value = 0 })
+        }
         SettingRow("At the same time", plural(par, "download"), Ic.download)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in 1..4) Chip("$n", par == n, { p.dlParallel.value = n }) }
         Spacer(Modifier.height(6.dp))
@@ -1076,6 +1084,8 @@ private fun AboutSection(m: AppModel) {
         if (!Td.isPlay) {
             val auto by Td.prefs.autoUpdates.state.collectAsStateWithLifecycle()
             ToggleRow("Look for updates by itself", "Once a day; a new version is downloaded, then offered.", auto, Ic.refresh) { Td.prefs.autoUpdates.value = it }
+            val upWifi by Td.prefs.updatesWifiOnly.state.collectAsStateWithLifecycle()
+            ToggleRow("Updates on Wi-Fi only", "An update never uses your mobile data.", upWifi, Ic.download) { Td.prefs.updatesWifiOnly.value = it }
             Spacer(Modifier.height(12.dp))
             // The download goes on when the screen or the app is left; the percent shows here and in the notification.
             val status by Updates.status.collectAsStateWithLifecycle()

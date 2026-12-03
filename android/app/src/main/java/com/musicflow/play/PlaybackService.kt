@@ -354,6 +354,14 @@ class PlaybackService : MediaLibraryService() {
                     // Songs played from the internet are not in the library: their passing address is not counted
                     // (it filled the statistics with unknown songs).
                     if (!isStream(item.mediaId)) Td.repo.recordPlay(item.mediaId)
+                    // A song of a playlist played from the internet, heard often: kept on the phone (Wi-Fi).
+                    if (com.musicflow.play.online.Remote.isRemote(item.mediaId)) {
+                        val id = item.mediaId
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            delay(1500)
+                            com.musicflow.play.online.Online.keepIfLiked(id, Td.db.tracks().meta(id)?.playCount ?: 0)
+                        }
+                    }
                 }
                 val at = sleepAt.value
                 if (at > 0 && System.currentTimeMillis() >= at) {
@@ -751,6 +759,13 @@ class PlaybackService : MediaLibraryService() {
                 cmd.startsWith("playlist:") -> {
                     val id = cmd.removePrefix("playlist:").toLongOrNull() ?: return
                     Td.repo.playlists.value.firstOrNull { it.id == id }?.let { start(it.songs, false) }
+                }
+                // From the Listen later and New releases widgets: the list, from the song tapped (songs online too).
+                cmd.startsWith("playat:") -> {
+                    val (id, n) = cmd.removePrefix("playat:").split(':').let { (it.getOrNull(0)?.toLongOrNull() ?: return) to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+                    val p = Td.repo.playlists.value.firstOrNull { it.id == id } ?: return
+                    val all = if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs
+                    if (all.isNotEmpty()) start(all.drop(n.coerceIn(0, all.size - 1)) + all.take(n.coerceIn(0, all.size - 1)), false)
                 }
             }
         }

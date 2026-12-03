@@ -79,6 +79,9 @@ object Updates {
                 if (quiet) UpdateManager.notifyReady(ctx, tag) else withContext(Dispatchers.Main) { installApk(ctx) }
                 return@withContext "Tunedrift $tag downloaded"
             }
+            // "Wi-Fi only" (Settings → About): never on mobile data.
+            if (Td.prefs.updatesWifiOnly.value && com.musicflow.play.online.Online.onMobileData(ctx))
+                return@withContext "Tunedrift $tag is out: it downloads on Wi-Fi"
             // With a notification that shows the percent: it goes on with the app closed.
             WorkService.start(ctx, "Downloading Tunedrift $tag…", 0)
             val ok = try {

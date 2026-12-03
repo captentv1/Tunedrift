@@ -171,6 +171,8 @@ class Prefs(ctx: Context) {
     val dlPlaylistsAtOnce = Pref("dl_playlists_at_once", 1)
     /** The link of a computer's Tunedrift (http://192.168.x.x:5091/?t=…), for imports over Wi-Fi. */
     val pcLink = Pref("pc_link", "")
+    /** When the phone and the computer were last synced (favorites, stars, playlists). */
+    val pcSynced = Pref("pc_synced", 0L)
     /** Look for a new version of Tunedrift once a day (GitHub version). */
     val autoUpdates = Pref("auto_updates", true)
 
@@ -210,6 +212,14 @@ class Prefs(ctx: Context) {
     val releaseAlerts = Pref("release_alerts", true)
     /** The music pauses when the battery falls to this percent (not charging), to keep enough to call; 0: off. */
     val batteryPause = Pref("battery_pause", 5)
+    /** A song played from the internet this many times is downloaded by itself, on Wi-Fi (0: off). */
+    val keepStreamed = Pref("keep_streamed", 2)
+    /** Songs to keep that wait for Wi-Fi (tdstream addresses). */
+    val keepPending = Pref("keep_pending", emptySet<String>())
+    /** The "Daily mix · Discover" songs download by themselves on Wi-Fi each morning. */
+    val dailyDownload = Pref("daily_download", false)
+    /** Updates of the app download on Wi-Fi only (never on mobile data). */
+    val updatesWifiOnly = Pref("updates_wifi_only", true)
     /** The new releases of the followed artists are also downloaded by themselves. */
     val releaseDownload = Pref("release_download", false)
 }

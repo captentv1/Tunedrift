@@ -166,6 +166,26 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         }
     }
 
+    /**
+     * Duplicates cleaned: the copy kept takes the place of the others in every playlist, and gets their favorite,
+     * stars and plays (added up), before the others are deleted.
+     */
+    suspend fun mergeDuplicates(keep: String, gone: List<String>) {
+        if (gone.isEmpty()) return
+        db.withTransaction {
+            val metas = (listOf(keep) + gone).mapNotNull { db.tracks().meta(it) }
+            if (metas.isNotEmpty()) db.tracks().putMeta(TrackMeta(keep,
+                favorite = metas.any { it.favorite }, favoritedAt = metas.maxOf { it.favoritedAt },
+                rating = metas.maxOf { it.rating }, playCount = metas.sumOf { it.playCount },
+                lastPlayedMs = metas.maxOf { it.lastPlayedMs }, skipCount = metas.sumOf { it.skipCount }))
+            for (p in db.playlists().all()) {
+                val list = db.playlists().items(p.id).map { it.uri }
+                if (list.none { it in gone }) continue
+                db.playlists().setItems(p.id, list.map { if (it in gone) keep else it }.distinct())
+            }
+        }
+    }
+
     // ---- Listen later: a playlist like the others, filled from any song menu or from Explore ----
 
     fun listenLater(uris: List<String>) = scope.launch {
