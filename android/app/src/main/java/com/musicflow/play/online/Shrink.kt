@@ -190,10 +190,10 @@ object Shrink {
     private fun existing(ctx: Context, folder: String, name: String, path: String): String? = try {
         val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         @Suppress("DEPRECATION")
-        val (where, args) = if (Build.VERSION.SDK_INT >= 29)
+        val q: Pair<String, Array<String>> = if (Build.VERSION.SDK_INT >= 29)
             "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} = ?" to arrayOf(name, "$folder/")
         else "${MediaStore.Audio.Media.DATA} = ?" to arrayOf(path)
-        ctx.contentResolver.query(base, arrayOf(MediaStore.Audio.Media._ID), where, args, null)?.use { c ->
+        ctx.contentResolver.query(base, arrayOf(MediaStore.Audio.Media._ID), q.first, q.second, null)?.use { c ->
             if (c.moveToFirst()) android.content.ContentUris.withAppendedId(base, c.getLong(0)).toString() else null
         }
     } catch (e: Throwable) { null }
