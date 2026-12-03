@@ -127,6 +127,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks")
     suspend fun rows(): List<TrackRow>
 
+    @Query("SELECT * FROM tracks WHERE id = :id")
+    suspend fun row(id: Long): TrackRow?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rows: List<TrackRow>)
 

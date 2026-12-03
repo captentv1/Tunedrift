@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.9.0.0 — 2026-12-03 (Android)
+
+**Covers and song info from the place you choose**
+
+- **Replace covers and song info** (Settings → Library): every song gets the cover of the place you pick — Spotify
+  (account connected), YouTube Music, iTunes or Deezer — even if it already has one, written into the file. Its
+  fields are filled from there too: only the empty ones, or every field ("Replace every field"). What a source does
+  not give (YouTube has no album, Spotify no genre) is completed from Deezer. Only the same song is used (title,
+  artist and length). If the place chosen does not have the song, the others are tried (can be turned off).
+- **Song editor → "Find online (cover and info)"** now looks on Spotify, YouTube Music, iTunes and Deezer at once:
+  each result says where it comes from, a tap fills the fields and takes its cover. **"From a link"** uses any
+  picture from the internet as the cover.
+- **YouTube** added to "Where covers come from". YouTube pictures are cut square (no more black bands), for songs
+  and downloads.
+- **Playlists get their own cover** (playlist page → cover button): a picture of the phone, a link, or the cover of
+  a playlist found on Spotify, YouTube or Deezer by its name; "Back to automatic" returns to the songs' covers. From
+  the same place, "Replace the covers and info" of all its songs, and the covers of the songs not downloaded yet.
+
+**Imported playlists stay in sync**
+
+- **"Sync all now"** (Import → Your imported playlists) and how often they follow their source by themselves: every
+  6 h, 12 h, day, or by hand. They now also sync while the app stays open, not only when it starts.
+- A sync that fails says why (on the playlist page) instead of showing "synced" as if it had worked, and is tried
+  again an hour later.
+
+**Faster**
+
+- **Downloads:** the song info, lyrics and cover are looked for while the sound downloads, not after (several
+  seconds saved on each song), and the library is read once after a burst of downloads instead of once per song.
+- **Library:** a change (a favorite, a play, a fix of 500 songs) no longer rebuilds the whole library each time;
+  sorts, artist and album pages and searches reuse the names already prepared.
+- **Settings → Library** opens at once (the folders are no longer read again at each visit); saving a song's info
+  no longer reads the whole library.
+- **Update:** an update already downloaded is installed at once instead of being downloaded again.
+- A cover just changed shows at once (Android's old thumbnail is no longer used for it).
+
+**Tested on the emulator at each build:** covers and info from each source, written into a file; a real download
+with its title and cover checked in the file; the latest update downloaded and checked to be Tunedrift.
+
 ## 2.8.3.0 — 2026-12-02 (Android)
 
 - **Song details** (song menu → Song details): format, lossless or not, bitrate, sample rate, bit depth, mono or

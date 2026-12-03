@@ -247,9 +247,13 @@ object Dynamic {
             val p = Importer.refetch(row.source)
             if (p.tracks.isEmpty()) throw Exception("The source showed no song: the playlist is kept as it is.")
             val r = lock.withLock { apply(id, p) }
+            Td.prefs.sp.edit().remove("dyn_err:$id").apply()
             if (autoDownload(id) && r.added > 0) downloadMissing(id)
             fillCovers(id)
             r
+        } catch (e: Exception) {
+            Td.prefs.sp.edit().putString("dyn_err:$id", e.message ?: "The sync did not work.").apply()
+            throw e
         } finally { syncing.value = syncing.value - id }
     }
 
@@ -271,16 +275,60 @@ object Dynamic {
         return SyncResult((afterKeys - beforeKeys).size, (beforeKeys - afterKeys).size, after.size)
     }
 
-    /** At start, the imported playlists not synced for 12 hours are synced again, quietly. */
+    /** The last time a sync was tried (worked or not): a failed one is not tried again at once. */
+    private fun triedAt(id: Long): Long = Td.prefs.sp.getLong("dyn_tried:$id", 0L)
+    /** Why the last sync of this playlist did not work ("" when it worked). */
+    fun lastError(id: Long): String = Td.prefs.sp.getString("dyn_err:$id", "").orEmpty()
+    /** What the last "sync all" did, for the Import page. */
+    val lastSummary = MutableStateFlow(Td.prefs.sp.getString("dyn_summary", "").orEmpty())
+
+    private var loop: kotlinx.coroutines.Job? = null
+
+    /**
+     * The imported playlists follow their source by themselves: synced again when older than the time chosen
+     * (Import → Sync, every 6 h, 12 h or day), at start and then while the app stays open.
+     */
     fun syncStale() {
-        if (!Online.supported) return
-        scope.launch {
+        if (!Online.supported || loop?.isActive == true) return
+        loop = scope.launch {
             kotlinx.coroutines.delay(8_000)
-            for (row in Td.db.playlists().all()) {
-                if (!isDynamic(row.source) || row.source.startsWith("spotify:account:") && !SpotifyAccount.connected()) continue
-                if (System.currentTimeMillis() - syncedAt(row.id) < 12 * 3600_000L) continue
-                try { sync(row.id) } catch (e: Exception) { mark(row.id, "") }
+            while (true) {
+                val hours = Td.prefs.syncEveryHours.value
+                if (hours > 0) try { syncAll(force = false) } catch (e: Exception) { }
+                kotlinx.coroutines.delay(30 * 60_000L)
             }
         }
+    }
+
+    /**
+     * Every imported playlist synced with its source, one after the other ([force]: even the ones synced lately).
+     * Returns a sentence for the screen ("3 playlists synced: 5 new songs, 2 removed").
+     */
+    suspend fun syncAll(force: Boolean): String {
+        val every = Td.prefs.syncEveryHours.value.coerceAtLeast(1) * 3600_000L
+        var done = 0; var added = 0; var removed = 0; var failed = 0
+        for (row in Td.db.playlists().all()) {
+            if (!isDynamic(row.source)) continue
+            if (row.source.startsWith("spotify:account:") && !SpotifyAccount.connected()) continue
+            val now = System.currentTimeMillis()
+            // Not synced lately, and (a failed one) not tried in the last hour.
+            if (!force && (now - syncedAt(row.id) < every || now - triedAt(row.id) < 3600_000L)) continue
+            Td.prefs.sp.edit().putLong("dyn_tried:${row.id}", now).apply()
+            try {
+                val r = sync(row.id)
+                done++; added += r.added; removed += r.removed
+                Td.prefs.sp.edit().remove("dyn_err:${row.id}").apply()
+            } catch (e: Exception) {
+                failed++
+                Td.prefs.sp.edit().putString("dyn_err:${row.id}", e.message ?: "The sync did not work.").apply()
+            }
+        }
+        if (done == 0 && failed == 0) return if (force) "No imported playlist to sync" else ""
+        val text = (if (done > 0) "${done} playlist" + (if (done > 1) "s" else "") + " synced: $added new, $removed removed" else "") +
+            (if (failed > 0) (if (done > 0) " · " else "") + "$failed could not be synced" else "")
+        val stamp = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+        lastSummary.value = "$text ($stamp)"
+        Td.prefs.sp.edit().putString("dyn_summary", lastSummary.value).apply()
+        return text
     }
 }

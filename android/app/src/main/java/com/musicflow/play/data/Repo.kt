@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -36,6 +37,12 @@ data class Playlist(val row: PlaylistRow, val songs: List<Song>, val entries: Li
     val dynamic: Boolean get() = com.musicflow.play.online.Dynamic.isDynamic(row.source)
     /** A cover found online: the source's, or the first song's. */
     val coverUrl: String get() = com.musicflow.play.online.Dynamic.coverOf(id).ifEmpty { entries.firstOrNull { it.remote?.cover?.isNotEmpty() == true }?.remote?.cover.orEmpty() }
+    /** The cover chosen by the person (a picture of the phone, a link, or found on Spotify, YouTube, Deezer). */
+    val customCover: String get() = com.musicflow.play.online.PlaylistCovers.of(id)
+    /** The picture to show: the one chosen, else the source's (imported playlist, or no song on the phone). */
+    fun shownCover(web: Boolean): String = customCover.ifEmpty { if (web || songs.isEmpty()) coverUrl else "" }
+    /** One picture rather than the 4 covers of its songs. */
+    fun singleCover(web: Boolean): Boolean = customCover.isNotEmpty() || (web && coverUrl.isNotEmpty())
 }
 
 data class ScanState(val running: Boolean = false, val found: Int = 0, val error: String = "", val lastMs: Long = 0L)
@@ -47,12 +54,16 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
     /** One change of a playlist's order at a time (quick taps on the arrows). */
     private val orderLock = Mutex()
 
+    // conflate(): while a library is being built, the changes that come meanwhile (a fix of 500 songs, plays)
+    // make one new library, not one each.
     val library: StateFlow<Library> = db.tracks().observeSongs()
+        .conflate()
         .map { Library(it) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, Library.EMPTY)
 
-    val playlists: StateFlow<List<Playlist>> = combine(db.playlists().observePlaylists(), db.playlists().observeItems(), library) { rows, items, lib ->
+    val playlists: StateFlow<List<Playlist>> = combine(db.playlists().observePlaylists(), db.playlists().observeItems(), library) { rows, items, lib -> Triple(rows, items, lib) }
+        .conflate().map { (rows, items, lib) ->
         val byList = items.groupBy { it.playlistId }
         rows.map { r ->
             val rules = SmartRules.decode(r.source)
@@ -77,9 +88,14 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         scope.launch { db.tracks().rows(); loaded.value = true }
     }
 
+    /** A reading is already waiting for its turn: asked again meanwhile (each download, each fix), it is not repeated. */
+    private val scanWaiting = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun scanNow() {
+        if (!scanWaiting.compareAndSet(false, true)) return
         scope.launch {
             scanLock.withLock {
+                scanWaiting.set(false)
                 scan.value = scan.value.copy(running = true, error = "")
                 try {
                     val hf = prefs.hiddenFolders.value
@@ -200,5 +216,8 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
 
     fun forget(ids: List<Long>) = scope.launch { db.tracks().delete(ids) }
 
-    suspend fun rowOf(id: Long): TrackRow? = db.tracks().rows().firstOrNull { it.id == id }
+    suspend fun rowOf(id: Long): TrackRow? = db.tracks().row(id)
+
+    /** The playlist shows again (its cover changed). */
+    fun touchPlaylist(id: Long) = scope.launch { db.playlists().touch(id) }
 }

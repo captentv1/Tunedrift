@@ -26,7 +26,8 @@ class Mix(val kind: String, val name: String, val sub: String, val songs: (Libra
 class Library(val songs: List<Song>) {
     val byId: Map<Long, Song> = songs.associateBy { it.id }
     val byUri: Map<String, Song> = songs.associateBy { it.uri }
-    val norm: Map<Long, String> = songs.associate { it.id to fold("${it.title} ${it.artist} ${it.album} ${it.albumArtist} ${it.genre}") }
+    /** Built only when a search is made (it took time at every change of the library, even a favorite). */
+    val norm: Map<Long, String> by lazy { songs.associate { it.id to fold("${it.title} ${it.artist} ${it.album} ${it.albumArtist} ${it.genre}") } }
 
     val albums: List<Album> by lazy {
         songs.groupBy { it.albumKey }.values.map { list ->
@@ -94,8 +95,10 @@ class Library(val songs: List<Song>) {
             .sortedWith(compareBy({ !fold(it.title).startsWith(words.first()) }, { fold(it.title) }))
     }
 
-    fun artist(key: String): Artist? = artists.firstOrNull { it.key == key.lowercase() }
-    fun album(key: String): Album? = albums.firstOrNull { it.key == key }
+    private val artistByKey: Map<String, Artist> by lazy { artists.associateBy { it.key } }
+    private val albumByKey: Map<String, Album> by lazy { albums.associateBy { it.key } }
+    fun artist(key: String): Artist? = artistByKey[key.lowercase()]
+    fun album(key: String): Album? = albumByKey[key]
 
     private fun buildTree(): FolderNode {
         class Node(val path: String, val name: String) {
@@ -166,8 +169,17 @@ class Library(val songs: List<Song>) {
 
         fun splitArtists(a: String): List<String> = a.split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() && !it.equals("<unknown>", true) }
 
+        /** Folded names already computed: the sorts ask for the same names thousands of times. */
+        private val folded = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         /** Lower case, without accents: "Beyoncé" is found with "beyonce". */
-        fun fold(s: String): String = MARKS.replace(Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD), "")
-            .replace('œ', 'o').replace('æ', 'a').replace('ß', 's')
+        fun fold(s: String): String {
+            folded[s]?.let { return it }
+            val r = MARKS.replace(Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD), "")
+                .replace('œ', 'o').replace('æ', 'a').replace('ß', 's')
+            if (folded.size > 60_000) folded.clear()
+            folded[s] = r
+            return r
+        }
     }
 }

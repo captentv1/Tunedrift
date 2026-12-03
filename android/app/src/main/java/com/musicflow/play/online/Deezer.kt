@@ -183,6 +183,16 @@ object Deezer {
         (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.filter { it.optLong("id") != 0L }.map { Genre(it.optLong("id"), it.optString("name"), it.optString("picture_xl")) }
     }
 
+    /** Playlists found on Deezer by name: (name, owner, cover). */
+    suspend fun searchPlaylists(name: String): List<Triple<String, String, String>> = withContext(Dispatchers.IO) {
+        val a = try { get("/search/playlist?q=" + enc(name) + "&limit=12").optJSONArray("data") } catch (e: Exception) { null }
+        (0 until (a?.length() ?: 0)).mapNotNull { i ->
+            val o = a!!.optJSONObject(i) ?: return@mapNotNull null
+            val img = o.optString("picture_xl")
+            if (img.isEmpty()) null else Triple(o.optString("title"), o.optJSONObject("user")?.optString("name").orEmpty(), img)
+        }
+    }
+
     /** Downloads a picture (a cover found online), at most 3 MB. */
     suspend fun bytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
         try {

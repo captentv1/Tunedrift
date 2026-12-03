@@ -130,6 +130,17 @@ object Online {
         all.take(limit)
     }
 
+    /** Playlists on YouTube by name, for a playlist's cover: (name, channel, picture). */
+    suspend fun searchPlaylists(q: String): List<Triple<String, String, String>> = withContext(Dispatchers.IO) {
+        init()
+        val ex = ServiceList.YouTube.getSearchExtractor(q, listOf(YoutubeSearchQueryHandlerFactory.PLAYLISTS), "")
+        ex.fetchPage()
+        ex.initialPage.items.filterIsInstance<org.schabi.newpipe.extractor.playlist.PlaylistInfoItem>().mapNotNull { p ->
+            val img = p.thumbnails.maxByOrNull { it.height }?.url.orEmpty()
+            if (img.isEmpty()) null else Triple(p.name, p.uploaderName.orEmpty(), img)
+        }
+    }
+
     fun StreamInfoItem.toSong(): OnlineSong = OnlineSong(
         id = url, title = name, artist = (uploaderName ?: "").removeSuffix(" - Topic"),
         durationSec = duration.toInt().coerceAtLeast(0),
@@ -359,9 +370,47 @@ object Online {
         return waiting.first { group(it) == best }
     }
 
+    /** What a downloaded song gets written into it: its official names, album, lyrics and cover. */
+    private class SongInfo(val title: String, val artist: String, val dz: Deezer.Track?, val numbered: Boolean, val listName: String,
+                           val album: String, val lyrics: String?, val cover: ByteArray?)
+
+    /** Song info: title and artist, then the album, track number, year, genre and cover from Deezer, the lyrics. */
+    private suspend fun songInfo(ctx: Context, item: DlItem, title0: String, artist0: String, seconds: Int, album0: String): SongInfo {
+        val p = Td.prefs
+        var title = title0; var artist = artist0
+        val dz = if (p.dlAlbumInfo.value || p.dlCover.value || p.dlFixNames.value) try {
+            Deezer.searchTracks(title, artist, seconds).firstOrNull { it.sure }?.let { Deezer.full(it) }
+        } catch (e: Exception) { null } else null
+        // Title and artist as the official catalog writes them (Spotify when connected, else Deezer), only for
+        // the same song: "can you feel it" by "the jacksons" → "Can You Feel It" by "The Jacksons".
+        if (p.dlFixNames.value) {
+            val official = try { Names.official(title, artist, seconds, dz) } catch (e: Exception) { null }
+            if (official != null) { title = official.first; artist = official.second }
+        }
+        // Numbered in the playlist's order: the playlist is the album, its order the track numbers.
+        val numbered = p.dlNumberTracks.value && item.playlistId != null && item.position >= 0
+        val listName = if (numbered) (try { Td.db.playlists().playlist(item.playlistId!!)?.name } catch (e: Exception) { null }).orEmpty() else ""
+        val album = if (numbered && listName.isNotEmpty()) listName else com.musicflow.play.media.AlbumNames.written(album0.ifBlank { if (p.dlAlbumInfo.value) dz?.album.orEmpty() else "" })
+        val ft = title; val fa = artist
+        return coroutineScopeOf {
+            // Lyrics and cover at the same time.
+            val lyrics = async {
+                if (p.dlLyrics.value || p.dlLrcFile.value) try {
+                    LyricsStore.online(com.musicflow.play.data.Song(0, "", "", ft, fa, album, "", "", 0, 0, seconds * 1000L, "", "", 0, 0, false, 0, 0, 0))
+                        .firstOrNull { it.synced || !p.lyricsSyncedOnly.value }?.toLrc()
+                } catch (e: Exception) { null } else null
+            }
+            val cover = async { if (!p.dlCover.value) null else try { com.musicflow.play.media.Covers.bytes(ctx, ft, fa, album, seconds) } catch (e: Exception) { null } }
+            SongInfo(ft, fa, dz, numbered, listName, album, lyrics.await(), cover.await())
+        }
+    }
+
+    private suspend fun <T> coroutineScopeOf(block: suspend kotlinx.coroutines.CoroutineScope.() -> T): T = kotlinx.coroutines.coroutineScope(block)
+
     private suspend fun run(ctx: Context, item: DlItem) {
         val p = Td.prefs
         var s = item.song
+        var early: kotlinx.coroutines.Deferred<SongInfo>? = null
         try {
             init()
             // Already in the library? Then it is only linked (unless "download again" is chosen).
@@ -396,6 +445,11 @@ object Online {
             }
             // Title and artist cleaned as chosen in the settings.
             s = clean(s)
+            // The song info (album, cover, lyrics…) is looked for while the sound downloads, not after: several
+            // seconds saved on each song.
+            val known = s
+            early = if (known.title.isNotBlank() && known.artist.isNotBlank() && known.durationSec > 0)
+                scope.async { songInfo(ctx, item, known.title, known.artist, known.durationSec, known.album) } else null
             val url = s.url.ifEmpty { find(s.title, s.artist, s.durationSec)?.url.orEmpty() }
             update(item.key) { it.copy(msg = "Reading") }
             // YouTube sometimes answers "The page needs to be reloaded" or refuses a first try: asked again, a bit later.
@@ -447,38 +501,22 @@ object Online {
             val realSec = (fileDurationMs(tmp) / 1000).toInt()
             if (isPreview(realSec.toLong(), expected)) { tmp.delete(); throw Exception("Only a 30-second preview was found for this song.") }
 
-            // Song info: title and artist, then the album, track number, year, genre and cover from Deezer.
-            var title = s.title.ifBlank { info.name }
-            var artist = s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") }
-            val seconds = s.durationSec.takeIf { it > 0 } ?: info.duration.toInt()
+            // Song info (looked for while the sound downloaded, when the song's title, artist and length were known).
             update(item.key) { it.copy(msg = "Song info") }
-            val dz = if (p.dlAlbumInfo.value || p.dlCover.value || p.dlFixNames.value) try {
-                Deezer.searchTracks(title, artist, seconds).firstOrNull { it.sure }?.let { Deezer.full(it) }
-            } catch (e: Exception) { null } else null
-            // Title and artist as the official catalog writes them (Spotify when connected, else Deezer), only for
-            // the same song: "can you feel it" by "the jacksons" → "Can You Feel It" by "The Jacksons".
-            if (p.dlFixNames.value) {
-                val official = Names.official(title, artist, seconds, dz)
-                if (official != null) { title = official.first; artist = official.second }
-            }
-            // Numbered in the playlist's order: the playlist is the album, its order the track numbers.
-            val numbered = p.dlNumberTracks.value && item.playlistId != null && item.position >= 0
-            val listName = if (numbered) (try { Td.db.playlists().playlist(item.playlistId!!)?.name } catch (e: Exception) { null }).orEmpty() else ""
-            val album = if (numbered && listName.isNotEmpty()) listName else com.musicflow.play.media.AlbumNames.written(s.album.ifBlank { if (p.dlAlbumInfo.value) dz?.album.orEmpty() else "" })
-            val lyrics = if (p.dlLyrics.value || p.dlLrcFile.value) try {
-                LyricsStore.online(com.musicflow.play.data.Song(0, "", "", title, artist, album, "", "", 0, 0, seconds * 1000L, "", "", 0, 0, false, 0, 0, 0))
-                    .firstOrNull { it.synced || !p.lyricsSyncedOnly.value }?.toLrc()
-            } catch (e: Exception) { null } else null
+            val meta = early?.await() ?: songInfo(ctx, item, s.title.ifBlank { info.name }, s.artist.ifBlank { info.uploaderName.removeSuffix(" - Topic") },
+                s.durationSec.takeIf { it > 0 } ?: info.duration.toInt(), s.album)
+            val title = meta.title; val artist = meta.artist; val dz = meta.dz; val numbered = meta.numbered; val listName = meta.listName
+            val album = meta.album; val lyrics = meta.lyrics
             // The app's one cover search (the same cover as in the player, kept on the phone), then the cover of
             // the import, then YouTube's picture as a last resort.
-            val cover = if (!p.dlCover.value) null else (try { com.musicflow.play.media.Covers.bytes(ctx, title, artist, album, seconds) } catch (e: Exception) { null })
+            val cover = if (!p.dlCover.value) null else meta.cover
                 ?: listOf(dz?.cover.orEmpty(),
                     // The album's square cover rather than YouTube's 16:9 picture with black bars.
                     s.cover.takeUnless { isVideoPicture(it) }.orEmpty(),
                     s.cover, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty())
                 .filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { u ->
                     try { http.newCall(okhttp3.Request.Builder().url(u).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size > 1000 } else null } } catch (e: Exception) { null }
-                }
+                }?.let { b -> try { com.musicflow.play.media.CoverSources.square(b) } catch (e: Throwable) { null } ?: b }
 
             // The format chosen: converted with FFmpeg (or only put into an .opus file). If that fails the song is
             // kept in its original format, never lost.
@@ -525,6 +563,7 @@ object Online {
             update(item.key) { it.copy(state = "done", pct = 100, msg = note, uri = uri) }
             Td.repo.scanNow()
         } catch (e: Throwable) {
+            early?.cancel()
             update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
         }
     }

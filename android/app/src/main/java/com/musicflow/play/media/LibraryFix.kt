@@ -26,6 +26,7 @@ object LibraryFix {
         MISSING_COVERS("Adding the missing covers"),
         LYRICS("Syncing the lyrics"),
         CHECK_ALL("Checking every song"),
+        REPLACE("Replacing the covers and info"),
     }
 
     data class State(
@@ -54,7 +55,7 @@ object LibraryFix {
         val list = songs.filter { !com.musicflow.play.online.Remote.isRemote(it.uri) }
         rows = null
         job = scope.launch {
-            state.value = State(task, true, 0, if (task == Task.LYRICS || task == Task.MISSING_COVERS || task == Task.CHECK_ALL) list.size else albums(list).size)
+            state.value = State(task, true, 0, if (task == Task.LYRICS || task == Task.MISSING_COVERS || task == Task.CHECK_ALL || task == Task.REPLACE) list.size else albums(list).size)
             try {
                 when (task) {
                     Task.ALBUMS -> fixAlbums(app, list)
@@ -62,6 +63,7 @@ object LibraryFix {
                     Task.MISSING_COVERS -> albumCovers(app, list, onlyMissing = true)
                     Task.LYRICS -> syncLyrics(app, list)
                     Task.CHECK_ALL -> checkAll(app, list)
+                    Task.REPLACE -> replaceAll(app, list)
                 }
             } finally {
                 state.value = state.value.copy(running = false)
@@ -164,6 +166,52 @@ object LibraryFix {
             delay(80)
         }
     }
+    /**
+     * Every song gets the cover of the source chosen (Spotify, YouTube Music, iTunes, Deezer), written into the file
+     * even when it already has one, and its info filled from the same source: only the empty fields, or every field
+     * ("Replace every field"). What the source does not say (genre, year…) is completed from Deezer. Only the same
+     * song is used (title, artist, length), so a song is never given another one's cover.
+     */
+    private suspend fun replaceAll(ctx: Context, songs: List<Song>) {
+        val p = Td.prefs
+        val src = p.replaceSource.value
+        val all = p.replaceFields.value == "all"
+        val order = listOf(src) + (if (p.replaceFallback.value) CoverSources.ALL.filter { it != src } else emptyList())
+        val pictures = HashMap<String, ByteArray?>()
+        for (s in songs) {
+            if (job?.isActive != true) return
+            val old = try { Tags.read(ctx, s) } catch (e: Throwable) { step(failed = 1); continue }
+            val sec = (s.durationMs / 1000).toInt()
+            var f: Found? = null
+            for (o in order) {
+                f = try { CoverSources.find(o, old.title, old.artist, old.album, sec) } catch (e: Throwable) { null }
+                if (f != null) break
+            }
+            val hit = f
+            if (hit == null) { step(notFound = 1); delay(60); continue }
+            // What the source does not have (YouTube has no album, Spotify no genre…): from Deezer.
+            val more = if (hit.source != "deezer" && (hit.album.isBlank() || hit.year.isBlank() || hit.genre.isBlank() || hit.trackNo == 0))
+                try { CoverSources.find("deezer", hit.title, hit.artist, hit.album.ifBlank { old.album }, sec) } catch (e: Throwable) { null } else null
+            fun pick(mine: String, theirs: String, extra: String?): String {
+                val found = theirs.ifBlank { extra.orEmpty() }.trim()
+                return if (all) found.ifBlank { mine } else mine.ifBlank { found }
+            }
+            val album = pick(old.album, AlbumNames.written(hit.album), more?.album?.let { AlbumNames.written(it) })
+            val track = (if (hit.trackNo > 0) hit.trackNo else more?.trackNo ?: 0).let { if (it > 0) "$it" else "" }
+            val cover = pictures.getOrPut(hit.cover) { try { CoverSources.image(hit.cover) } catch (e: Throwable) { null } }
+                ?: more?.cover?.let { u -> pictures.getOrPut(u) { try { CoverSources.image(u) } catch (e: Throwable) { null } } }
+            val ed = old.copy(
+                title = pick(old.title, hit.title, null), artist = pick(old.artist, hit.artist, null), album = album,
+                albumArtist = pick(old.albumArtist, hit.albumArtist, more?.albumArtist),
+                year = pick(old.year, hit.year, more?.year), genre = pick(old.genre, hit.genre, more?.genre),
+                track = pick(old.track, track, null), lyrics = null, cover = cover)
+            if (cover == null && ed == old.copy(lyrics = null)) { step(notFound = 1); continue }
+            val ok = write(ctx, s, ed)
+            step(changed = if (ok) 1 else 0, failed = if (ok) 0 else 1)
+            delay(80)
+        }
+    }
+
     /**
      * Every song checked: the ones without a cover, album, album artist, year, genre, track number or lyrics in the
      * file get what is missing (Deezer for the info, the app's cover search, LRCLIB for the lyrics), written into

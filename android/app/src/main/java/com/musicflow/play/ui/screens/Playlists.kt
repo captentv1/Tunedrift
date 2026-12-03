@@ -97,8 +97,8 @@ fun PlaylistsScreen(m: AppModel) {
             val web = p.dynamic && Online.supported
             val all = if (web) p.entries.map { it.song } else p.songs
             Card(p.name, (if (p.isSmart) "Smart · " else "") + plural(all.size, "song") + if (web) " · synced" else "", p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(all) },
-                icon = if (p.isSmart) Ic.star else Ic.list, width = 400.dp, mosaic = if (web && p.coverUrl.isNotEmpty()) emptyList() else p.songs.distinctBy { it.albumKey }.take(4),
-                url = if (web || p.songs.isEmpty()) p.coverUrl else "")
+                icon = if (p.isSmart) Ic.star else Ic.list, width = 400.dp, mosaic = if (p.singleCover(web)) emptyList() else p.songs.distinctBy { it.albumKey }.take(4),
+                url = p.shownCover(web))
         }
     }
 }

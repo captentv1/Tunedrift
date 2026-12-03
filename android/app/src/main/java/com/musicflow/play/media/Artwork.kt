@@ -106,6 +106,8 @@ object Artwork {
         return gate.withPermit {
             withContext(Dispatchers.IO) {
                 cache.get(key) ?: try {
+                    // A picture kept on the phone (a playlist's cover picked in the gallery).
+                    if (url.startsWith("/")) return@withContext decodeBytes(File(url).readBytes(), size)?.also { cache.put(key, it); missing.remove(key) }
                     val c = URL(url).openConnection() as HttpURLConnection
                     c.connectTimeout = 8000; c.readTimeout = 10000
                     c.setRequestProperty("User-Agent", "Tunedrift")
@@ -118,14 +120,21 @@ object Artwork {
 
     fun clear() { cache.evictAll(); missing.clear(); failedAt.clear() }
 
+    /**
+     * Songs whose cover was just changed: Android's own thumbnail of them can stay the old one for a while, so the
+     * picture is read from the file itself.
+     */
+    private val edited = java.util.Collections.synchronizedSet(HashSet<String>())
+
     fun forget(uri: String) {
+        edited.add(uri)
         val snap = cache.snapshot().keys.filter { it.startsWith("$uri@") }
         snap.forEach { cache.remove(it) }
         missing.removeAll { it.startsWith("$uri@") }
     }
 
     private fun decode(ctx: Context, uri: String, path: String, size: Int): Bitmap? {
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 29 && uri !in edited) {
             try {
                 return ctx.contentResolver.loadThumbnail(Uri.parse(uri), Size(size, size), null)
             } catch (e: Exception) { }

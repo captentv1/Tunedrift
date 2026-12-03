@@ -214,6 +214,48 @@ if not (s2 == 3 and p2 > p1):
     log = adb("logcat", "-d", "-v", "time", check=False)
     print("\n".join(l for l in log.splitlines() if re.search(r"TdCmd|Tunedrift|ActivityManager.*musicflow|ExoPlayerImpl|MediaSessionService|Not allowed", l))[-4000:])
 
+# 7. Real actions on the internet: covers and info replaced from each source, a real download, a real update.
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "pause", check=False)
+adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow", check=False)
+warnings = []
+
+
+def run_test(command, tag, end, timeout):
+    adb("logcat", "-c", check=False)
+    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", command, check=False)
+    log = ""
+    for _ in range(timeout // 3):
+        time.sleep(3)
+        log = adb("logcat", "-d", "-s", f"{tag}:I", check=False)
+        if re.search(end, log):
+            break
+    print(log)
+    return log
+
+
+def soft(ok, what):
+    """Depends on a site outside our control (YouTube, GitHub's limits from the CI): reported, not blocking."""
+    print(("OK   " if ok else "WARN ") + what)
+    if not ok:
+        warnings.append(what)
+
+
+cov = run_test("covtest", "TdCovers", r"replace (changed|=)", 240)
+check(re.search(r"source=itunes found=true .* cover=\d{3,}x\d{3,}", cov) is not None, "iTunes gives the cover and info of a song")
+check(re.search(r"source=deezer found=true .* cover=\d{3,}x\d{3,}", cov) is not None, "Deezer gives the cover and info of a song")
+soft(re.search(r"source=youtube found=true .* cover=\d{3,}x\d{3,}", cov) is not None, "YouTube Music gives a square cover")
+check(re.search(r"replace changed=1 .*cover=true", cov) is not None, "Replace covers and info writes the cover into the file")
+
+dl = run_test("dltest", "TdDownload", r"result=", 330)
+soft("result=done" in dl, "a real song downloads from YouTube Music")
+if "result=done" in dl:
+    check(re.search(r"file title=\S.* cover=true", dl) is not None, "the downloaded file has its title and its cover")
+
+up = run_test("updtest", "TdUpdate", r"result=", 300)
+soft("result=ok" in up, "the update (latest APK on GitHub) downloads and is Tunedrift")
+if warnings:
+    print("Warnings (outside sites): " + "; ".join(warnings))
+
 c = crashes()
 for b in c:
     print(b[:4000])
