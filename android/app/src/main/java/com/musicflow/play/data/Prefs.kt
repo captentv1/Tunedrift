@@ -106,6 +106,8 @@ class Prefs(ctx: Context) {
     /** Seconds before the lyrics follow the song again after a scroll by hand. */
     val lyricsFreeScroll = Pref("lyrics_free_scroll", 5)
     val lyricsSize = Pref("lyrics_size", 26)
+    /** Under the lyrics: the timing (−0.5 s / +0.5 s), "Wrong lyrics?" and the text size. Hidden unless turned on. */
+    val lyricsTools = Pref("lyrics_tools", false)
     val lyricsSaveToFile = Pref("lyrics_save_file", false)
 
     // Downloads (GitHub version)

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.14.4.2 — 2026-12-03 (Android)
+
+- **Écran des paroles plus simple** : la zone « Timing » (−0.5 s / 0 s / +0.5 s) et la ligne « Wrong lyrics? » avec
+  les boutons − et + sont cachées. Pour les afficher : Réglages → Lyrics → « Lyrics tools under the lyrics ».
+  Le reste de l'écran ne change pas.
+- **Dossier des téléchargements** : le bouton « Type » (écrire le chemin à la main) est remplacé par « Choose », qui
+  ouvre le sélecteur de dossier habituel d'Android, comme ailleurs dans l'appli.
+- **Connexion Spotify (et YouTube)** : la page de connexion se présente maintenant entièrement comme Chrome (avant,
+  une partie disait encore « appli », et Spotify restait sur une page noire). Nouveau bouton « Start over » qui
+  oublie une ancienne connexion à moitié faite et rouvre la page. Sans connexion, coller le lien d'une playlist
+  Spotify dans Import marche toujours.
+
 ## 2.14.4.1 — 2026-12-03 (Android)
 
 **Réglages → Library → Replace covers and song info** trouve maintenant les pochettes de presque toute la bibliothèque

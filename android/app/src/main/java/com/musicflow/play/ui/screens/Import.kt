@@ -523,6 +523,12 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
     // computer one ([ua]) and back, in case a page stays blank or refuses.
     var computer by remember { mutableStateOf(false) }
     fun uaNow(w: android.webkit.WebView) = if (computer) ua else phoneChromeUa(w)
+    // The page's own error, shown small: a blank page then says why.
+    var jsError by remember { mutableStateOf("") }
+    fun identity(w: android.webkit.WebView) {
+        w.settings.userAgentString = uaNow(w)
+        chromeHints(w, computer)
+    }
     // Over the whole screen (above the player bar and the tabs), so the page's buttons are never hidden.
     androidx.compose.ui.window.Dialog(onDismissRequest = { onDone(false) },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -540,9 +546,27 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
             Txt("Blank page or refused? Try the other view.", Type.t2, androidx.compose.ui.graphics.Color(0xFFB3B3B3), Modifier.weight(1f), maxLines = 2)
             Btn(if (computer) "Phone view" else "Other view", {
                 computer = !computer
-                web?.let { w -> w.settings.userAgentString = uaNow(w); failed = ""; loading = true; w.loadUrl(url) }
+                web?.let { w -> identity(w); failed = ""; jsError = ""; loading = true; w.loadUrl(url) }
             }, icon = Ic.refresh)
         }
+        // Still blank: everything this site left in the app (an old half sign-in) is forgotten, and the page opens fresh.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(if (title == "Spotify") "Still blank? Start over. Or paste a playlist link in Import: no sign-in needed."
+                else "Still blank? Start over.", Type.t2, androidx.compose.ui.graphics.Color(0xFFB3B3B3), Modifier.weight(1f), maxLines = 3)
+            Btn("Start over", {
+                web?.let { w ->
+                    val cm = android.webkit.CookieManager.getInstance()
+                    val host = android.net.Uri.parse(url).host.orEmpty().substringAfter('.')
+                    for (site in listOf(url, "https://$host", "https://www.$host", "https://open.$host", "https://accounts.$host"))
+                        (cm.getCookie(site) ?: "").split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
+                            .forEach { n -> cm.setCookie(site, "$n=; Max-Age=0; Path=/"); cm.setCookie(site, "$n=; Max-Age=0; Path=/; Domain=.$host") }
+                    cm.flush()
+                    try { android.webkit.WebStorage.getInstance().deleteAllData() } catch (e: Throwable) { }
+                    w.clearCache(true); identity(w); failed = ""; jsError = ""; loading = true; w.loadUrl(url)
+                }
+            }, icon = Ic.refresh)
+        }
+        if (jsError.isNotEmpty()) Txt(jsError, Type.t2, androidx.compose.ui.graphics.Color(0xFF8A8A8A), Modifier.padding(horizontal = 18.dp), maxLines = 2)
         androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             android.webkit.WebView(ctx).apply {
                 web = this
@@ -550,7 +574,18 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
-                settings.userAgentString = uaNow(this)
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                identity(this)
+                webChromeClient = object : android.webkit.WebChromeClient() {
+                    override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                        if (msg?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR && jsError.isEmpty())
+                            jsError = "Page: " + msg.message().take(140)
+                        return true
+                    }
+                }
                 // Google refuses its sign-in when the page says which app it is in (the "X-Requested-With" header):
                 // the app no longer sends it.
                 try {
@@ -588,6 +623,28 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
  * web view, refused by Google's sign-in) and the same system and version as what the web view tells sites otherwise
  * (a computer's identity on a phone does not match it, and Google and Spotify then refuse or show a blank page).
  */
+/**
+ * What the page reads besides the identity (the "client hints"): the web view says "Android WebView" there, which
+ * does not match a Chrome identity, and sign-in pages then stay blank. It says Chrome, like the identity.
+ */
+private fun chromeHints(w: android.webkit.WebView, computer: Boolean) {
+    try {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.USER_AGENT_METADATA)) return
+        val def = try { android.webkit.WebSettings.getDefaultUserAgent(w.context) } catch (e: Exception) { "" }
+        val major = Regex("Chrome/(\\d+)").find(def)?.groupValues?.get(1) ?: "131"
+        fun brand(n: String, v: String) = androidx.webkit.UserAgentMetadata.BrandVersion.Builder().setBrand(n).setMajorVersion(v).setFullVersion("$v.0.0.0").build()
+        val md = androidx.webkit.UserAgentMetadata.Builder()
+            .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not_A Brand", "24")))
+            .setFullVersion("$major.0.0.0")
+            .setPlatform(if (computer) "Windows" else "Android")
+            .setPlatformVersion(if (computer) "10.0.0" else "10.0.0")
+            .setMobile(!computer)
+            .setModel(if (computer) "" else "K")
+            .build()
+        androidx.webkit.WebSettingsCompat.setUserAgentMetadata(w.settings, md)
+    } catch (e: Throwable) { }
+}
+
 private fun phoneChromeUa(w: android.webkit.WebView): String {
     val def = try { android.webkit.WebSettings.getDefaultUserAgent(w.context) } catch (e: Exception) { w.settings.userAgentString.orEmpty() }
     val major = Regex("Chrome/(\\d+)").find(def)?.groupValues?.get(1) ?: "131"
