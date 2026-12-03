@@ -27,6 +27,7 @@ import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.TdTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -123,6 +124,31 @@ class MainActivity : ComponentActivity() {
                     com.musicflow.play.online.Shrink.askedDelete()
                     val sender = com.musicflow.play.media.Tags.deleteRequest(this@MainActivity, st.originals) ?: return@collect
                     m.askSystem(sender) { com.musicflow.play.online.Shrink.forgetOriginals(); Td.repo.scanNow(); m.say("Originals deleted") }
+                }
+            }
+        }
+        // Exact copies of a file (same name and type): deleted by themselves, once the library is read and nothing is
+        // being converted. Android asks once for all of them; a refused list is not asked again until it changes.
+        lifecycleScope.launch {
+            var lastAsked = emptySet<String>()
+            kotlinx.coroutines.flow.combine(Td.repo.library, com.musicflow.play.online.Shrink.state) { lib, st -> lib to st.running }
+                .collectLatest { (lib, converting) ->
+                    if (converting || lib.songs.isEmpty() || !Td.prefs.dedupeAuto.value) return@collectLatest
+                    kotlinx.coroutines.delay(4000)
+                    val copies = withContext(Dispatchers.Default) { com.musicflow.play.media.Dedupe.groups(lib.songs).flatMap { g -> g.drop(1).map { it.uri } }.toSet() }
+                    if (copies.isEmpty() || copies == lastAsked) return@collectLatest
+                    lastAsked = copies
+                    val n = withContext(Dispatchers.IO) { com.musicflow.play.media.Dedupe.clean(this@MainActivity, lib.songs) }
+                    if (n > 0 && com.musicflow.play.media.Dedupe.state.value.pending.isEmpty()) m.say("${n} duplicate ${if (n == 1) "file" else "files"} deleted")
+                }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                com.musicflow.play.media.Dedupe.state.collect { st ->
+                    if (!st.ask) return@collect
+                    com.musicflow.play.media.Dedupe.asked()
+                    val sender = com.musicflow.play.media.Tags.deleteRequest(this@MainActivity, st.pending) ?: return@collect
+                    m.askSystem(sender) { com.musicflow.play.media.Dedupe.done(); Td.repo.scanNow(); m.say("${st.pending.size} duplicate ${if (st.pending.size == 1) "file" else "files"} deleted") }
                 }
             }
         }

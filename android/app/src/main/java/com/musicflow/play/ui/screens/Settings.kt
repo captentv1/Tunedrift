@@ -1087,6 +1087,24 @@ private fun StorageSection(m: AppModel) {
             })
         }
     }
+    Panel(title = "Duplicates") {
+        val exact = remember(lib) { com.musicflow.play.media.Dedupe.count(lib.songs) }
+        val auto by Td.prefs.dedupeAuto.state.collectAsStateWithLifecycle()
+        SettingRow("Same name, same type", if (exact == 0) "No copy of the same file." else "${plural(exact, "copy", "copies")} of the same file (same name, type and length).", Ic.album, trailing = {
+            if (exact > 0) Btn("Delete", {
+                m.confirm = Confirm("Delete ${plural(exact, "copy", "copies")}?", "One file of each song stays, with the favorites, stars, plays and playlists of the copies.", "Delete", true) {
+                    scope.launch {
+                        val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.media.Dedupe.clean(ctx, lib.songs) }
+                        if (com.musicflow.play.media.Dedupe.state.value.pending.isEmpty()) m.say("${plural(n, "copy", "copies")} deleted")
+                    }
+                }
+            }, kind = BtnKind.Ghost)
+        })
+        ToggleRow("Delete them by themselves", "Copies of the same file are deleted as soon as they appear.", auto, Ic.trash) { Td.prefs.dedupeAuto.value = it }
+        SettingRow("Same song, other versions", if (lib.duplicates.isEmpty()) "None found." else "${plural(lib.duplicates.size, "song")} found more than once (other formats or folders).", Ic.note, trailing = {
+            Btn("See", { m.go(com.musicflow.play.ui.Route.Duplicates) }, kind = BtnKind.Ghost)
+        })
+    }
     Panel(title = "Backup") {
         val saved = remember { com.musicflow.play.data.Backup.autoSavedAt(ctx) }
         SettingRow("Automatic backup",

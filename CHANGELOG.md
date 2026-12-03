@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.14.2.1 — 2026-12-03 (Android)
+
+- **Doublons effacés tout seuls** : les copies d'un même fichier (même nom, même type, même durée, par exemple
+  « Chanson.m4a » et « Chanson (1).m4a ») sont effacées automatiquement. Le fichier gardé récupère favoris, étoiles,
+  écoutes et playlists. Android demande l'accord une seule fois pour toutes.
+- **Réglages → Storage → Duplicates** : un bouton pour effacer ces copies à la main, un interrupteur pour l'effacement
+  automatique, et un lien vers l'écran des doublons (autres versions d'un même morceau), qui est toujours là.
+- **Conversion** : elle ne crée plus de copie « (1) » quand un morceau a déjà été converti ; le fichier existant est
+  vérifié et utilisé. Une notification « Converting songs » montre qu'elle continue quand on quitte l'appli, et
+  Android ne l'arrête plus au milieu.
+
 ## 2.14.2.0 — 2026-12-03 (Android)
 
 **Explore → Mixes → Decades**
