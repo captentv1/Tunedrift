@@ -94,6 +94,7 @@ fun HomeScreen(m: AppModel) {
                 // Smart lists: a row of glass chips.
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { com.musicflow.play.ui.Chip("Your stats", false, { m.go(Route.Stats) }, icon = Ic.chart) }
+                    item { com.musicflow.play.ui.Chip("Party mode", false, { m.openParty() }, icon = Ic.send) }
                     item { com.musicflow.play.ui.Chip("Library check-up", false, { m.go(Route.Health) }, icon = Ic.check) }
                     if (lib.onRepeat.isNotEmpty()) item { com.musicflow.play.ui.Chip("On repeat · ${lib.onRepeat.size}", false, { m.go(Route.Smart("repeat")) }, icon = Ic.repeat) }
                     if (lib.favorites.size > 1) item { com.musicflow.play.ui.Chip("Favorites mix", false, { m.go(Route.Smart("favmix")) }, icon = Ic.shuffle) }

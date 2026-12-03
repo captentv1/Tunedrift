@@ -101,6 +101,10 @@ object FriendLink {
     private var songs: List<Shared> = emptyList()
     /** How many songs were sent since the window opened. */
     val sent = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** Party mode: the friends see the whole library and add songs to the queue (nothing is downloaded). */
+    private var party = false
+    /** The songs the friends added to the queue, in party mode. */
+    val added = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
 
     /** The phone's address on the Wi-Fi or its hotspot, or null when it is on neither. */
     private fun localIp(): String? {
@@ -113,10 +117,12 @@ object FriendLink {
 
     /** Starts sending [list] (only the songs that are files of the phone). Returns the link the QR code holds. */
     @Synchronized
-    fun start(ctx: android.content.Context, listName: String, list: List<com.musicflow.play.data.Song>): String {
+    fun start(ctx: android.content.Context, listName: String, list: List<com.musicflow.play.data.Song>, partyMode: Boolean = false): String {
         stop()
         val files = list.filter { it.path.isNotEmpty() && !Remote.isRemote(it.uri) }
-        if (files.isEmpty()) throw Exception("Only songs on the phone can be sent.")
+        if (files.isEmpty()) throw Exception(if (partyMode) "No songs on the phone yet." else "Only songs on the phone can be sent.")
+        party = partyMode
+        added.value = emptyList()
         val ip = localIp() ?: throw Exception("Connect to Wi-Fi, or turn on your hotspot, then try again.")
         token = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
         name = listName
@@ -164,7 +170,18 @@ object FriendLink {
         if (uri.getQueryParameter("t") != token) { reply(403, "text/plain", "Wrong key".toByteArray()); return }
         val path = uri.path.orEmpty()
         when {
-            path == "/" || path.isEmpty() -> reply(200, "text/html; charset=utf-8", page().toByteArray())
+            path == "/" || path.isEmpty() -> reply(200, "text/html; charset=utf-8", (if (party) partyPage() else page()).toByteArray())
+            // Party mode: a friend adds a song at the end of the queue; the page asks what plays.
+            party && path.startsWith("/api/queue/") -> {
+                val s = songs.firstOrNull { it.id == path.substringAfterLast('/') } ?: run { reply(404, "text/plain", ByteArray(0)); return }
+                android.os.Handler(android.os.Looper.getMainLooper()).post { com.musicflow.play.Td.player.addToQueue(listOf(s.song)) }
+                added.value = added.value + s.song.title
+                reply(200, "application/json", org.json.JSONObject().put("ok", true).toString().toByteArray())
+            }
+            party && path == "/api/now" -> reply(200, "application/json", org.json.JSONObject()
+                .put("title", com.musicflow.play.PlaybackService.title).put("artist", com.musicflow.play.PlaybackService.artist).toString().toByteArray())
+            // In party mode nothing else is given: the songs are not downloaded from the phone.
+            party && !path.startsWith("/api/cover/") -> reply(403, "text/plain", ByteArray(0))
             path == "/api/tracks" -> reply(200, "application/json", org.json.JSONObject().put("tracks", org.json.JSONArray().apply {
                 for (s in songs) put(org.json.JSONObject().put("id", s.id).put("title", s.song.title).put("artist", s.song.artist)
                     .put("album", s.song.album).put("length_s", s.song.durationMs / 1000.0).put("format", s.song.ext.ifEmpty { "mp3" }))
@@ -233,5 +250,34 @@ i{font-style:normal;color:#b7acd6;font-size:14px}em{font-style:normal;color:#ec4
 <h1>${esc(name)}</h1><p>${songs.size} song${if (songs.size == 1) "" else "s"} sent from Tunedrift</p>
 <a class=btn href="${esc(open)}">Open in Tunedrift</a>
 <p>No Tunedrift? Tap a song to download it.</p>$rows</main></body></html>"""
+    }
+
+    /** The party page: search the library, + adds the song to the queue of the phone. */
+    private fun partyPage(): String {
+        val self = "?t=$token"
+        val data = org.json.JSONArray().apply { for (x in songs) put(org.json.JSONArray().put(x.id).put(x.song.title).put(x.song.artist)) }.toString()
+            .replace("</", "<\\/")
+        return """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Party · Tunedrift</title><style>
+body{margin:0;font-family:system-ui,sans-serif;background:#140f26;color:#f3eefe}
+main{max-width:560px;margin:0 auto;padding:16px 16px 40px}h1{font-size:22px;margin:4px 0}p{color:#b7acd6;margin:4px 0 12px}
+#now{padding:12px;border-radius:14px;background:linear-gradient(90deg,#8b5cf655,#ec489933);margin-bottom:12px}
+input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:12px;border:1px solid #3a2f60;background:#1f1838;color:inherit;font-size:16px;margin-bottom:8px}
+.row{display:flex;align-items:center;gap:12px;padding:8px;border-radius:12px}
+img{width:44px;height:44px;border-radius:9px;object-fit:cover;background:#2a2147}span{flex:1;min-width:0}b,i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+i{font-style:normal;color:#b7acd6;font-size:14px}button{border:0;border-radius:20px;padding:8px 14px;font-weight:700;color:#fff;background:linear-gradient(90deg,#8b5cf6,#ec4899)}
+button.done{background:#2a2147;color:#b7acd6}</style></head><body><main>
+<h1>Party</h1><p>Find a song and add it: it plays after the others.</p>
+<div id=now></div><input id=q placeholder="Search a song or an artist" autocomplete=off><div id=list></div></main>
+<script>
+const S=$data,T="$self";const fold=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const F=S.map(s=>fold(s[1]+" "+s[2]));const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function show(){const w=fold(q.value).split(" ").filter(x=>x);let r=[];for(let i=0;i<S.length&&r.length<120;i++)if(w.every(x=>F[i].includes(x)))r.push(S[i]);
+list.innerHTML=r.map(s=>'<div class=row><img loading=lazy src="/api/cover/'+s[0]+T+'" onerror="this.style.visibility=\'hidden\'"><span><b>'+esc(s[1])+'</b><i>'+esc(s[2])+'</i></span><button data-id="'+s[0]+'">+ Add</button></div>').join("")}
+list.onclick=e=>{const b=e.target.closest("button");if(!b||b.disabled)return;b.disabled=true;fetch("/api/queue/"+b.dataset.id+T).then(r=>{b.textContent=r.ok?"Added":"Error";b.className="done"})};
+q.oninput=show;show();
+function now(){fetch("/api/now"+T).then(r=>r.json()).then(n=>{document.getElementById("now").innerHTML=n.title?"<i>Now playing</i><b>"+esc(n.title)+"</b><i>"+esc(n.artist||"")+"</i>":"<i>Nothing playing yet</i>"}).catch(()=>{})}
+now();setInterval(now,5000);
+</script></body></html>"""
     }
 }
