@@ -58,7 +58,7 @@ fun SendSheet(m: AppModel) {
         }
         val sent by FriendLink.sent.collectAsStateWithLifecycle()
         val count = songs.count { it.path.isNotEmpty() }
-        Txt("Send to a friend", Type.title)
+        Txt("Send to a friend", Type.h2)
         Txt(if (count == 1) songs.first().title else "$name · ${plural(count, "song")}", Type.t2, look.muted, maxLines = 2)
         Spacer(Modifier.height(14.dp))
         val l = link
