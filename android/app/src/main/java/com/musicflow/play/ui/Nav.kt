@@ -35,6 +35,10 @@ sealed interface Route {
     data class WebAlbum(val id: Long) : Route
     /** A popular playlist found online (Deezer): listen, add to the library (synced), download. */
     data class WebPlaylist(val id: Long, val title: String = "") : Route
+    /** Explore → Mixes → a decade (1930…2020), opened on one style or on the hits. */
+    data class Era(val year: Int, val kind: String? = null) : Route
+    /** A playlist found online by its link (Deezer, YouTube, Spotify). */
+    data class WebList(val link: String, val title: String = "", val cover: String = "") : Route
 }
 
 data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)

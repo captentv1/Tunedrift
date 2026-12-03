@@ -294,6 +294,21 @@ object SpotifyAccount {
         } catch (e: Exception) { emptyList() }
     }
 
+    /** Public playlists found on Spotify (Explore → Mixes → Decades): (name, owner, cover, link, songs). */
+    suspend fun findPlaylists(q: String, limit: Int = 12): List<Eras.Found> {
+        if (!connected() || q.isBlank()) return emptyList()
+        return try {
+            val items = lock.withLock { api("/search?type=playlist&limit=$limit&q=" + enc(q)) }.optJSONObject("playlists")?.optJSONArray("items") ?: return emptyList()
+            (0 until items.length()).mapNotNull { i ->
+                val o = items.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id").ifEmpty { return@mapNotNull null }
+                Eras.Found("spotify", o.optString("name"), o.optJSONObject("owner")?.optString("display_name").orEmpty(),
+                    o.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty(),
+                    o.optJSONObject("tracks")?.optInt("total") ?: 0, "https://open.spotify.com/playlist/$id")
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
     // ---------------------------------------------------------------- lists
 
     /** The account's playlists as read last time: shown at once, while they are read again. */

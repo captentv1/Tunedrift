@@ -235,6 +235,11 @@ fun ExploreScreen(m: AppModel) {
             Spacer(Modifier.height(6.dp))
         }
         if (mixesOn) {
+            // Decades: the 30s to the 2020s, each with its styles (Hits, Hip-hop, Funk, Raï…).
+            if (q.isBlank()) {
+                item { Section("Decades") }
+                item { DecadesRow(m) }
+            }
             if (mine.isNotEmpty()) {
                 item { Section("Made for you") }
                 item {
