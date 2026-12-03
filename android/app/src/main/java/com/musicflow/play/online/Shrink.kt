@@ -15,6 +15,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jaudiotagger.audio.AudioFileIO
@@ -57,7 +59,10 @@ object Shrink {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
-    private val _state = MutableStateFlow(State())
+    /** Originals checked but not deleted yet: kept on the phone, so an update or a restart in the middle loses none. */
+    private val _state = MutableStateFlow(Td.prefs.shrinkToDelete.value.toList().let { left ->
+        State(originals = left, askDelete = left.isNotEmpty() && Td.prefs.shrinkDeleteOriginal.value && Build.VERSION.SDK_INT >= 30)
+    })
     val state: StateFlow<State> get() = _state
 
     /** "lossless": FLAC, WAV, ALAC and other lossless files; "big": songs above 256 kbps; "all": every song not already in the format. */
@@ -77,55 +82,82 @@ object Shrink {
         }
     }
 
+    /** Songs converted at the same time: each FFmpeg uses one core, so a few run side by side (2 to 4). */
+    private fun workers(): Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+
     fun start(ctx: Context, songs: List<Song>, format: Formats.Format) {
         if (job?.isActive == true || songs.isEmpty()) return
-        _state.value = State(running = true, total = songs.size, startedAt = System.currentTimeMillis(), totalMs = songs.sumOf { it.durationMs })
+        _state.update { State(running = true, total = songs.size, startedAt = System.currentTimeMillis(), totalMs = songs.sumOf { it.durationMs },
+            originals = it.originals, deleted = it.deleted) }
+        // Already converted (a run stopped in the middle, or an update): the new file next to it is checked and used.
+        val made = Td.repo.library.value.songs.filter { it.ext == format.ext && candidates(listOf(it), "all", format).isEmpty() }
+            .associateBy { it.path.substringBeforeLast('.').lowercase() }
+        val next = java.util.concurrent.atomic.AtomicInteger(0)
         job = scope.launch {
-            for (s in songs) {
-                if (!isActive) break
-                _state.value = _state.value.copy(current = s.title)
-                val r = try { one(ctx, s, format) } catch (e: Throwable) { Done(-1L, false) }
-                _state.value = _state.value.copy(
-                    done = _state.value.done + 1,
-                    failed = _state.value.failed + if (r.saved < 0) 1 else 0,
-                    savedBytes = _state.value.savedBytes + r.saved.coerceAtLeast(0),
-                    doneMs = _state.value.doneMs + s.durationMs,
-                    // Only an original whose new file was checked can be deleted.
-                    originals = if (r.checked) _state.value.originals + s.uri else _state.value.originals)
+            coroutineScope {
+                repeat(workers()) {
+                    launch {
+                        while (isActive) {
+                            val s = songs.getOrNull(next.getAndIncrement()) ?: break
+                            _state.update { it.copy(current = s.title) }
+                            val twin = made[s.path.substringBeforeLast('.').lowercase()]
+                            val r = try { if (twin != null) reuse(ctx, s, twin) else one(ctx, s, format) } catch (e: Throwable) { Done(-1L, false) }
+                            // Only an original whose new file was checked can be deleted: right away when the app may.
+                            val gone = r.checked && Td.prefs.shrinkDeleteOriginal.value && deleteNow(ctx, s.uri)
+                            if (r.checked && !gone) keepForLater(s.uri)
+                            _state.update { st -> st.copy(
+                                done = st.done + 1,
+                                failed = st.failed + if (r.saved < 0) 1 else 0,
+                                savedBytes = st.savedBytes + r.saved.coerceAtLeast(0),
+                                doneMs = st.doneMs + s.durationMs,
+                                deleted = st.deleted + if (gone) 1 else 0,
+                                originals = if (r.checked && !gone) st.originals + s.uri else st.originals) }
+                        }
+                    }
+                }
             }
-            finish(ctx)
+            finish()
         }
     }
 
-    /** At the end (or after Stop): the checked originals are deleted when the setting is on. */
-    private fun finish(ctx: Context) {
-        var left = _state.value.originals
-        var deleted = 0
-        if (Td.prefs.shrinkDeleteOriginal.value && left.isNotEmpty()) {
-            // Files the app may delete by itself (its own downloads, older Android): deleted now.
-            left = left.filter { u ->
-                val gone = try { ctx.contentResolver.delete(android.net.Uri.parse(u), null, null) > 0 } catch (e: Throwable) { false }
-                if (gone) deleted++
-                !gone
-            }
-        }
-        _state.value = _state.value.copy(running = false, current = "", originals = left, deleted = _state.value.deleted + deleted,
-            // The others: Android asks the person once for all of them.
-            askDelete = Td.prefs.shrinkDeleteOriginal.value && left.isNotEmpty() && Build.VERSION.SDK_INT >= 30)
+    /** Deleted without asking (the app's own downloads, older Android). False: Android must ask the person. */
+    private fun deleteNow(ctx: Context, uri: String): Boolean =
+        try { ctx.contentResolver.delete(android.net.Uri.parse(uri), null, null) > 0 } catch (e: Throwable) { false }
+
+    private val saveLock = Any()
+    private fun keepForLater(uri: String) = synchronized(saveLock) { Td.prefs.shrinkToDelete.value = Td.prefs.shrinkToDelete.value + uri }
+
+    /** A song already converted before: its new file is checked, and everything moves to it. */
+    private suspend fun reuse(ctx: Context, s: Song, twin: Song): Done {
+        val uri = android.net.Uri.parse(twin.uri)
+        val bytes = try { ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L } catch (e: Throwable) { -1L }
+        val ok = bytes > 0 && check(ctx, uri, bytes, s.durationMs)
+        if (!ok) return Done(-1, false)
+        Td.repo.moveSong(s.uri, twin.uri)
+        return Done((s.size - bytes).coerceAtLeast(0), true)
+    }
+
+    /** At the end (or after Stop): Android asks once for the originals it did not let the app delete. */
+    private fun finish() {
+        _state.update { st -> st.copy(running = false, current = "",
+            askDelete = Td.prefs.shrinkDeleteOriginal.value && st.originals.isNotEmpty() && Build.VERSION.SDK_INT >= 30) }
         Td.repo.scanNow()
     }
 
     fun stop() {
         val j = job ?: return
         j.cancel()
-        scope.launch { try { j.join() } catch (e: Throwable) { }; finish(Td.app) }
+        scope.launch { try { j.join() } catch (e: Throwable) { }; finish() }
     }
 
     /** The grouped request was shown: not shown again. */
     fun askedDelete() { _state.value = _state.value.copy(askDelete = false) }
 
     /** After the originals were deleted. */
-    fun forgetOriginals() { _state.value = _state.value.copy(deleted = _state.value.deleted + _state.value.originals.size, originals = emptyList(), askDelete = false) }
+    fun forgetOriginals() {
+        synchronized(saveLock) { Td.prefs.shrinkToDelete.value = emptySet() }
+        _state.update { it.copy(deleted = it.deleted + it.originals.size, originals = emptyList(), askDelete = false) }
+    }
 
     /** [saved]: bytes saved (negative: failed). [checked]: the new file exists, can be read and has the same length. */
     private class Done(val saved: Long, val checked: Boolean)
@@ -153,8 +185,9 @@ object Shrink {
 
     private suspend fun one(ctx: Context, s: Song, format: Formats.Format): Done {
         val ext = s.path.substringAfterLast('.', "bin").lowercase()
-        val src = File(ctx.cacheDir, "shrink-src.$ext")
-        val dst = File(ctx.cacheDir, "shrink-out.${format.ext}")
+        // One pair of work files per song: several songs are converted at the same time.
+        val src = File(ctx.cacheDir, "shrink-src-${s.id}.$ext")
+        val dst = File(ctx.cacheDir, "shrink-out-${s.id}.${format.ext}")
         try {
             ctx.contentResolver.openInputStream(android.net.Uri.parse(s.uri))?.use { i -> src.outputStream().use { i.copyTo(it) } } ?: return Done(-1, false)
             val sourceMs = lengthMs(src).takeIf { it > 0 } ?: s.durationMs
