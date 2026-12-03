@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.14.3.0 — 2026-12-03 (Android)
+
+- **Mise à jour trouvée toute seule** : à chaque ouverture de l'appli (et quand on y revient après une heure),
+  Tunedrift cherche la nouvelle version, la télécharge, puis l'affiche directement à l'écran avec un bouton
+  « Install » (avant : une fois par jour, et seulement dans une notification). Sur données mobiles avec « Wi-Fi
+  only », elle est annoncée avec un bouton « Download ».
+- **Ouverture plus rapide** : le Chromecast, les nouvelles sorties, la synchro des playlists importées et les
+  autres tâches de fond démarrent quelques secondes après l'affichage, au lieu de ralentir l'ouverture.
+
 ## 2.14.2.3 — 2026-12-03 (Android)
 
 - **Vérifier les doublons soi-même** (Réglages → Storage → « Check for duplicates », ou la puce « Duplicates » de

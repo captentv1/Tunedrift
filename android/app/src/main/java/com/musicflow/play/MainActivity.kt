@@ -107,11 +107,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        com.musicflow.play.player.Cast.init(this)
+        // Chromecast: started once the first screen is shown (it slowed the opening of the app).
+        lifecycleScope.launch { kotlinx.coroutines.delay(1500); try { com.musicflow.play.player.Cast.init(this@MainActivity) } catch (e: Throwable) { } }
         m = AppModel(lifecycleScope)
         com.musicflow.play.online.SpotifyAccount.host = { findViewById(android.R.id.content) }
         // Imported playlists (Spotify, Deezer, YouTube) follow their source: synced again when they are old.
-        if (savedInstanceState == null) com.musicflow.play.online.Dynamic.syncStale()
+        if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(4000); com.musicflow.play.online.Dynamic.syncStale() }
         m.askSystem = { sender, then ->
             afterSystem = then
             try { systemAsk.launch(IntentSenderRequest.Builder(sender).build()) } catch (e: Exception) { afterSystem = null }
@@ -306,13 +307,17 @@ class MainActivity : ComponentActivity() {
         Td.repo.scanNow()
         Td.repo.watchMediaStore()
         Td.player.connect()
-        // The update file of a version now installed (or older) is deleted by itself.
-        if (!Td.isPlay) Td.repo.scope.launch { try { UpdateManager.readyVersion(applicationContext) } catch (e: Exception) { } }
-        // New releases of the followed artists: looked for in the background; the ones waiting download now.
-        com.musicflow.play.online.Releases.schedule(applicationContext)
-        lifecycleScope.launch { try { com.musicflow.play.online.Releases.downloadWaiting() } catch (e: Exception) { } }
-        // Songs heard often from the internet that waited for Wi-Fi.
-        Online.keepWaiting()
+        // What is not needed for the first screen starts a little later, so the app opens faster.
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(3000)
+            // New releases of the followed artists: looked for in the background; the ones waiting download now.
+            try { com.musicflow.play.online.Releases.schedule(applicationContext) } catch (e: Exception) { }
+            try { com.musicflow.play.online.Releases.downloadWaiting() } catch (e: Exception) { }
+            // Songs heard often from the internet that waited for Wi-Fi.
+            try { Online.keepWaiting() } catch (e: Exception) { }
+            // The update file of a version now installed (or older) is deleted by itself.
+            if (!Td.isPlay) withContext(Dispatchers.IO) { try { UpdateManager.readyVersion(applicationContext) } catch (e: Exception) { } }
+        }
         // The shortcuts of the app's icon follow the playlists.
         lifecycleScope.launch { Td.repo.playlists.collect { Shortcuts.update(applicationContext, it); PlayerWidget.draw(applicationContext) } }
         // Automatic backup: restored by itself after a new install (Android brings it back from the Google account),
@@ -327,14 +332,38 @@ class MainActivity : ComponentActivity() {
             if (Td.prefs.pcLink.value.isNotBlank() && System.currentTimeMillis() - Td.prefs.pcSynced.value > 3600_000L)
                 try { com.musicflow.play.online.PcLink.sync() } catch (e: Exception) { }
         }
-        if (!Td.isPlay && !BuildConfig.CI_TEST && Td.prefs.autoUpdates.value) lifecycleScope.launch {
-            // Once a day at most (can be turned off in Settings → About): a newer version is downloaded quietly, then offered.
-            val last = Td.prefs.sp.getLong("updateCheckedAt", 0L)
-            // On mobile data with "Wi-Fi only": looked for later, on Wi-Fi.
-            val wait = Td.prefs.updatesWifiOnly.value && Online.onMobileData(this@MainActivity)
-            if (!wait && System.currentTimeMillis() - last > 20 * 3600_000L) {
-                Td.prefs.sp.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
-                try { Updates.check(this@MainActivity, quiet = true) } catch (e: Exception) { }
+        checkUpdate()
+    }
+
+    /** An update offered once in this opening of the app (not again at each return to it). */
+    private var offered = ""
+
+    /**
+     * Each time the app opens (and when it comes back after an hour): a newer version on GitHub is looked for, downloaded
+     * quietly, then offered on the screen with an "Install" button (and in a notification). Can be turned off in
+     * Settings → About.
+     */
+    private fun checkUpdate() {
+        if (Td.isPlay || BuildConfig.CI_TEST || !Td.prefs.autoUpdates.value) return
+        lifecycleScope.launch {
+            Td.prefs.sp.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
+            val said = try { Updates.check(this@MainActivity, quiet = true) } catch (e: Exception) { "" }
+            val ready = try { withContext(Dispatchers.IO) { UpdateManager.readyVersion(this@MainActivity).trim('v') } } catch (e: Exception) { "" }
+            if (ready.isNotEmpty() && Updates.newer(ready, BuildConfig.VERSION_NAME) && UpdateManager.file(this@MainActivity).exists()) {
+                if (offered == ready) return@launch
+                offered = ready
+                m.confirm = com.musicflow.play.ui.Confirm("Tunedrift $ready is ready", "A new version is downloaded. Install it now? Your library, playlists and settings stay.", "Install", false) {
+                    UpdateManager.clearNotification(this@MainActivity); Updates.installApk(this@MainActivity)
+                }
+            } else if (said.startsWith("Tunedrift ") && said.contains(" is out")) {
+                // Not downloaded (mobile data with "Wi-Fi only", or no file): said, with a button to get it now.
+                val v = said.removePrefix("Tunedrift ").substringBefore(' ')
+                if (offered == v) return@launch
+                offered = v
+                m.confirm = com.musicflow.play.ui.Confirm("Tunedrift $v is out", "Download and install it now?", "Download", false) {
+                    Updates.checkInBackground(this@MainActivity)
+                    m.say("Downloading Tunedrift $v…")
+                }
             }
         }
     }
@@ -347,6 +376,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back in the app after a while: an update is looked for again.
+        if (started && System.currentTimeMillis() - Td.prefs.sp.getLong("updateCheckedAt", 0L) > 3600_000L) checkUpdate()
         if (started) Td.player.connect()
     }
 }

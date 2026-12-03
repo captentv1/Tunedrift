@@ -1141,7 +1141,7 @@ private fun AboutSection(m: AppModel) {
         Txt("Your music, on your phone. 100 % native Android.", Type.t2, look.muted)
         if (!Td.isPlay) {
             val auto by Td.prefs.autoUpdates.state.collectAsStateWithLifecycle()
-            ToggleRow("Look for updates by itself", "Once a day; a new version is downloaded, then offered.", auto, Ic.refresh) { Td.prefs.autoUpdates.value = it }
+            ToggleRow("Look for updates by itself", "Each time the app opens: a new version is downloaded, then offered on the screen.", auto, Ic.refresh) { Td.prefs.autoUpdates.value = it }
             val upWifi by Td.prefs.updatesWifiOnly.state.collectAsStateWithLifecycle()
             ToggleRow("Updates on Wi-Fi only", "An update never uses your mobile data.", upWifi, Ic.download) { Td.prefs.updatesWifiOnly.value = it }
             Spacer(Modifier.height(12.dp))
