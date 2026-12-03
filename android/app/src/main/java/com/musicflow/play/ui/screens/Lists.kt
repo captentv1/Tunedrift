@@ -282,8 +282,14 @@ fun ListScreen(m: AppModel, r: Route) {
                 }
             }
         }
+        // Every song of the artist or of the album online (as in 1.x): choose one, or download all the missing ones.
+        if (r is Route.Artist && title.isNotBlank() && !unknownName(title)) item(key = "online") { ArtistOnline(m, title) }
+        if (r is Route.Album && title.isNotBlank() && !unknownName(title)) item(key = "online") { AlbumOnline(m, title, lib.album(r.key)?.artist.orEmpty()) }
     }
 }
+
+/** "Unknown artist", "<unknown>"…: nothing to look for online. */
+private fun unknownName(s: String) = com.musicflow.play.data.Library.fold(s).let { it.contains("unknown") || it.contains("inconnu") || it == "tunedrift" }
 
 /** The name of where an imported playlist comes from. */
 private fun sourceName(source: String) = when {
