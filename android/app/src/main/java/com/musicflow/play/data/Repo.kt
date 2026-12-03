@@ -186,6 +186,18 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         }
     }
 
+    /**
+     * A song converted into a new file: favorite, stars, plays, playlists, DJ analysis, saved lyrics and the
+     * listening history move to the new file, so nothing is lost when the original is deleted.
+     */
+    suspend fun moveSong(old: String, new: String) {
+        if (old == new) return
+        mergeDuplicates(new, listOf(old))
+        db.dj().analysis(old)?.let { if (db.dj().analysis(new) == null) db.dj().putAnalysis(it.copy(uri = new)) }
+        com.musicflow.play.media.LyricsStore.moveCache(ctx, old, new)
+        PlayLog.rename(old, new)
+    }
+
     // ---- Listen later: a playlist like the others, filled from any song menu or from Explore ----
 
     fun listenLater(uris: List<String>) = scope.launch {

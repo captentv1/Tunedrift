@@ -17,6 +17,19 @@ object PlayLog {
         Thread { synchronized(lock) { try { file().appendText(line) } catch (e: Exception) { } } }.start()
     }
 
+    /** A song moved to a new file (converted): its plays follow it. */
+    fun rename(old: String, new: String) { synchronized(lock) {
+        try {
+            val f = file()
+            if (!f.isFile) return
+            val lines = f.readLines()
+            if (lines.none { it.endsWith("\t$old") }) return
+            val tmp = File(f.parentFile, "plays.log.tmp")
+            tmp.writeText(lines.joinToString("") { l -> (if (l.endsWith("\t$old")) l.dropLast(old.length) + new else l) + "\n" })
+            if (!tmp.renameTo(f)) tmp.delete()
+        } catch (e: Exception) { }
+    } }
+
     suspend fun since(fromMs: Long): List<Play> = withContext(Dispatchers.IO) {
         synchronized(lock) {
             try {

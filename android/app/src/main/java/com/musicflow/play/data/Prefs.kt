@@ -121,6 +121,8 @@ class Prefs(ctx: Context) {
     val dlSource = Pref("dl_source", "best")
     /** FLAC, ALAC and WAV: 0 keeps the source's rate (48 kHz, no resampling), 44100 for CD. */
     val dlSampleRate = Pref("dl_sample_rate", 0)
+    /** Convert songs on the phone: the original is deleted once its new file is checked. */
+    val shrinkDeleteOriginal = Pref("shrink_delete_original", true)
     /** Converted formats: silences at the start and the end cut. */
     val dlTrimSilence = Pref("dl_trim_silence", true)
     /** Converted formats: every song at about the same loudness. */
