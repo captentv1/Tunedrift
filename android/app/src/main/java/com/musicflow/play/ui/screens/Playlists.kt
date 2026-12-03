@@ -2,7 +2,9 @@ package com.musicflow.play.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,6 +115,8 @@ fun SearchScreen(m: AppModel) {
     var online by remember { mutableStateOf<List<OnlineSong>?>(null) }
     var onlineBusy by remember { mutableStateOf(false) }
     var onlineError by remember { mutableStateOf("") }
+    // Online: songs, music videos or podcasts.
+    var kind by remember { mutableStateOf("songs") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(q) { delay(150); debounced = q; online = null; onlineError = "" }
     val songs = remember(lib, debounced) { lib.search(debounced).take(200) }
@@ -133,7 +137,7 @@ fun SearchScreen(m: AppModel) {
         onlineBusy = true; onlineError = ""
         onlineJob = scope.launch {
             try {
-                val res = Online.search(text.trim())
+                val res = Online.search(text.trim(), kind = kind)
                 online = res
                 // The first results are made ready to play: a tap on them starts at once.
                 Online.prefetchFound(res)
@@ -142,7 +146,7 @@ fun SearchScreen(m: AppModel) {
         }
     }
     // Online results come by themselves a moment after typing stops (no need to press Enter any more).
-    LaunchedEffect(debounced) {
+    LaunchedEffect(debounced, kind) {
         if (!Online.supported || debounced.trim().length < 3) return@LaunchedEffect
         delay(450)
         searchOnline(debounced)
@@ -186,6 +190,10 @@ fun SearchScreen(m: AppModel) {
         if (Online.supported) {
             item {
                 Section("Online")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    for ((id, name) in listOf("songs" to "Songs", "videos" to "Music videos", "podcasts" to "Podcasts"))
+                        com.musicflow.play.ui.Chip(name, kind == id, { if (kind != id) { kind = id; online = null } })
+                }
                 if (online == null && !onlineBusy) Btn("Search “${q.trim()}” online", { searchOnline() }, icon = Ic.search, kind = BtnKind.Primary)
                 if (onlineBusy) Txt("Searching…", Type.body, look.muted)
                 if (onlineError.isNotEmpty()) Txt(onlineError, Type.body, look.p.err, maxLines = 3)
@@ -200,17 +208,28 @@ fun SearchScreen(m: AppModel) {
 @Composable
 fun OnlineRow(o: OnlineSong, m: AppModel) {
     val look = LocalTd.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val dl by Online.queue.collectAsStateWithLifecycle()
     val item = dl.lastOrNull { it.song.id == o.id }
     // A tap plays the whole song from the internet, without downloading it.
     Row(Modifier.fillMaxWidth().press({ Stream.play(m, o.title, o.artist, o.album, o.durationSec, o.cover, o.url) }).padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Art(null, 48.dp, url = o.cover)
         Column(Modifier.weight(1f)) {
-            Txt(o.title, Type.t1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (o.kind.isNotEmpty() && o.kind != "Song") Txt(o.kind, Type.t2, look.accent,
+                    Modifier.padding(end = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(look.accent.copy(alpha = .15f)).padding(horizontal = 6.dp, vertical = 1.dp))
+                Txt(o.title, Type.t1, modifier = Modifier.weight(1f, fill = false))
+            }
             Txt(listOf(o.artist, o.album, if (o.durationSec > 0) fmtTime(o.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
         }
         when (item?.state) {
-            null, "error", "stopped" -> IconBtn(Ic.download, { Online.download(listOf(o)); m.say("Downloading “${o.title}”") }, size = 38.dp)
+            // A video or a podcast: the sound only (into the music) or the video (Movies/Tunedrift).
+            null, "error", "stopped" -> IconBtn(Ic.download, {
+                if (o.kind.isEmpty() || o.kind == "Song" || o.kind == "Remix") { Online.download(listOf(o)); m.say("Downloading “${o.title}”") }
+                else m.confirm = com.musicflow.play.ui.Confirm("Download “${o.title}”", "The sound only goes with your music. The video goes to Movies/Tunedrift.", "Video", false, other = "Sound only", onOther = { Online.download(listOf(o)); m.say("Downloading “${o.title}”") }) {
+                    m.scope.launch { try { Online.downloadVideo(ctx, o); m.say("Downloading the video") } catch (e: Exception) { m.say(e.message ?: "This video can't be downloaded.") } }
+                }
+            }, size = 38.dp)
             "done" -> com.musicflow.play.ui.Ico(Ic.check, look.accent)
             else -> Txt(if (item.state == "working") "${item.pct}%" else "Waiting", Type.t2, look.accent)
         }

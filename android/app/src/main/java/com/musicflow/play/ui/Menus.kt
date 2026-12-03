@@ -143,7 +143,7 @@ fun Overlays(m: AppModel) {
             MenuItem(Ic.plus, "Add to a playlist") { close(); m.addTo = listOf(live) }
             MenuItem(Ic.timer, "Listen later") { Td.repo.listenLater(listOf(live.uri)); m.say("In “Listen later”"); close() }
             val ctxMenu = m.menuContext
-            if (ctxMenu?.playlistId != null) MenuItem(Ic.close, "Remove from this playlist") { Td.repo.removeFromPlaylist(ctxMenu.playlistId, live.uri); close() }
+            if (ctxMenu?.playlistId != null) MenuItem(Ic.close, "Remove from this playlist") { Td.repo.removeFromPlaylist(ctxMenu.playlistId, live.uri) { u -> m.sayUndo("Removed from the playlist", u) }; close() }
             if (ctxMenu?.queueIndex != null) MenuItem(Ic.close, "Remove from the queue") { Td.player.removeAt(ctxMenu.queueIndex); close() }
             // Every artist of the song (up to 3), as in Tunedrift 1.x.
             val names = com.musicflow.play.data.Library.splitArtists(live.artist).take(3)
@@ -175,6 +175,7 @@ fun Overlays(m: AppModel) {
                 m.confirm = Confirm("Hide this song?", "“${live.title}” is no longer shown in the app. The file stays on the phone. Show it again in Settings → Library → Hidden.", "Hide", false) {
                     Td.prefs.hiddenSongs.value = Td.prefs.hiddenSongs.value + live.path
                     Td.repo.scanNow()
+                    m.sayUndo("“${live.title}” hidden") { Td.prefs.hiddenSongs.value = Td.prefs.hiddenSongs.value - live.path; Td.repo.scanNow() }
                 }
             }
             if (live.folder.isNotBlank()) MenuItem(Ic.folder, "Hide this folder") {
@@ -182,6 +183,7 @@ fun Overlays(m: AppModel) {
                 m.confirm = Confirm("Hide the folder?", "Every song in “${live.folder.trimEnd('/')}” and its subfolders is no longer shown (voice notes, recordings…). The files stay on the phone. Show it again in Settings → Library → Hidden.", "Hide", false) {
                     Td.prefs.hiddenFolders.value = Td.prefs.hiddenFolders.value + live.folder
                     Td.repo.scanNow()
+                    m.sayUndo("Folder hidden") { Td.prefs.hiddenFolders.value = Td.prefs.hiddenFolders.value - live.folder; Td.repo.scanNow() }
                 }
             }
             if (live.path.isNotEmpty()) MenuItem(Ic.send, "Send to a friend (QR code)") { close(); m.sendSongs = live.title to listOf(live) }
@@ -195,12 +197,7 @@ fun Overlays(m: AppModel) {
             MenuItem(Ic.trash, "Delete the file", look.p.err) {
                 close()
                 m.confirm = Confirm("Delete this song?", "“${live.title}” is deleted from the phone.", "Delete", true) {
-                    val sender = Tags.deleteRequest(ctx, listOf(live.uri))
-                    if (sender != null) m.askSystem(sender) { Td.repo.scanNow() }
-                    else {
-                        try { ctx.contentResolver.delete(Uri.parse(live.uri), null, null); java.io.File(live.path).delete() } catch (e: Exception) { }
-                        Td.repo.scanNow()
-                    }
+                    deleteFiles(m, ctx, listOf(live))
                 }
             }
         }
@@ -336,7 +333,7 @@ fun Overlays(m: AppModel) {
         Txt(cf.text, Type.body, look.muted, maxLines = 6)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-            Btn("Cancel", { m.confirm = null })
+            if (cf.other.isNotEmpty()) Btn(cf.other, { m.confirm = null; cf.onOther() }) else Btn("Cancel", { m.confirm = null })
             Btn(cf.ok, { m.confirm = null; cf.onOk() }, kind = if (cf.danger) BtnKind.Danger else BtnKind.Primary)
         }
     }
@@ -346,8 +343,10 @@ fun Overlays(m: AppModel) {
         AnimatedVisibility(m.toast != null, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
             var last by remember { mutableStateOf("") }
             m.toast?.let { last = it }
-            Box(Modifier.padding(horizontal = 24.dp).glass(look, RoundedCornerShape(50), strong = true).padding(horizontal = 18.dp, vertical = 12.dp)) {
-                Txt(last, Type.t1, maxLines = 2)
+            Row(Modifier.padding(horizontal = 24.dp).glass(look, RoundedCornerShape(50), strong = true).padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Txt(last, Type.t1, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
+                m.undo?.let { u -> Txt("Undo", Type.t1, look.accent, Modifier.padding(start = 14.dp).press({ m.undo = null; m.toast = null; u() }), weight = androidx.compose.ui.text.font.FontWeight.Bold) }
             }
         }
     }
@@ -739,5 +738,29 @@ fun startMix(m: AppModel, saying: String, failed: String, make: suspend () -> co
             Td.repo.playlists.value.firstOrNull { it.id == id }?.let { Td.player.play(it.entries.map { e -> e.song }) }
             m.go(Route.Playlist(id))
         } catch (e: Exception) { m.say(e.message ?: failed) }
+    }
+}
+
+/**
+ * Deletes song files. From Android 11 they go to the phone's trash first (kept 30 days): "Undo" brings them back.
+ * Before, they are deleted at once.
+ */
+fun deleteFiles(m: AppModel, ctx: android.content.Context, songs: List<com.musicflow.play.data.Song>) {
+    val uris = songs.map { it.uri }
+    val trash = Tags.trashRequest(ctx, uris, true)
+    if (trash != null) {
+        m.askSystem(trash) {
+            Td.repo.scanNow()
+            m.sayUndo(if (songs.size == 1) "“${songs.first().title}” deleted" else "${songs.size} songs deleted") {
+                Tags.trashRequest(ctx, uris, false)?.let { m.askSystem(it) { Td.repo.scanNow() } }
+            }
+        }
+        return
+    }
+    val sender = Tags.deleteRequest(ctx, uris)
+    if (sender != null) m.askSystem(sender) { Td.repo.scanNow() }
+    else {
+        for (s in songs) try { ctx.contentResolver.delete(Uri.parse(s.uri), null, null); java.io.File(s.path).delete() } catch (e: Exception) { }
+        Td.repo.scanNow()
     }
 }

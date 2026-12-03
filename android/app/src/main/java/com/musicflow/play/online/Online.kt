@@ -53,6 +53,8 @@ data class OnlineSong(
     val ext: String = "",
     /** The tdstream address this song has in a playlist (see RemoteTrack): the file takes its place once downloaded. */
     val ref: String = "",
+    /** What it is, shown on the row: Song, Music video, Podcast, Episode, Live, Remix (empty: a song). */
+    val kind: String = "",
 )
 
 data class DlItem(
@@ -75,7 +77,18 @@ object Online {
     val supported: Boolean get() = !Td.isPlay
 
     val http: OkHttpClient by lazy {
-        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true)
+            // Offline mode: nothing leaves for the internet (the computer of the Wi-Fi still answers).
+            .addInterceptor { chain -> guard(chain.request().url.host); chain.proceed(chain.request()) }
+            .build()
+    }
+
+    /** Throws when the strict offline mode is on and [host] is on the internet (not the Wi-Fi at home). */
+    fun guard(host: String = "") {
+        if (!Td.prefs.offline.value) return
+        val local = host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("127.") || host == "localhost" ||
+            Regex("""^172\.(1[6-9]|2\d|3[01])\.""").containsMatchIn(host) || host.endsWith(".local")
+        if (!local) throw java.io.IOException("Offline mode is on (Settings → Playback).")
     }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
@@ -119,16 +132,54 @@ object Online {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<List<OnlineSong>, Long>>) = size > 60
     }
 
-    suspend fun search(q: String, limit: Int = 25): List<OnlineSong> = withContext(Dispatchers.IO) {
-        val key = q.trim().lowercase()
+    /** [kind]: "songs" (YouTube Music songs), "videos" (music videos) or "podcasts". */
+    suspend fun search(q: String, limit: Int = 25, kind: String = "songs"): List<OnlineSong> = withContext(Dispatchers.IO) {
+        val key = kind + ":" + q.trim().lowercase()
         synchronized(searches) { searches[key] }?.let { (r, at) -> if (System.currentTimeMillis() - at < 15 * 60_000L && r.size >= minOf(limit, r.size)) return@withContext r.take(limit) }
         init()
         val yt = ServiceList.YouTube
-        val ex = yt.getSearchExtractor(q, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
+        val filter = when (kind) { "videos" -> YoutubeSearchQueryHandlerFactory.MUSIC_VIDEOS; "podcasts" -> YoutubeSearchQueryHandlerFactory.VIDEOS; else -> YoutubeSearchQueryHandlerFactory.MUSIC_SONGS }
+        val ex = yt.getSearchExtractor(if (kind == "podcasts" && !q.contains("podcast", true)) "$q podcast" else q, listOf(filter), "")
         ex.fetchPage()
-        val all = ex.initialPage.items.filterIsInstance<StreamInfoItem>().map { it.toSong() }
+        val all = ex.initialPage.items.filterIsInstance<StreamInfoItem>().map { it.toSong().copy(kind = label(it, kind)) }
         if (all.isNotEmpty()) synchronized(searches) { searches[key] = all to System.currentTimeMillis() }
         all.take(limit)
+    }
+
+    /** What a result is, from how it was searched and its title. */
+    private fun label(item: StreamInfoItem, kind: String): String {
+        val words = versionWords(item.name)
+        return when {
+            item.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM || "live" in words -> "Live"
+            "remix" in words -> "Remix"
+            kind == "podcasts" -> if (Regex("""(?i)\b(episode|ep\.?\s*\d+|#\d+)""").containsMatchIn(item.name)) "Episode" else "Podcast"
+            kind == "videos" -> "Music video"
+            else -> "Song"
+        }
+    }
+
+    /** The music video of a song (its YouTube page), for the Video button of the player. */
+    suspend fun findVideo(title: String, artist: String): String? = withContext(Dispatchers.IO) {
+        search("$artist $title".trim(), 5, "videos").firstOrNull()?.url
+    }
+
+    /** The picture and the sound together (one file, up to 720p), for watching or downloading a video. */
+    suspend fun videoStream(page: String): String = withContext(Dispatchers.IO) {
+        init()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, page)
+        val v = info.videoStreams.filter { it.isUrl && !it.isVideoOnly && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
+        (v.filter { it.height in 1..720 && it.format?.suffix == "mp4" }.maxByOrNull { it.height } ?: v.maxByOrNull { it.height })?.content
+            ?: throw Exception("No video for this one.")
+    }
+
+    /** Downloads the video itself (Movies/Tunedrift), with the phone's download manager. */
+    suspend fun downloadVideo(ctx: Context, o: OnlineSong) {
+        val url = videoStream(o.url)
+        val name = (o.artist.let { if (it.isBlank()) "" else "$it - " } + o.title).replace(Regex("""[\\/:*?"<>|]"""), " ").take(120) + ".mp4"
+        val req = android.app.DownloadManager.Request(android.net.Uri.parse(url)).setTitle(o.title).setDescription("Tunedrift · video")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "Tunedrift/$name")
+        (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(req)
     }
 
     /** Playlists on YouTube by name, for a playlist's cover: (name, channel, picture). */
@@ -586,9 +637,10 @@ object Online {
             } catch (e: Throwable) { }
             val name = (if (numbered) "%02d ".format(item.position + 1) else "") + fileName(title, artist) + ".$ext"
             update(item.key) { it.copy(msg = "Saving") }
-            val uri = save(ctx, out, name, mime, sub)
+            val folder = sub.ifEmpty { byArtist(if (p.dlAlbumInfo.value) dz?.albumArtist.orEmpty().ifEmpty { artist } else artist, album) }
+            val uri = save(ctx, out, name, mime, folder)
             out.delete(); tmp.delete()
-            if (lyrics != null && p.dlLrcFile.value) writeText(ctx, sub, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
+            if (lyrics != null && p.dlLrcFile.value) writeText(ctx, folder, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
             placed(item, uri)
             update(item.key) { it.copy(state = "done", pct = 100, msg = note, uri = uri) }
             Td.repo.scanNow()
@@ -685,6 +737,15 @@ object Online {
         return safe(name).trim('.', ' ')
     }
 
+    /** Settings → Downloads → folders: Artist, or Artist/Album (songs not of a playlist's own folder). */
+    private fun byArtist(artist: String, album: String): String {
+        val mode = Td.prefs.dlFolders.value
+        if (mode.isEmpty()) return ""
+        val a = safe(Library.splitArtists(artist).firstOrNull() ?: artist).trim('.', ' ').ifEmpty { "Unknown artist" }
+        val b = safe(album).trim('.', ' ')
+        return if (mode == "artist/album" && b.isNotEmpty()) "$a/$b" else a
+    }
+
     private fun folderOf(sub: String): String {
         val root = Td.prefs.dlFolder.value.trim('/').ifEmpty { "Music/Tunedrift" }
         return if (sub.isEmpty()) root else "$root/$sub"
@@ -742,6 +803,30 @@ object Online {
     }
 
     /** Wi-Fi only: true while the phone is on mobile data (or a metered hotspot). */
+    /** On mobile data (or any network that counts what it sends). */
+    fun onMobileData(ctx: Context = Td.app): Boolean = try {
+        (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
+    } catch (e: Exception) { false }
+
+    /**
+     * A song of an imported playlist heard [Td.prefs.keepStreamed] times from the internet: downloaded by itself on
+     * Wi-Fi (kept waiting for Wi-Fi otherwise), and the file takes its place in the playlists.
+     */
+    fun keepIfLiked(uri: String, plays: Int) {
+        val keep = Td.prefs.keepStreamed.value
+        if (!supported || keep <= 0 || plays < keep || !Remote.isRemote(uri)) return
+        if (onMobileData()) { Td.prefs.keepPending.value = Td.prefs.keepPending.value + uri; return }
+        Remote.parse(uri)?.let { download(listOf(it.toOnline())) }
+    }
+
+    /** On Wi-Fi again (the app opens): the songs to keep that waited are downloaded. */
+    fun keepWaiting() {
+        val waiting = Td.prefs.keepPending.value
+        if (!supported || waiting.isEmpty() || onMobileData()) return
+        Td.prefs.keepPending.value = emptySet()
+        download(waiting.mapNotNull { Remote.parse(it)?.toOnline() })
+    }
+
     private fun mustWaitForWifi(ctx: Context): Boolean {
         if (!Td.prefs.dlWifiOnly.value) return false
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager

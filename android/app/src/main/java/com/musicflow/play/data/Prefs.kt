@@ -121,6 +121,10 @@ class Prefs(ctx: Context) {
     val dlSource = Pref("dl_source", "best")
     /** FLAC, ALAC and WAV: 0 keeps the source's rate (48 kHz, no resampling), 44100 for CD. */
     val dlSampleRate = Pref("dl_sample_rate", 0)
+    /** Convert songs on the phone: the original is deleted once its new file is checked. */
+    val shrinkDeleteOriginal = Pref("shrink_delete_original", true)
+    /** Converted songs whose original Android has not let the app delete yet (asked once for all of them). */
+    val shrinkToDelete = Pref("shrink_to_delete", emptySet<String>())
     /** Converted formats: silences at the start and the end cut. */
     val dlTrimSilence = Pref("dl_trim_silence", true)
     /** Converted formats: every song at about the same loudness. */
@@ -171,6 +175,8 @@ class Prefs(ctx: Context) {
     val dlPlaylistsAtOnce = Pref("dl_playlists_at_once", 1)
     /** The link of a computer's Tunedrift (http://192.168.x.x:5091/?t=…), for imports over Wi-Fi. */
     val pcLink = Pref("pc_link", "")
+    /** When the phone and the computer were last synced (favorites, stars, playlists). */
+    val pcSynced = Pref("pc_synced", 0L)
     /** Look for a new version of Tunedrift once a day (GitHub version). */
     val autoUpdates = Pref("auto_updates", true)
 
@@ -208,10 +214,24 @@ class Prefs(ctx: Context) {
     val flipToPause = Pref("flip_pause", false)
     /** Android Auto: the music starts again where it was when the phone connects to the car (once per drive). */
     val carAutoPlay = Pref("car_autoplay", true)
+    /** Long tracks (over 10 min: podcasts, mixes, audiobooks) start again where they stopped. */
+    val resumeLong = Pref("resume_long", true)
+    /** Strict offline: nothing goes on the internet (no streaming, covers, lyrics, updates). */
+    val offline = Pref("offline", false)
+    /** Downloads in folders: "" (all together), "artist" or "artist/album". */
+    val dlFolders = Pref("dl_folders", "")
     /** A notification when an artist you follow releases a song or an album. */
     val releaseAlerts = Pref("release_alerts", true)
     /** The music pauses when the battery falls to this percent (not charging), to keep enough to call; 0: off. */
     val batteryPause = Pref("battery_pause", 5)
+    /** A song played from the internet this many times is downloaded by itself, on Wi-Fi (0: off). */
+    val keepStreamed = Pref("keep_streamed", 2)
+    /** Songs to keep that wait for Wi-Fi (tdstream addresses). */
+    val keepPending = Pref("keep_pending", emptySet<String>())
+    /** The "Daily mix · Discover" songs download by themselves on Wi-Fi each morning. */
+    val dailyDownload = Pref("daily_download", false)
+    /** Updates of the app download on Wi-Fi only (never on mobile data). */
+    val updatesWifiOnly = Pref("updates_wifi_only", true)
     /** The new releases of the followed artists are also downloaded by themselves. */
     val releaseDownload = Pref("release_download", false)
 }

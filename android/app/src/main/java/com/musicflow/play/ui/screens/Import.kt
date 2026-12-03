@@ -268,7 +268,7 @@ fun ImportScreen(m: AppModel) {
                         Column(Modifier.weight(1f)) {
                             Txt(p.name, Type.t1)
                             Txt(listOf(plural(p.entries.size, "song"), "${p.songs.size} on the phone",
-                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.lastError(p.id).let { err -> if (err.isNotEmpty()) "last sync failed" else "" }
+                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.lastError(p.id).let { err -> if (com.musicflow.play.online.Dynamic.sourceGone(p.id)) "source gone, kept" else if (err.isNotEmpty()) "last sync failed" else "" }
                                     .ifEmpty { com.musicflow.play.online.Dynamic.syncedAt(p.id).let { if (it > 0) "synced " + agoText(it) else "" } })
                                 .filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
                         }
@@ -281,7 +281,7 @@ fun ImportScreen(m: AppModel) {
                             }
                         }, size = 36.dp, plain = true, on = p.id in syncing)
                         IconBtn(Ic.close, {
-                            m.confirm = com.musicflow.play.ui.Confirm("Forget “${p.name}”?", "The playlist goes; the downloaded songs stay on the phone.", "Forget", true) { Td.repo.deletePlaylist(p.id) }
+                            m.confirm = com.musicflow.play.ui.Confirm("Forget “${p.name}”?", "The playlist goes; the downloaded songs stay on the phone.", "Forget", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” forgotten", u) } }
                         }, size = 36.dp, plain = true)
                     }
                 }
@@ -336,6 +336,16 @@ fun ImportScreen(m: AppModel) {
                 Spacer(Modifier.height(10.dp))
                 Btn(if (pcBusy) "Connecting…" else "Show its playlists", { pcRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !pcBusy && pcLink.isNotBlank())
                 if (pcError != null) Txt(pcError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
+                // Phone ↔ computer: favorites, stars and playlists on both sides (also each time the app opens).
+                if (Td.prefs.pcLink.value.isNotBlank()) {
+                    var syncMsg by remember { mutableStateOf<String?>(null) }
+                    Spacer(Modifier.height(8.dp))
+                    Btn(if (pcBusy) "Syncing…" else "Sync with my computer", {
+                        pcBusy = true; syncMsg = null
+                        scope.launch { syncMsg = try { PcLink.sync() } catch (e: Exception) { e.message ?: "The computer did not answer." }; pcBusy = false }
+                    }, icon = Ic.refresh, enabled = !pcBusy)
+                    Txt(syncMsg ?: "Favorites, stars and playlists, both ways. Also done each time the app opens, when the computer is on.", Type.t2, look.muted, Modifier.padding(top = 6.dp), maxLines = 3)
+                }
                 pcLists?.forEach { l ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { PcLink.preview(pcLink, l.id) } }.padding(vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

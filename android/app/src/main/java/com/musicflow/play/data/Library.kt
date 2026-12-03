@@ -75,7 +75,8 @@ class Library(val songs: List<Song>) {
         songs.groupBy { fold(it.title).replace(Regex("[^\\p{L}\\p{N}]"), "") + "|" + fold(it.mainArtist).replace(Regex("[^\\p{L}\\p{N}]"), "") }
             .values.flatMap { g -> g.groupBy { it.durationMs / 4000 }.values }
             .filter { it.size > 1 }
-            .map { g -> g.sortedByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size } }
+            // The best first: lossless (FLAC, WAV, ALAC), then the highest bitrate.
+            .map { g -> g.sortedWith(compareByDescending<Song> { it.ext in setOf("flac", "wav", "alac", "aiff") }.thenByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size }) }
             .sortedBy { fold(it.first().title) }
     }
     /** Shuffled once a day, so the list does not move while it is looked at or played. */
@@ -88,11 +89,22 @@ class Library(val songs: List<Song>) {
     /** The favorites, shuffled (a new order each day). */
     val favoritesMix: List<Song> by lazy { dayShuffle(favorites, 2).take(60) }
 
+    /** The words of each song, written loosely (see [loose]): built at the first search that needs them. */
+    private val looseWords: Map<Long, List<String>> by lazy { songs.associate { s -> s.id to loose(norm[s.id] ?: "").split(' ').filter { it.isNotBlank() }.distinct() } }
+
     fun search(q: String): List<Song> {
         val words = fold(q).split(' ').filter { it.isNotBlank() }
         if (words.isEmpty()) return emptyList()
-        return songs.filter { s -> val n = norm[s.id] ?: ""; words.all { n.contains(it) } }
+        val exact = songs.filter { s -> val n = norm[s.id] ?: ""; words.all { n.contains(it) } }
             .sortedWith(compareBy({ !fold(it.title).startsWith(words.first()) }, { fold(it.title) }))
+        if (exact.size >= 8) return exact
+        // Typos and other spellings ("beyonse", "chab khaled", "الشاب خالد"): a near word is enough, after the exact ones.
+        val loose = loose(fold(q)).split(' ').filter { it.isNotBlank() }
+        if (loose.isEmpty()) return exact
+        val seen = exact.mapTo(HashSet()) { it.id }
+        val near = songs.filter { s -> s.id !in seen && loose.all { w -> looseWords[s.id].orEmpty().any { t -> t.startsWith(w) || close(t, w) } } }
+            .sortedBy { fold(it.title) }
+        return exact + near
     }
 
     private val artistByKey: Map<String, Artist> by lazy { artists.associateBy { it.key } }
@@ -168,6 +180,47 @@ class Library(val songs: List<Song>) {
         private val MARKS = Regex("\\p{Mn}+")
 
         fun splitArtists(a: String): List<String> = a.split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() && !it.equals("<unknown>", true) }
+
+        private val ARABIC = mapOf(
+            'ا' to "a", 'أ' to "a", 'إ' to "i", 'آ' to "a", 'ب' to "b", 'ت' to "t", 'ث' to "t", 'ج' to "j", 'ح' to "h", 'خ' to "h",
+            'د' to "d", 'ذ' to "d", 'ر' to "r", 'ز' to "z", 'س' to "s", 'ش' to "ch", 'ص' to "s", 'ض' to "d", 'ط' to "t", 'ظ' to "z",
+            'ع' to "a", 'غ' to "g", 'ف' to "f", 'ق' to "k", 'ك' to "k", 'ل' to "l", 'م' to "m", 'ن' to "n", 'ه' to "h", 'ة' to "a",
+            'و' to "ou", 'ي' to "i", 'ى' to "a", 'ئ' to "i", 'ؤ' to "ou", 'ء' to "", 'ڨ' to "g", 'پ' to "p", 'چ' to "ch", 'ڤ' to "v",
+        )
+
+        /**
+         * A loose spelling, to find a word written another way: Arabic letters written in Latin, then the sounds
+         * that are spelled in many ways made the same (ou/u/w, ch/sh, kh/h, c/k/q, y/i, ee/i, double letters).
+         * "الشاب خالد", "cheb khaled" and "chab khalid" come out (almost) the same.
+         */
+        fun loose(s: String): String {
+            val b = StringBuilder(s.length + 8)
+            for (c in s) b.append(ARABIC[c] ?: c.toString())
+            var t = b.toString()
+            // "al-"/"el-" before a word (Arabic article): left out.
+            t = t.replace(Regex("""\b(?:al|el|l)[- ](?=\p{L})"""), "").replace(Regex("""\b(?:al|el)(?=ch|s|t|d|r|z|n|l)"""), "")
+            t = t.replace("sh", "ch").replace("kh", "h").replace("ou", "u").replace('w', 'u').replace("ph", "f").replace("ee", "i")
+                .replace("ck", "k").replace('q', 'k').replace('c', 'k').replace("kh", "h").replace('y', 'i').replace('e', 'a').replace('o', 'u')
+            return t.replace(Regex("""(\p{L})\1+"""), "$1").replace(Regex("""[^\p{L}\p{N} ]"""), " ")
+        }
+
+        /** Near enough: one letter off (two for long words). */
+        fun close(a: String, b: String): Boolean {
+            val limit = when { b.length <= 3 -> 0; b.length <= 6 -> 1; else -> 2 }
+            if (limit == 0 || kotlin.math.abs(a.length - b.length) > limit) return false
+            var prev = IntArray(b.length + 1) { it }
+            for (i in 1..a.length) {
+                val cur = IntArray(b.length + 1); cur[0] = i
+                var best = cur[0]
+                for (j in 1..b.length) {
+                    cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+                    if (cur[j] < best) best = cur[j]
+                }
+                if (best > limit) return false
+                prev = cur
+            }
+            return prev[b.length] <= limit
+        }
 
         /** Folded names already computed: the sorts ask for the same names thousands of times. */
         private val folded = java.util.concurrent.ConcurrentHashMap<String, String>()

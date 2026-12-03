@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import com.musicflow.play.Td
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,18 +51,21 @@ fun SendSheet(m: AppModel) {
     val req = m.sendSongs
     var last by remember { mutableStateOf<Pair<String, List<Song>>?>(null) }
     if (req != null) last = req
-    Dialog(req != null, { m.sendSongs = null }) {
+    val party = m.party
+    val close = { m.sendSongs = null; m.party = false }
+    Dialog(req != null, close) {
         val (name, songs) = last ?: return@Dialog
         var link by remember(last) { mutableStateOf<String?>(null) }
         var error by remember(last) { mutableStateOf<String?>(null) }
         DisposableEffect(req) {
-            if (req != null) try { link = FriendLink.start(ctx, name, songs) } catch (e: Exception) { error = e.message }
+            if (req != null) try { link = FriendLink.start(ctx, name, songs, party) } catch (e: Exception) { error = e.message }
             onDispose { FriendLink.stop() }
         }
         val sent by FriendLink.sent.collectAsStateWithLifecycle()
+        val added by FriendLink.added.collectAsStateWithLifecycle()
         val count = songs.count { it.path.isNotEmpty() }
-        Txt("Send to a friend", Type.h2)
-        Txt(if (count == 1) songs.first().title else "$name · ${plural(count, "song")}", Type.t2, look.muted, maxLines = 2)
+        Txt(if (party) "Party mode" else "Send to a friend", Type.h2)
+        Txt(if (party) "Your friends add songs to the queue from their phone" else if (count == 1) songs.first().title else "$name · ${plural(count, "song")}", Type.t2, look.muted, maxLines = 2)
         Spacer(Modifier.height(14.dp))
         val l = link
         if (l != null) {
@@ -68,18 +74,108 @@ fun SendSheet(m: AppModel) {
                 Image(qr, "QR code", Modifier.size(230.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(6.dp), filterQuality = FilterQuality.None)
             }
             Spacer(Modifier.height(12.dp))
-            Txt("Your friend scans it with the phone's camera, on the same Wi-Fi or on your hotspot. With Tunedrift, “Open in Tunedrift” brings the songs into the app, with their covers and lyrics; without it, each song downloads from the page.",
+            Txt(if (party) "Your friends scan it with the phone's camera, on the same Wi-Fi or on your hotspot. They search your music and tap + Add: the song plays after the others. Nothing is downloaded."
+                else "Your friend scans it with the phone's camera, on the same Wi-Fi or on your hotspot. With Tunedrift, “Open in Tunedrift” brings the songs into the app, with their covers and lyrics; without it, each song downloads from the page.",
                 Type.t2, look.muted, maxLines = 6)
             Spacer(Modifier.height(8.dp))
             Txt(l, Type.t2, look.accent, maxLines = 2)
-            if (sent > 0) Txt("${plural(sent, "song")} sent", Type.t1, look.accent, Modifier.padding(top = 8.dp))
+            if (!party && sent > 0) Txt("${plural(sent, "song")} sent", Type.t1, look.accent, Modifier.padding(top = 8.dp))
+            if (party && added.isNotEmpty()) Txt("${plural(added.size, "song")} added · last: ${added.last()}", Type.t1, look.accent, Modifier.padding(top = 8.dp), maxLines = 2)
             Txt("Keep this window open until it is done.", Type.t2, look.muted, Modifier.padding(top = 6.dp), maxLines = 2)
         } else if (error != null) {
             Txt(error!!, Type.body, look.p.err, maxLines = 4)
         }
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Btn(if (sent > 0) "Done" else "Close", { m.sendSongs = null }, kind = BtnKind.Primary)
+            Btn(if (party) "End the party" else if (sent > 0) "Done" else "Close", close, kind = BtnKind.Primary)
         }
+    }
+}
+
+/** Cast to a TV or a speaker (Google Cast): the devices of the Wi-Fi, then the controls while it plays there. */
+@Composable
+fun CastSheet(m: AppModel) {
+    val look = LocalTd.current
+    val cast = com.musicflow.play.player.Cast
+    Dialog(m.castOpen, { m.castOpen = false }) {
+        DisposableEffect(Unit) { cast.discover(true); onDispose { cast.discover(false) } }
+        val device by cast.device.collectAsStateWithLifecycle()
+        val devices by cast.devices.collectAsStateWithLifecycle()
+        val playing by cast.playing.collectAsStateWithLifecycle()
+        val title by cast.title.collectAsStateWithLifecycle()
+        val error by cast.error.collectAsStateWithLifecycle()
+        Txt("Play on a TV", Type.h2)
+        Spacer(Modifier.height(10.dp))
+        val d = device
+        if (d != null) {
+            Txt("Playing on $d", Type.t1, look.accent)
+            if (title.isNotEmpty()) Txt(title, Type.t2, look.muted, maxLines = 2)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(Ic.prev, { cast.previous() })
+                IconBtn(if (playing) Ic.pause else Ic.play, { cast.toggle() })
+                IconBtn(Ic.next, { cast.next() })
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Btn("Stop casting", { cast.stop() }, kind = BtnKind.Primary)
+            }
+        } else {
+            if (devices.isEmpty()) Txt("Looking for a Chromecast or a TV with Google Cast on this Wi-Fi…", Type.t2, look.muted, maxLines = 3)
+            devices.forEach { dev ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).press({ cast.connect(dev) }).padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Ico(Ic.cast, look.accent, 22.dp)
+                    Txt(dev.name, Type.t1)
+                }
+            }
+            Txt("The songs play on the TV from the song playing now. The phone stays the remote.", Type.t2, look.muted, Modifier.padding(top = 8.dp), maxLines = 3)
+        }
+        error?.let { Txt(it, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3) }
+    }
+}
+
+/**
+ * The music video of the song playing (or the video of a podcast played from a search), over the whole screen.
+ * The sound pauses meanwhile; closing goes back to it (at the video's place when it is the same recording).
+ */
+@Composable
+fun VideoView(m: AppModel) {
+    if (!m.videoOpen) return
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val ps = Td.player.state.value
+    val exo = remember { androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var same by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val at = Td.player.position
+        Td.player.pause()
+        try {
+            val uri = ps.uri
+            val song = Td.repo.library.value.byUri[uri]
+            val own = com.musicflow.play.ui.screens.Stream.pages[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.url?.takeIf { "youtu" in it }
+            same = own != null
+            val page = own ?: com.musicflow.play.online.Online.findVideo(song?.title ?: com.musicflow.play.PlaybackService.title, song?.artist ?: com.musicflow.play.PlaybackService.artist)
+                ?: throw Exception("No video found for this song.")
+            val url = com.musicflow.play.online.Online.videoStream(page)
+            exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+            exo.prepare()
+            if (same) exo.seekTo(at)
+            exo.play()
+        } catch (e: Exception) { error = e.message ?: "The video can't be played now." }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val pos = exo.currentPosition
+            exo.release()
+            if (same && pos > 0) Td.player.seekTo(pos)
+            if (ps.playing) Td.player.toggle()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).press({ })) {
+        androidx.compose.ui.viewinterop.AndroidView({ c -> androidx.media3.ui.PlayerView(c).apply { player = exo; setShowNextButton(false); setShowPreviousButton(false) } }, Modifier.fillMaxSize())
+        error?.let { Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Txt(it, Type.body, Color.White, maxLines = 3) } }
+        Box(Modifier.statusBarsPadding().padding(12.dp)) { IconBtn(Ic.down, { m.videoOpen = false }) }
     }
 }

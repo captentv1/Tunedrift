@@ -66,6 +66,8 @@ class PlaybackService : MediaLibraryService() {
         @Volatile var shuffle = false
         @Volatile var repeat = "off"
         @Volatile var positionMs = 0L
+        /** Over 10 minutes: a podcast, a mix, an audiobook (its place is kept). */
+        const val LONG_MS = 10 * 60_000L
         @Volatile var durationMs = 0L
         /** The player itself (same process, main thread only): the exact position, for the lyrics. */
         @Volatile var exo: ExoPlayer? = null
@@ -357,6 +359,14 @@ class PlaybackService : MediaLibraryService() {
                     // Songs played from the internet are not in the library: their passing address is not counted
                     // (it filled the statistics with unknown songs).
                     if (!isStream(item.mediaId)) Td.repo.recordPlay(item.mediaId)
+                    // A song of a playlist played from the internet, heard often: kept on the phone (Wi-Fi).
+                    if (com.musicflow.play.online.Remote.isRemote(item.mediaId)) {
+                        val id = item.mediaId
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            delay(1500)
+                            com.musicflow.play.online.Online.keepIfLiked(id, Td.db.tracks().meta(id)?.playCount ?: 0)
+                        }
+                    }
                 }
                 val at = sleepAt.value
                 if (at > 0 && System.currentTimeMillis() >= at) {
@@ -364,6 +374,9 @@ class PlaybackService : MediaLibraryService() {
                     fadeOutAndPause()
                 }
                 if (n % 10 == 0 && player.isPlaying) Td.prefs.lastPosition.value = player.currentPosition
+                // Long tracks: their place is kept (every 5 s), to start again there next time.
+                if (n % 5 == 0 && player.isPlaying && player.duration > LONG_MS && Td.prefs.resumeLong.value)
+                    Resume.save(player.currentMediaItem?.mediaId.orEmpty(), player.currentPosition, player.duration)
                 positionMs = player.currentPosition; durationMs = player.duration.coerceAtLeast(0)
                 // The progress bar of the widgets moves while the music plays (only that part is sent).
                 if (n % 2 == 0 && player.isPlaying) PlayerWidget.progress(this@PlaybackService)
@@ -403,6 +416,11 @@ class PlaybackService : MediaLibraryService() {
             // A new queue was chosen: its shuffle order is made again (smart shuffle).
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) smartShuffle()
             if (mediaItem?.mediaId != failing) { failing = ""; stage = 0 }
+            // A long track heard before: it goes on where it stopped (not when it repeats).
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && Td.prefs.resumeLong.value) {
+                val at = Resume.get(mediaItem?.mediaId.orEmpty())
+                if (at > 0) player.seekTo(at)
+            }
             prefetchNext()
             if (sleepAt.value == -1L && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 sleepAt.value = 0L
@@ -864,6 +882,13 @@ class PlaybackService : MediaLibraryService() {
                     val id = cmd.removePrefix("playlist:").toLongOrNull() ?: return
                     Td.repo.playlists.value.firstOrNull { it.id == id }?.let { start(it.songs, false) }
                 }
+                // From the Listen later and New releases widgets: the list, from the song tapped (songs online too).
+                cmd.startsWith("playat:") -> {
+                    val (id, n) = cmd.removePrefix("playat:").split(':').let { (it.getOrNull(0)?.toLongOrNull() ?: return) to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+                    val p = Td.repo.playlists.value.firstOrNull { it.id == id } ?: return
+                    val all = if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs
+                    if (all.isNotEmpty()) start(all.drop(n.coerceIn(0, all.size - 1)) + all.take(n.coerceIn(0, all.size - 1)), false)
+                }
             }
         }
     }
@@ -935,4 +960,19 @@ private class PhoneNotification(ctx: Context) : DefaultMediaNotificationProvider
     override fun getMediaButtons(session: MediaSession, playerCommands: Player.Commands, mediaButtonPreferences: ImmutableList<CommandButton>, showPauseButton: Boolean): ImmutableList<CommandButton> =
         super.getMediaButtons(session, playerCommands,
             ImmutableList.copyOf(mediaButtonPreferences.filter { it.sessionCommand?.customAction in setOf("td.fav", "td.shuffle") }), showPauseButton)
+}
+
+/** Where each long track stopped (see [PlaybackService.LONG_MS]). */
+object Resume {
+    private val sp by lazy { Td.app.getSharedPreferences("resume", android.content.Context.MODE_PRIVATE) }
+
+    fun save(id: String, at: Long, duration: Long) {
+        if (id.isEmpty()) return
+        // Near the start or the end: nothing to keep (it starts from the beginning next time).
+        if (at < 30_000L || at > duration - 60_000L) { if (sp.contains(id)) sp.edit().remove(id).apply(); return }
+        sp.edit().putLong(id, at).apply()
+        if (sp.all.size > 300) sp.edit().clear().putLong(id, at).apply()
+    }
+
+    fun get(id: String): Long = if (id.isEmpty()) 0L else sp.getLong(id, 0L)
 }

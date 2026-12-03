@@ -114,8 +114,10 @@ fun AppUi(m: AppModel) {
         Sheet(m.soundOpen, { m.soundOpen = false }) { SoundSheet(m) }
         Overlays(m)
         SendSheet(m)
+        CastSheet(m)
+        VideoView(m)
     }
-    BackHandler(m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
+    BackHandler(m.videoOpen || m.castOpen || m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
     // A song the player could not read: said once, with the reason (it is also in Settings → Playback).
     val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(problem) { if (problem.isNotEmpty()) m.say("Playback problem, skipped past it · $problem") }
@@ -132,6 +134,7 @@ private fun Page(m: AppModel, r: Route) {
         is Route.Settings -> SettingsScreen(m, r.section)
         Route.Stats -> com.musicflow.play.ui.screens.StatsScreen(m)
         Route.Duplicates -> com.musicflow.play.ui.screens.DuplicatesScreen(m)
+        Route.Health -> com.musicflow.play.ui.screens.HealthScreen(m)
         Route.Explore -> com.musicflow.play.ui.screens.ExploreScreen(m)
         is Route.WebArtist -> com.musicflow.play.ui.screens.WebArtistScreen(m, r)
         is Route.WebAlbum -> com.musicflow.play.ui.screens.WebAlbumScreen(m, r)
@@ -179,7 +182,7 @@ private fun tabs(): List<Tab> = buildList {
 }
 
 private fun tabOf(r: Route): Route = when (r) {
-    is Route.Artist, is Route.Album, is Route.Folder, is Route.Smart, is Route.Genre, Route.Stats, Route.Duplicates -> Route.Library
+    is Route.Artist, is Route.Album, is Route.Folder, is Route.Smart, is Route.Genre, Route.Stats, Route.Duplicates, Route.Health -> Route.Library
     is Route.WebArtist, is Route.WebAlbum, is Route.WebPlaylist -> Route.Explore
     is Route.Playlist -> Route.Playlists
     else -> r

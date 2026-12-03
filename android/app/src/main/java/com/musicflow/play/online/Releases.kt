@@ -56,6 +56,8 @@ class Releases(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, pa
 
     override suspend fun doWork(): Result {
         val p = Td.prefs
+        // The daily mixes are made again here too, so they are new in the morning without opening the app.
+        try { DailyMix.refresh() } catch (e: Exception) { }
         if (!p.releaseAlerts.value && !p.releaseDownload.value) return Result.success()
         val year = Calendar.getInstance().get(Calendar.YEAR)
         val found = ArrayList<Deezer.Album>()

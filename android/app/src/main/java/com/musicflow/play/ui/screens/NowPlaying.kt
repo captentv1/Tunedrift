@@ -144,6 +144,11 @@ fun NowPlaying(m: AppModel) {
                 Kicker("Now playing", Modifier.weight(1f).padding(start = 8.dp))
                 val muted by Td.player.muted.collectAsStateWithLifecycle()
                 IconBtn(if (muted) Ic.mute else Ic.vol, { Td.player.setMuted(!muted); m.say(if (muted) "Sound on" else "Muted") }, on = muted)
+                if (com.musicflow.play.online.Online.supported) IconBtn(Ic.video, { m.videoOpen = true })
+                if (com.musicflow.play.player.Cast.supported) {
+                    val casting by com.musicflow.play.player.Cast.device.collectAsStateWithLifecycle()
+                    IconBtn(Ic.cast, { m.castOpen = true }, on = casting != null)
+                }
                 IconBtn(Ic.expand, { m.lyricsFull = true })
                 IconBtn(Ic.eq, { m.soundOpen = true })
                 IconBtn(Ic.more, { song?.let { m.menu(it) } })

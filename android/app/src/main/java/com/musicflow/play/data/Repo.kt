@@ -130,6 +130,8 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         if (observer != null) return
         val o = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
+                // Songs being converted: each new file would read the whole library again; it is read once at the end.
+                if (com.musicflow.play.online.Shrink.state.value.running) return
                 pending?.cancel()
                 pending = scope.launch { delay(2500); scanNow() }
             }
@@ -164,6 +166,38 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
             val now = db.playlists().items(l.id).map { it.uri }
             if (uri in now) db.playlists().setItems(l.id, now - uri)
         }
+    }
+
+    /**
+     * Duplicates cleaned: the copy kept takes the place of the others in every playlist, and gets their favorite,
+     * stars and plays (added up), before the others are deleted.
+     */
+    suspend fun mergeDuplicates(keep: String, gone: List<String>) {
+        if (gone.isEmpty()) return
+        db.withTransaction {
+            val metas = (listOf(keep) + gone).mapNotNull { db.tracks().meta(it) }
+            if (metas.isNotEmpty()) db.tracks().putMeta(TrackMeta(keep,
+                favorite = metas.any { it.favorite }, favoritedAt = metas.maxOf { it.favoritedAt },
+                rating = metas.maxOf { it.rating }, playCount = metas.sumOf { it.playCount },
+                lastPlayedMs = metas.maxOf { it.lastPlayedMs }, skipCount = metas.sumOf { it.skipCount }))
+            for (p in db.playlists().all()) {
+                val list = db.playlists().items(p.id).map { it.uri }
+                if (list.none { it in gone }) continue
+                db.playlists().setItems(p.id, list.map { if (it in gone) keep else it }.distinct())
+            }
+        }
+    }
+
+    /**
+     * A song converted into a new file: favorite, stars, plays, playlists, DJ analysis, saved lyrics and the
+     * listening history move to the new file, so nothing is lost when the original is deleted.
+     */
+    suspend fun moveSong(old: String, new: String) {
+        if (old == new) return
+        mergeDuplicates(new, listOf(old))
+        db.dj().analysis(old)?.let { if (db.dj().analysis(new) == null) db.dj().putAnalysis(it.copy(uri = new)) }
+        com.musicflow.play.media.LyricsStore.moveCache(ctx, old, new)
+        PlayLog.rename(old, new)
     }
 
     // ---- Listen later: a playlist like the others, filled from any song menu or from Explore ----
@@ -203,10 +237,18 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
 
     fun setPlaylist(id: Long, uris: List<String>) = scope.launch { db.playlists().setItems(id, uris) }
     fun renamePlaylist(id: Long, name: String) = scope.launch { db.playlists().rename(id, name) }
-    fun deletePlaylist(id: Long) = scope.launch { db.playlists().remove(id) }
+    /** [onUndo] gets what puts the playlist back (its songs in their order). */
+    fun deletePlaylist(id: Long, onUndo: ((() -> Unit) -> Unit)? = null) = scope.launch {
+        val row = db.playlists().playlist(id)
+        val items = db.playlists().items(id).map { it.uri }
+        db.playlists().remove(id)
+        if (row != null && onUndo != null) onUndo { scope.launch { val back = db.playlists().insert(row); db.playlists().setItems(back, items) } }
+    }
 
-    fun removeFromPlaylist(id: Long, uri: String) = scope.launch {
-        db.playlists().setItems(id, db.playlists().items(id).map { it.uri }.filter { it != uri })
+    fun removeFromPlaylist(id: Long, uri: String, onUndo: ((() -> Unit) -> Unit)? = null) = scope.launch {
+        val before = db.playlists().items(id).map { it.uri }
+        db.playlists().setItems(id, before.filter { it != uri })
+        onUndo?.invoke { scope.launch { db.playlists().setItems(id, before) } }
     }
 
     /**

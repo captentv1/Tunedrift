@@ -55,5 +55,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Td.init(this)
+        com.musicflow.play.online.DataUse.start()
     }
 }

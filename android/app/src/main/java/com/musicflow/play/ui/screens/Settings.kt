@@ -301,6 +301,10 @@ private fun PlaybackSection() {
         ToggleRow("Tap the cover", "One tap: next song · two taps: the lyrics. (Swipes always work.)", taps, Ic.album) { p.coverTaps.value = it }
         val smart by p.smartShuffle.state.collectAsStateWithLifecycle()
         ToggleRow("Smart shuffle", "Songs heard lately and the ones you often skip come later, and never two songs of the same artist in a row.", smart, Ic.shuffle) { p.smartShuffle.value = it }
+        val offline by p.offline.state.collectAsStateWithLifecycle()
+        ToggleRow("Offline mode", "Nothing goes on the internet: no streaming, no covers or lyrics from the web, no updates. Only the music on the phone.", offline, Ic.storage) { p.offline.value = it }
+        val resume by p.resumeLong.state.collectAsStateWithLifecycle()
+        ToggleRow("Resume long tracks", "Podcasts, mixes and songs over 10 minutes start again where you stopped.", resume, Ic.play) { p.resumeLong.value = it }
         val flip by p.flipToPause.state.collectAsStateWithLifecycle()
         ToggleRow("Turn the phone over to pause", "Face down on a table: pause. Turned back up: the music plays again.", flip, Ic.pause) { p.flipToPause.value = it }
         val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
@@ -811,6 +815,11 @@ private fun DownloadsSection(m: AppModel) {
         }
         Spacer(Modifier.height(6.dp))
         ToggleRow("One folder per playlist", "Each imported playlist goes into its own folder inside this one.", subs, Ic.folder) { p.dlSubfolders.value = it }
+        val byArtist by p.dlFolders.state.collectAsStateWithLifecycle()
+        Txt("Other downloads in folders", Type.t1, modifier = Modifier.padding(top = 10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            for ((v, n) in listOf("" to "All together", "artist" to "Artist", "artist/album" to "Artist / Album")) Chip(n, byArtist == v, { p.dlFolders.value = v })
+        }
         ToggleRow("Number in the playlist's order", "Songs of an imported playlist get its order as track numbers (01, 02…) and its name as album: they play in order in any app.", numbered, Ic.list) { p.dlNumberTracks.value = it }
         ToggleRow("Playlist file (.m3u8)", "An imported playlist is also written as a file: Samsung Music and other players see it.", m3u, Ic.list) { p.dlM3u.value = it }
         ToggleRow("Skip songs already on the phone", "They are only added to the playlist, never downloaded twice. Off: downloaded again.", skip, Ic.check) { p.dlSkipExisting.value = it }
@@ -818,6 +827,17 @@ private fun DownloadsSection(m: AppModel) {
 
     Panel(title = "Speed and data") {
         ToggleRow("Wi-Fi only", "Downloads wait for Wi-Fi: no mobile data used.", wifi, Ic.download) { p.dlWifiOnly.value = it }
+        // Mobile data used by Tunedrift, this month and the last one.
+        val used = remember { com.musicflow.play.online.DataUse.thisMonth() to com.musicflow.play.online.DataUse.lastMonth() }
+        SettingRow("Mobile data used", "This month: ${com.musicflow.play.online.DataUse.mb(used.first)} · last month: ${com.musicflow.play.online.DataUse.mb(used.second)}", Ic.chart)
+        val daily by p.dailyDownload.state.collectAsStateWithLifecycle()
+        ToggleRow("Download the Discover mix", "Each morning on Wi-Fi, the songs of “Daily mix · Discover” download, ready without a connection.", daily, Ic.wave) { p.dailyDownload.value = it }
+        val keep by p.keepStreamed.state.collectAsStateWithLifecycle()
+        SettingRow("Keep the songs you replay", if (keep == 0) "Off" else "A song played $keep times from the internet is downloaded by itself, on Wi-Fi.", Ic.download)
+        FlowRow(Modifier.padding(start = 52.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (v in listOf(2, 3, 5)) Chip("$v plays", keep == v, { p.keepStreamed.value = v })
+            Chip("Off", keep == 0, { p.keepStreamed.value = 0 })
+        }
         SettingRow("At the same time", plural(par, "download"), Ic.download)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in 1..4) Chip("$n", par == n, { p.dlParallel.value = n }) }
         Spacer(Modifier.height(6.dp))
@@ -859,6 +879,8 @@ private fun ShrinkPanel(m: AppModel) {
         }
         val rate by Td.prefs.dlSampleRate.state.collectAsStateWithLifecycle()
         val est = remember(list, format, rate) { com.musicflow.play.online.Estimate.of(list, format, rate) }
+        val autoDelete by Td.prefs.shrinkDeleteOriginal.state.collectAsStateWithLifecycle()
+        ToggleRow("Delete the original after converting", "Only once the new file is checked: it plays and has the same length. Favorites, playlists and plays move to it.", autoDelete, Ic.trash) { Td.prefs.shrinkDeleteOriginal.value = it }
         if (list.isEmpty()) Txt("No song to convert: they are all in this format already, or none matches.", Type.t2, look.muted, maxLines = 2)
         else EstimateCard(est, list.size, format)
         Spacer(Modifier.height(8.dp))
@@ -871,12 +893,13 @@ private fun ShrinkPanel(m: AppModel) {
             Btn("Convert ${plural(list.size, "song")}", {
                 m.confirm = Confirm("Convert ${plural(list.size, "song")} to ${format.label}?",
                     "${com.musicflow.play.online.Estimate.size(est.bytesNow)} → about ${com.musicflow.play.online.Estimate.size(est.bytesAfter)}, " +
-                    "${com.musicflow.play.online.Estimate.timeRange(est.secondsMin, est.secondsMax)}. ${est.worst.label}. The originals are kept until you delete them.", "Convert", false) { com.musicflow.play.online.Shrink.start(ctx, list, format) }
+                    "${com.musicflow.play.online.Estimate.timeRange(est.secondsMin, est.secondsMax)}. ${est.worst.label}. " +
+                    (if (autoDelete) "Each original is deleted once its new file is checked." else "The originals are kept until you delete them."), "Convert", false) { com.musicflow.play.online.Shrink.start(ctx, list, format) }
             }, icon = Ic.refresh, kind = BtnKind.Primary, enabled = list.isNotEmpty())
         }
         if (st.total > 0 && !st.running) {
             Spacer(Modifier.height(8.dp))
-            Txt("${st.done - st.failed} converted" + (if (st.failed > 0) ", ${st.failed} failed" else "") + " · %.0f MB saved".format(java.util.Locale.US, st.savedBytes / 1e6), Type.t2, look.muted, maxLines = 2)
+            Txt("${st.done - st.failed} converted" + (if (st.failed > 0) ", ${st.failed} failed" else "") + (if (st.deleted > 0) ", ${plural(st.deleted, "original")} deleted" else "") + " · %.0f MB saved".format(java.util.Locale.US, st.savedBytes / 1e6), Type.t2, look.muted, maxLines = 2)
         }
         if (st.originals.isNotEmpty() && !st.running) {
             Spacer(Modifier.height(6.dp))
@@ -1096,6 +1119,8 @@ private fun AboutSection(m: AppModel) {
         if (!Td.isPlay) {
             val auto by Td.prefs.autoUpdates.state.collectAsStateWithLifecycle()
             ToggleRow("Look for updates by itself", "Once a day; a new version is downloaded, then offered.", auto, Ic.refresh) { Td.prefs.autoUpdates.value = it }
+            val upWifi by Td.prefs.updatesWifiOnly.state.collectAsStateWithLifecycle()
+            ToggleRow("Updates on Wi-Fi only", "An update never uses your mobile data.", upWifi, Ic.download) { Td.prefs.updatesWifiOnly.value = it }
             Spacer(Modifier.height(12.dp))
             // The download goes on when the screen or the app is left; the percent shows here and in the notification.
             val status by Updates.status.collectAsStateWithLifecycle()

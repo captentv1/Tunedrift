@@ -94,12 +94,28 @@ fun HomeScreen(m: AppModel) {
                 // Smart lists: a row of glass chips.
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { com.musicflow.play.ui.Chip("Your stats", false, { m.go(Route.Stats) }, icon = Ic.chart) }
+                    item { com.musicflow.play.ui.Chip("Party mode", false, { m.openParty() }, icon = Ic.send) }
+                    item { com.musicflow.play.ui.Chip("Library check-up", false, { m.go(Route.Health) }, icon = Ic.check) }
                     if (lib.onRepeat.isNotEmpty()) item { com.musicflow.play.ui.Chip("On repeat · ${lib.onRepeat.size}", false, { m.go(Route.Smart("repeat")) }, icon = Ic.repeat) }
                     if (lib.favorites.size > 1) item { com.musicflow.play.ui.Chip("Favorites mix", false, { m.go(Route.Smart("favmix")) }, icon = Ic.shuffle) }
                     if (lib.topRated.isNotEmpty()) item { com.musicflow.play.ui.Chip("Best rated · ${lib.topRated.size}", false, { m.go(Route.Smart("rated")) }, icon = Ic.star) }
                     if (lib.forgotten.isNotEmpty()) item { com.musicflow.play.ui.Chip("Forgotten gems · ${lib.forgotten.size}", false, { m.go(Route.Smart("forgotten")) }, icon = Ic.heart) }
                     if (lib.addedThisMonth.isNotEmpty()) item { com.musicflow.play.ui.Chip("Added this month · ${lib.addedThisMonth.size}", false, { m.go(Route.Smart("month")) }, icon = Ic.plus) }
                     if (lib.duplicates.isNotEmpty()) item { com.musicflow.play.ui.Chip("Duplicates · ${lib.duplicates.size}", false, { m.go(Route.Duplicates) }, icon = Ic.album) }
+                }
+            }
+        }
+        // Daily mixes: made again each morning from what you listen to.
+        val daily = lists.filter { com.musicflow.play.online.DailyMix.isDaily(it.row.source) && it.entries.isNotEmpty() }.sortedBy { it.row.source }
+        if (daily.isNotEmpty()) {
+            item { Section("Your daily mixes") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(daily, key = { "daily" + it.id }) { p ->
+                        val all = if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs
+                        Card(p.name.substringAfter("· "), plural(all.size, "song"), p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(all) },
+                            icon = Ic.wave, mosaic = p.songs.take(4), url = p.entries.firstOrNull { it.remote != null }?.remote?.cover.orEmpty())
+                    }
                 }
             }
         }

@@ -364,7 +364,7 @@ object AutoLibrary {
 
     private fun offline(): MediaItem = folder("offline", "No internet connection", "Your downloaded music is in Library")
 
-    fun online(ctx: Context): Boolean = try {
+    fun online(ctx: Context): Boolean = if (Td.prefs.offline.value) false else try {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     } catch (e: Exception) { true }

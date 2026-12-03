@@ -27,6 +27,8 @@ sealed interface Route {
     data class Genre(val name: String) : Route
     data object Stats : Route
     data object Duplicates : Route
+    /** What the library misses: covers, info, lyrics, duplicates, broken files, with "Fix everything". */
+    data object Health : Route
     /** Online (Deezer catalog): popular now, genres, followed artists, discoveries. */
     data object Explore : Route
     data class WebArtist(val id: Long, val name: String = "") : Route
@@ -38,7 +40,8 @@ sealed interface Route {
 data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)
 /** A smart playlist in the rules editor: [id] null for a new one. */
 data class SmartEdit(val id: Long?, val name: String, val rules: com.musicflow.play.data.SmartRules)
-data class Confirm(val title: String, val text: String, val ok: String, val danger: Boolean, val onOk: () -> Unit)
+/** [other]: a second choice next to [ok] (Cancel then closes only with back). */
+data class Confirm(val title: String, val text: String, val ok: String, val danger: Boolean, val other: String = "", val onOther: () -> Unit = {}, val onOk: () -> Unit)
 
 /** What the whole app shows: the page stack, the player screen, menus and dialogs. */
 class AppModel(val scope: CoroutineScope) {
@@ -86,6 +89,13 @@ class AppModel(val scope: CoroutineScope) {
     var sharedLink by mutableStateOf<String?>(null)
     /** Songs being sent to a friend (QR code over Wi-Fi), with the name of the list. */
     var sendSongs by mutableStateOf<Pair<String, List<Song>>?>(null)
+    /** Party mode: the same window as "send to a friend", the friends add songs to the queue. */
+    var party by mutableStateOf(false)
+    /** The Cast window (Chromecast, TV). */
+    var castOpen by mutableStateOf(false)
+    /** The music video of the song playing (Video button of the player). */
+    var videoOpen by mutableStateOf(false)
+    fun openParty() { party = true; sendSongs = "Party" to com.musicflow.play.Td.repo.library.value.songs }
 
     fun go(r: Route) {
         nowOpen = false
@@ -100,7 +110,9 @@ class AppModel(val scope: CoroutineScope) {
     fun back(): Boolean {
         when {
             prompt != null -> prompt = null
-            sendSongs != null -> sendSongs = null
+            sendSongs != null -> { sendSongs = null; party = false }
+            castOpen -> castOpen = false
+            videoOpen -> videoOpen = false
             confirm != null -> confirm = null
             menuSong != null -> menuSong = null
             smartEdit != null -> smartEdit = null
@@ -121,9 +133,21 @@ class AppModel(val scope: CoroutineScope) {
     }
 
     fun say(text: String) {
-        toast = text
+        toast = text; undo = null
         toastJob?.cancel()
         toastJob = scope.launch { delay(2600); toast = null }
+    }
+
+    /** What the "Undo" button of the message does (after a deletion), or null. */
+    var undo by mutableStateOf<(() -> Unit)?>(null)
+
+    /** A message with an "Undo" button, for 6 seconds. */
+    fun sayUndo(text: String, action: () -> Unit) {
+        scope.launch {
+            toast = text; undo = action
+            toastJob?.cancel()
+            toastJob = scope.launch { delay(6000); toast = null; undo = null }
+        }
     }
 
     fun menu(song: Song, ctx: MenuContext? = null) { menuSong = song; menuContext = ctx }

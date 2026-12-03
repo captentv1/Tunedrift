@@ -77,7 +77,8 @@ object Convert {
             "mp3-256" -> listOf("-c:a", "libmp3lame", "-b:a", "256k")
             "mp3-192" -> listOf("-c:a", "libmp3lame", "-b:a", "192k")
             "mp3-128" -> listOf("-c:a", "libmp3lame", "-b:a", "128k")
-            "aac-256" -> listOf("-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart")
+            // "fast": the quick AAC coder (several times faster; at 256 kbps nobody hears a difference).
+            "aac-256" -> listOf("-c:a", "aac", "-aac_coder", "fast", "-b:a", "256k", "-movflags", "+faststart")
             "flac" -> listOf("-c:a", "flac", "-sample_fmt", "s16", "-compression_level", "8") + rate
             "alac" -> listOf("-c:a", "alac", "-sample_fmt", "s16p", "-movflags", "+faststart") + rate
             "wav" -> listOf("-c:a", "pcm_s16le") + rate

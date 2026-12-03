@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.12.1.0 — 2026-12-03 (Android)
+## 2.14.1.0 — 2026-12-03 (Android)
 
 **Android Auto (cable or wireless)**
 
@@ -19,6 +19,90 @@
   the car, with the steps to make Tunedrift show in Android Auto).
 - No internet in the car: a clear line in Mixes, and your songs of the phone keep playing.
 - Settings → Playback, Now playing → ⋮ → Car mode: big buttons on the phone for cars without Android Auto.
+## 2.14.0.2 — 2026-12-03 (Android)
+
+- **Conversion bien plus rapide** : plusieurs morceaux sont convertis en même temps (2 à 4 selon le téléphone),
+  l'AAC utilise un réglage plus rapide, et la bibliothèque n'est plus relue après chaque morceau mais une seule fois
+  à la fin.
+- **Original effacé tout de suite** quand Android le permet, sinon gardé en mémoire : même si l'appli est fermée ou
+  mise à jour au milieu, la demande d'effacement revient au prochain lancement.
+- **Reprise** : les morceaux déjà convertis lors d'un essai précédent ne sont pas refaits ; le fichier déjà créé est
+  vérifié et utilisé.
+
+## 2.14.0.1 — 2026-12-03 (Android)
+
+- **Convertir les morceaux du téléphone** (Réglages → Downloads) : l'original est maintenant effacé tout seul dès que
+  le nouveau fichier est prêt. Avant d'effacer, l'appli vérifie que le nouveau fichier existe, se lit et a la même
+  durée ; sinon l'original est gardé. Favoris, étoiles, écoutes, playlists et paroles passent sur le nouveau fichier.
+- Android demande une seule fois l'accord pour tous les originaux à effacer.
+- Interrupteur « Delete the original after converting » (activé par défaut) pour garder les originaux si on préfère.
+
+## 2.14.0.0 — 2026-12-03 (Android)
+
+**Find and keep your music**
+
+- **Search forgives typos and other spellings**: "beyonse", "cheb khaled" or "الشاب خالد" find the song. The exact
+  matches come first, then the near ones.
+- **A TikTok or Instagram video** shared to Tunedrift: the song it uses is found and downloaded (when the video uses
+  a real song, not its own sound).
+- **Downloads in folders** (Settings → Downloads → "Other downloads in folders"): all together, by artist, or by
+  artist and album.
+- **An imported playlist whose source is gone** (deleted or made private) is kept as it is, with all its songs, and
+  says so on its page. It is no longer synced by itself.
+
+**Safer**
+
+- **Undo**: after deleting or forgetting a playlist, removing a song from a playlist, hiding a song or a folder, or
+  deleting a file (from Android 11, the file goes to the phone's trash first), an "Undo" button shows for 6 seconds.
+- **Offline mode** (Settings → Playback): nothing goes on the internet (no streaming, covers or lyrics from the web,
+  no updates). The computer of your Wi-Fi still answers.
+- **Mobile data used** (Settings → Downloads): this month and last month.
+
+**Long listening**
+
+- **Long tracks start again where you stopped** (Settings → Playback, on by default): podcasts, mixes and songs over
+  10 minutes.
+
+## 2.13.0.0 — 2026-12-03 (Android)
+
+**Music videos and podcasts**
+
+- **Search → Online** has three tabs: Songs, Music videos and Podcasts. Each result says what it is: Song, Music
+  video, Podcast, Episode, Live or Remix.
+- **Video button** on the player: the music video of the song playing (or the video of a podcast played from a
+  search), full screen. The sound pauses and comes back when you close it.
+- **Download a video or a podcast**: the sound only (with your music) or the video itself (Movies/Tunedrift).
+
+**Your music, made for you**
+
+- **Daily mixes** on Home: Favorites, Discover (songs you don't have, from artists close to yours) and Forgotten,
+  made again each morning. Settings → Downloads → "Download the Discover mix" keeps it on the phone (on Wi-Fi).
+- **Keep the songs you replay** (Settings → Downloads): a song played from the internet 2 times (3, 5 or off) is
+  downloaded by itself, on Wi-Fi.
+- **Your year in music** (Stats → "Your 2026 in music"): hours, top songs and artists, your hour and month of the
+  year, your longest run of days, the artists you discovered, a playlist of your year and a Share button.
+
+**Together**
+
+- **Party mode** (Home): a QR code that your friends scan. They search your music on their phone and tap "+ Add":
+  the song plays after the others. Nothing is downloaded.
+- **Play on a TV** (player → Cast button): Chromecast and TVs with Google Cast, from the song playing, with the
+  phone as the remote.
+- **Phone and computer in sync** (Import → From your computer → "Sync with my computer", and each time the app
+  opens when the computer is on): favorites, stars and playlists on both sides. Nothing is removed.
+
+**A cleaner library**
+
+- **Library check-up** (Home): missing covers, lyrics, albums and info, duplicates and broken files, each with its
+  fix, and "Fix everything".
+- **Smarter duplicates**: the best file is kept (lossless first, then the best quality); plays, favorites and stars
+  are merged into it and your playlists point to it.
+
+**And also**
+
+- **Widgets "Listen later" and "New releases"**: four songs, a tap plays the list from that one (songs online too).
+- **Updates on Wi-Fi only** (Settings → About, on by default).
+
 ## 2.12.0.0 — 2026-12-03 (Android)
 
 **New DJ mode screen, laid out like a real two-deck DJ app**

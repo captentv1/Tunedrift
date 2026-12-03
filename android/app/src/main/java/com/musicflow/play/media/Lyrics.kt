@@ -82,8 +82,18 @@ data class Lyrics(
 
 /** Where lyrics come from: the .lrc file next to the song, the tags of the file, then LRCLIB (online). */
 object LyricsStore {
-    private fun cacheFile(ctx: Context, song: Song): File {
-        val h = MessageDigest.getInstance("SHA-1").digest(song.uri.toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
+    private fun cacheFile(ctx: Context, song: Song): File = cacheFile(ctx, song.uri)
+
+    /** A song moved to a new file (converted): the lyrics saved for it follow it. */
+    fun moveCache(ctx: Context, old: String, new: String) {
+        try {
+            val from = cacheFile(ctx, old); val to = cacheFile(ctx, new)
+            if (from.isFile && !to.exists()) from.copyTo(to)
+        } catch (e: Exception) { }
+    }
+
+    private fun cacheFile(ctx: Context, uri: String): File {
+        val h = MessageDigest.getInstance("SHA-1").digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
         // "lyrics2": lyrics picked by older versions (sometimes for another song) are left behind.
         return File(File(ctx.filesDir, "lyrics2").apply { mkdirs() }, "$h.lrc")
     }
@@ -227,6 +237,7 @@ object LyricsStore {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     fun get(url: String): String? {
+        if (com.musicflow.play.Td.prefs.offline.value) return null
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 12000
         c.setRequestProperty("User-Agent", "Tunedrift (https://github.com/captentv1/Tunedrift)")

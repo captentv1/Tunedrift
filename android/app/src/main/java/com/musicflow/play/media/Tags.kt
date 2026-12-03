@@ -195,6 +195,10 @@ object Tags {
             MediaStore.createWriteRequest(ctx.contentResolver, songs.map { Uri.parse(it.uri) }).intentSender else null
 
     /** Deletes songs (Android asks the person first on recent versions). */
+    /** To the phone's trash ([on]) or back from it (Android 11 and later; null before). */
+    fun trashRequest(ctx: Context, uris: List<String>, on: Boolean): IntentSender? =
+        if (Build.VERSION.SDK_INT >= 30) try { MediaStore.createTrashRequest(ctx.contentResolver, uris.map { Uri.parse(it) }, on).intentSender } catch (e: Exception) { null } else null
+
     fun deleteRequest(ctx: Context, uris: List<String>): IntentSender? =
         if (Build.VERSION.SDK_INT >= 30) MediaStore.createDeleteRequest(ctx.contentResolver, uris.map { Uri.parse(it) }).intentSender else null
 }

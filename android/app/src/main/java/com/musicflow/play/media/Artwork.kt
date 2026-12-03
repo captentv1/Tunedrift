@@ -108,6 +108,7 @@ object Artwork {
                 cache.get(key) ?: try {
                     // A picture kept on the phone (a playlist's cover picked in the gallery).
                     if (url.startsWith("/")) return@withContext decodeBytes(File(url).readBytes(), size)?.also { cache.put(key, it); missing.remove(key) }
+                    com.musicflow.play.online.Online.guard()
                     val c = URL(url).openConnection() as HttpURLConnection
                     c.connectTimeout = 8000; c.readTimeout = 10000
                     c.setRequestProperty("User-Agent", "Tunedrift")
