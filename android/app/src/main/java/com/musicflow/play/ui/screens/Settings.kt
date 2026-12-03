@@ -686,6 +686,8 @@ private fun LyricsSection(m: AppModel) {
             m.say("Lyrics will be looked for again")
         })
         ToggleRow("Word by word", "The line being sung fills up as it is sung (karaoke).", karaoke, Ic.mic) { p.lyricsKaraoke.value = it }
+        val lyricsTools by p.lyricsTools.state.collectAsStateWithLifecycle()
+        ToggleRow("Lyrics tools under the lyrics", "Timing (−0.5 s / +0.5 s), \"Wrong lyrics?\" and the text size, shown under the lyrics. Off: hidden.", lyricsTools, Ic.lyrics) { p.lyricsTools.value = it }
         ToggleRow("Synced lyrics only", "Lyrics without timing (plain text) are not shown; the app looks online for synced ones instead.", syncedOnly, Ic.lyrics) { p.lyricsSyncedOnly.value = it }
         ToggleRow("Screen stays on (full screen lyrics)", null, screen, Ic.expand) { p.keepScreenOnLyrics.value = it }
         SettingRow("Free scrolling", "After you scroll the lyrics by hand, they follow the song again after ${free} s.", Ic.lyrics)

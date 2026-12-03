@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.4.2 — 2026-12-03 (Android)
+
+- **Écran des paroles plus simple** : la zone « Timing » (−0.5 s / 0 s / +0.5 s) et la ligne « Wrong lyrics? » avec
+  les boutons − et + sont cachées. Pour les afficher : Réglages → Lyrics → « Lyrics tools under the lyrics ».
+  Le reste de l'écran ne change pas.
+
 ## 2.14.4.1 — 2026-12-03 (Android)
 
 **Réglages → Library → Replace covers and song info** trouve maintenant les pochettes de presque toute la bibliothèque

@@ -581,14 +581,15 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
         }
         if (free && l.synced) Chip("Back to the song", true, { free = false }, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), icon = Ic.lyrics)
       }
-        if (!big && l.synced) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val tools by Td.prefs.lyricsTools.state.collectAsStateWithLifecycle()
+        if (tools && !big && l.synced) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Kicker("Timing", Modifier.weight(1f))
             fun move(d: Long) { offset += d; song?.let { setLyricsOffset(it.uri, offset) } }
             Chip("−0.5 s", false, { move(-500) })
             Chip(if (offset == 0L) "0 s" else "%+.1f s".format(offset / 1000f), offset != 0L, { offset = 0; song?.let { setLyricsOffset(it.uri, 0) } })
             Chip("+0.5 s", false, { move(500) })
         }
-        if (!big) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (tools && !big) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Kicker(l.source, Modifier.weight(1f))
             Btn("Wrong lyrics?", { if (song != null) openSearch(scope, song, st) }, icon = Ic.search)
             IconBtn(Ic.minus, { Td.prefs.lyricsSize.value = (size - 2).coerceAtLeast(16) }, size = 36.dp)
