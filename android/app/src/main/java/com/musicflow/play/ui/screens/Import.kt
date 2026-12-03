@@ -566,7 +566,7 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                 }
             }, icon = Ic.refresh)
         }
-        if (jsError.isNotEmpty()) Txt(jsError, Type.t2, androidx.compose.ui.graphics.Color(0xFF8A8A8A), Modifier.padding(horizontal = 18.dp), maxLines = 2)
+        if (jsError.isNotEmpty()) Txt(jsError, Type.t2, androidx.compose.ui.graphics.Color(0xFF8A8A8A), Modifier.padding(horizontal = 18.dp), maxLines = 4)
         androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             android.webkit.WebView(ctx).apply {
                 web = this
@@ -579,10 +579,20 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                 settings.loadWithOverviewMode = true
                 settings.mediaPlaybackRequiresUserGesture = false
                 identity(this)
+                // The sign-in page asks the browser for its own cookies ("requestStorageAccess"); a web view refuses
+                // that question, and the page then stays black. Here the answer is yes, as in Chrome, in every frame,
+                // before the page's own code runs.
+                try {
+                    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+                        androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, STORAGE_OK, setOf("*"))
+                } catch (e: Throwable) { }
                 webChromeClient = object : android.webkit.WebChromeClient() {
                     override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
-                        if (msg?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR && jsError.isEmpty())
-                            jsError = "Page: " + msg.message().take(140)
+                        if (msg?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                            val line = msg.message().take(120)
+                            if (!jsError.contains(line)) jsError = (if (jsError.isEmpty()) "Page: " else "$jsError · ") + line
+                            if (jsError.length > 300) jsError = jsError.takeLast(300)
+                        }
                         return true
                     }
                 }
@@ -606,6 +616,10 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                     }
                     override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) = check(url)
                     override fun onPageCommitVisible(view: android.webkit.WebView?, url: String?) { loading = false }
+                    override fun onPageStarted(view: android.webkit.WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        // Older web views without the start script: the same answer, as early as possible.
+                        view?.evaluateJavascript(STORAGE_OK, null)
+                    }
                     override fun onPageFinished(view: android.webkit.WebView?, url: String?) { loading = false; check(url) }
                     override fun onReceivedError(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                         if (request?.isForMainFrame == true) { loading = false; failed = error?.description?.toString().orEmpty().ifEmpty { "no connection" } }
@@ -623,6 +637,14 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
  * web view, refused by Google's sign-in) and the same system and version as what the web view tells sites otherwise
  * (a computer's identity on a phone does not match it, and Google and Spotify then refuse or show a blank page).
  */
+/** "May I use my cookies?" always answered yes, as Chrome does for a site opened on its own. */
+private const val STORAGE_OK = """(function(){try{
+var ok=function(){return Promise.resolve();};var yes=function(){return Promise.resolve(true);};
+Object.defineProperty(Document.prototype,'requestStorageAccess',{value:ok,configurable:true,writable:true});
+Object.defineProperty(Document.prototype,'hasStorageAccess',{value:yes,configurable:true,writable:true});
+if(Document.prototype.requestStorageAccessFor!==undefined)Object.defineProperty(Document.prototype,'requestStorageAccessFor',{value:ok,configurable:true,writable:true});
+}catch(e){}})();"""
+
 /**
  * What the page reads besides the identity (the "client hints"): the web view says "Android WebView" there, which
  * does not match a Chrome identity, and sign-in pages then stay blank. It says Chrome, like the identity.
