@@ -93,6 +93,8 @@ object Shrink {
         val made = Td.repo.library.value.songs.filter { it.ext == format.ext && candidates(listOf(it), "all", format).isEmpty() }
             .associateBy { it.path.substringBeforeLast('.').lowercase() }
         val next = java.util.concurrent.atomic.AtomicInteger(0)
+        // A notification while it runs: the work is seen, and Android does not stop it in the middle.
+        try { com.musicflow.play.WorkService.start(ctx, "Converting songs: 0 / ${songs.size}", 0) } catch (e: Throwable) { }
         job = scope.launch {
             coroutineScope {
                 repeat(workers()) {
@@ -112,6 +114,8 @@ object Shrink {
                                 doneMs = st.doneMs + s.durationMs,
                                 deleted = st.deleted + if (gone) 1 else 0,
                                 originals = if (r.checked && !gone) st.originals + s.uri else st.originals) }
+                            val st = _state.value
+                            try { com.musicflow.play.WorkService.update(ctx, "Converting songs: ${st.done} / ${st.total}", st.done * 100 / st.total.coerceAtLeast(1)) } catch (e: Throwable) { }
                         }
                     }
                 }
@@ -128,17 +132,23 @@ object Shrink {
     private fun keepForLater(uri: String) = synchronized(saveLock) { Td.prefs.shrinkToDelete.value = Td.prefs.shrinkToDelete.value + uri }
 
     /** A song already converted before: its new file is checked, and everything moves to it. */
-    private suspend fun reuse(ctx: Context, s: Song, twin: Song): Done {
-        val uri = android.net.Uri.parse(twin.uri)
+    private suspend fun reuse(ctx: Context, s: Song, twin: Song): Done = reuse(ctx, s, twin.uri)
+
+    private suspend fun reuse(ctx: Context, s: Song, twinUri: String): Done {
+        val uri = android.net.Uri.parse(twinUri)
         val bytes = try { ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L } catch (e: Throwable) { -1L }
         val ok = bytes > 0 && check(ctx, uri, bytes, s.durationMs)
         if (!ok) return Done(-1, false)
-        Td.repo.moveSong(s.uri, twin.uri)
+        Td.repo.moveSong(s.uri, twinUri)
         return Done((s.size - bytes).coerceAtLeast(0), true)
     }
 
     /** At the end (or after Stop): Android asks once for the originals it did not let the app delete. */
     private fun finish() {
+        // The notification goes, unless downloads still use it.
+        try {
+            if (com.musicflow.play.online.Online.queue.value.none { it.state == "queued" || it.state == "working" }) com.musicflow.play.WorkService.stop(Td.app)
+        } catch (e: Throwable) { }
         _state.update { st -> st.copy(running = false, current = "",
             askDelete = Td.prefs.shrinkDeleteOriginal.value && st.originals.isNotEmpty() && Build.VERSION.SDK_INT >= 30) }
         Td.repo.scanNow()
@@ -176,6 +186,18 @@ object Shrink {
         }
     } catch (e: Throwable) { false }
 
+    /** The address of [name] in [folder], when that file already exists. */
+    private fun existing(ctx: Context, folder: String, name: String, path: String): String? = try {
+        val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        @Suppress("DEPRECATION")
+        val (where, args) = if (Build.VERSION.SDK_INT >= 29)
+            "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} = ?" to arrayOf(name, "$folder/")
+        else "${MediaStore.Audio.Media.DATA} = ?" to arrayOf(path)
+        ctx.contentResolver.query(base, arrayOf(MediaStore.Audio.Media._ID), where, args, null)?.use { c ->
+            if (c.moveToFirst()) android.content.ContentUris.withAppendedId(base, c.getLong(0)).toString() else null
+        }
+    } catch (e: Throwable) { null }
+
     /** The length of a local file, read from the file itself. */
     private fun lengthMs(f: File): Long = try {
         val mmr = android.media.MediaMetadataRetriever()
@@ -188,6 +210,15 @@ object Shrink {
         // One pair of work files per song: several songs are converted at the same time.
         val src = File(ctx.cacheDir, "shrink-src-${s.id}.$ext")
         val dst = File(ctx.cacheDir, "shrink-out-${s.id}.${format.ext}")
+        val name = File(s.path).nameWithoutExtension + "." + format.ext
+        @Suppress("DEPRECATION")
+        val root = Environment.getExternalStorageDirectory().absolutePath
+        val folder = File(s.path).parent.orEmpty().removePrefix(root).trim('/').ifEmpty { "Music" }
+        // A file of this name is already there (converted before): checked and used, never a "name (1)" copy.
+        existing(ctx, folder, name, File(File(s.path).parentFile, name).path)?.let { u ->
+            val r = reuse(ctx, s, u)
+            if (r.checked) return r
+        }
         try {
             ctx.contentResolver.openInputStream(android.net.Uri.parse(s.uri))?.use { i -> src.outputStream().use { i.copyTo(it) } } ?: return Done(-1, false)
             val sourceMs = lengthMs(src).takeIf { it > 0 } ?: s.durationMs
@@ -205,10 +236,6 @@ object Shrink {
                     (try { tag?.firstArtwork?.binaryData } catch (e: Exception) { null })
                         ?: try { kotlinx.coroutines.runBlocking { com.musicflow.play.media.Covers.bytes(ctx, s.title, s.artist, s.album, (s.durationMs / 1000).toInt()) } } catch (e: Throwable) { null }))
             } catch (e: Throwable) { }
-            val name = File(s.path).nameWithoutExtension + "." + format.ext
-            @Suppress("DEPRECATION")
-            val root = Environment.getExternalStorageDirectory().absolutePath
-            val folder = File(s.path).parent.orEmpty().removePrefix(root).trim('/').ifEmpty { "Music" }
             val newUri: android.net.Uri?
             if (Build.VERSION.SDK_INT >= 29) {
                 val cv = ContentValues().apply {
