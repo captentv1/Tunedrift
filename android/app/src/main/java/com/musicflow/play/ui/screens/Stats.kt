@@ -105,11 +105,13 @@ fun StatsScreen(m: AppModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item { Head("Your music", "Stats", "What you listened to the most.") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((id, name) in listOf("week" to "Week", "month" to "Month", "year" to "Year", "all" to "Always")) Chip(name, period == id, { period = id })
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((id, name) in listOf("week" to "Week", "month" to "Month", "year" to "Year", "all" to "Always")) Chip(name, period == id, { period = id })
+                }
+                // The year in music: from January 1st, with more to tell (and a playlist of the year).
+                Chip("Your ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} in music", period == "wrapped", { period = "wrapped" }, icon = Ic.star, modifier = Modifier.padding(top = 8.dp))
             }
-            // The year in music: from January 1st, with more to tell (and a playlist of the year).
-            Chip("Your ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} in music", period == "wrapped", { period = "wrapped" }, icon = Ic.star, modifier = Modifier.padding(top = 8.dp))
         }
         if (st == null) return@LazyColumn
         if (st.plays == 0) {
@@ -180,7 +182,7 @@ fun StatsScreen(m: AppModel) {
                             st.songs.firstOrNull()?.first?.let { append("Song of the year: ${it.title} · ${it.artist}") }
                         }
                         ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null))
-                    }, icon = Ic.share)
+                    }, icon = Ic.send)
                 }
             }
         }
