@@ -115,8 +115,9 @@ fun AppUi(m: AppModel) {
         Overlays(m)
         SendSheet(m)
         CastSheet(m)
+        VideoView(m)
     }
-    BackHandler(m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
+    BackHandler(m.videoOpen || m.castOpen || m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
     // A song the player could not read: said once, with the reason (it is also in Settings → Playback).
     val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(problem) { if (problem.isNotEmpty()) m.say("Playback problem, skipped past it · $problem") }

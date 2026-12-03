@@ -40,7 +40,8 @@ sealed interface Route {
 data class Prompt(val title: String, val value: String, val ok: String, val hint: String = "", val onOk: (String) -> Unit)
 /** A smart playlist in the rules editor: [id] null for a new one. */
 data class SmartEdit(val id: Long?, val name: String, val rules: com.musicflow.play.data.SmartRules)
-data class Confirm(val title: String, val text: String, val ok: String, val danger: Boolean, val onOk: () -> Unit)
+/** [other]: a second choice next to [ok] (Cancel then closes only with back). */
+data class Confirm(val title: String, val text: String, val ok: String, val danger: Boolean, val other: String = "", val onOther: () -> Unit = {}, val onOk: () -> Unit)
 
 /** What the whole app shows: the page stack, the player screen, menus and dialogs. */
 class AppModel(val scope: CoroutineScope) {
@@ -92,6 +93,8 @@ class AppModel(val scope: CoroutineScope) {
     var party by mutableStateOf(false)
     /** The Cast window (Chromecast, TV). */
     var castOpen by mutableStateOf(false)
+    /** The music video of the song playing (Video button of the player). */
+    var videoOpen by mutableStateOf(false)
     fun openParty() { party = true; sendSongs = "Party" to com.musicflow.play.Td.repo.library.value.songs }
 
     fun go(r: Route) {
@@ -109,6 +112,7 @@ class AppModel(val scope: CoroutineScope) {
             prompt != null -> prompt = null
             sendSongs != null -> { sendSongs = null; party = false }
             castOpen -> castOpen = false
+            videoOpen -> videoOpen = false
             confirm != null -> confirm = null
             menuSong != null -> menuSong = null
             smartEdit != null -> smartEdit = null

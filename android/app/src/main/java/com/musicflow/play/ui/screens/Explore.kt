@@ -91,11 +91,15 @@ object Preview {
 
 /** Plays a song that is not on the phone, in full, from YouTube (GitHub version only). */
 object Stream {
+    /** The YouTube page of each sound played from a search (for the Video button). */
+    val pages = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun play(m: AppModel, title: String, artist: String, album: String, durationSec: Int, cover: String, url: String = "") {
         m.say("Loading “$title”…")
         m.scope.launch {
             try {
                 val s = Online.stream(title, artist, durationSec, url)
+                if (url.isNotEmpty()) pages[s] = url
                 Td.player.playStream(s, title, artist, album, cover, durationSec)
             } catch (e: Exception) { m.say(e.message ?: "This song can't be played now.") }
         }

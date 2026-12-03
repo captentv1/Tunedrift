@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import com.musicflow.play.Td
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -129,5 +132,50 @@ fun CastSheet(m: AppModel) {
             Txt("The songs play on the TV from the song playing now. The phone stays the remote.", Type.t2, look.muted, Modifier.padding(top = 8.dp), maxLines = 3)
         }
         error?.let { Txt(it, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3) }
+    }
+}
+
+/**
+ * The music video of the song playing (or the video of a podcast played from a search), over the whole screen.
+ * The sound pauses meanwhile; closing goes back to it (at the video's place when it is the same recording).
+ */
+@Composable
+fun VideoView(m: AppModel) {
+    if (!m.videoOpen) return
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val ps = Td.player.state.value
+    val exo = remember { androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var same by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val at = Td.player.position
+        Td.player.pause()
+        try {
+            val uri = ps.uri
+            val song = Td.repo.library.value.byUri[uri]
+            val own = com.musicflow.play.ui.screens.Stream.pages[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.url?.takeIf { "youtu" in it }
+            same = own != null
+            val page = own ?: com.musicflow.play.online.Online.findVideo(song?.title ?: com.musicflow.play.PlaybackService.title, song?.artist ?: com.musicflow.play.PlaybackService.artist)
+                ?: throw Exception("No video found for this song.")
+            val url = com.musicflow.play.online.Online.videoStream(page)
+            exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+            exo.prepare()
+            if (same) exo.seekTo(at)
+            exo.play()
+        } catch (e: Exception) { error = e.message ?: "The video can't be played now." }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val pos = exo.currentPosition
+            exo.release()
+            if (same && pos > 0) Td.player.seekTo(pos)
+            if (ps.playing) Td.player.toggle()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).press({ })) {
+        androidx.compose.ui.viewinterop.AndroidView({ c -> androidx.media3.ui.PlayerView(c).apply { player = exo; setShowNextButton(false); setShowPreviousButton(false) } }, Modifier.fillMaxSize())
+        error?.let { Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Txt(it, Type.body, Color.White, maxLines = 3) } }
+        Box(Modifier.statusBarsPadding().padding(12.dp)) { IconBtn(Ic.down, { m.videoOpen = false }) }
     }
 }
