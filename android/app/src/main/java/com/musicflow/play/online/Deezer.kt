@@ -31,12 +31,35 @@ object Deezer {
     private const val API = "https://api.deezer.com"
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    private val pace = Any()
+    private var last = 0L
+
+    /**
+     * Deezer answers 50 questions every 5 seconds: they are spaced out (at most about 9 a second), and when Deezer
+     * says "too many" ("Quota limit exceeded"), the app waits and asks again instead of giving up.
+     */
     private fun get(path: String): JSONObject {
         val url = if (path.startsWith("http")) path else API + path
-        Online.http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").build()).execute().use { r ->
-            if (!r.isSuccessful) throw Exception("Deezer is not reachable (error ${r.code}).")
-            val o = JSONObject(r.body!!.string())
-            if (o.has("error")) throw Exception("Deezer: " + o.getJSONObject("error").optString("message"))
+        var tries = 0
+        // Never waits on the app's main thread (the player and the screens run there): it asks once, as before.
+        val main = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (main) tries = 3
+        while (true) {
+            if (!main) synchronized(pace) {
+                val wait = last + 110 - System.currentTimeMillis()
+                if (wait > 0) Thread.sleep(wait)
+                last = System.currentTimeMillis()
+            }
+            val o = Online.http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").build()).execute().use { r ->
+                if (r.code == 429 && tries < 3) null
+                else if (!r.isSuccessful) throw Exception("Deezer is not reachable (error ${r.code}).")
+                else JSONObject(r.body!!.string())
+            }
+            val err = o?.optJSONObject("error")
+            val quota = o == null || (err != null && (err.optInt("code") == 4 || err.optString("message").contains("quota", true)))
+            if (quota && tries < 3) { tries++; Thread.sleep(5_200L * tries); continue }
+            if (o == null) throw Exception("Deezer is busy, try again in a moment.")
+            if (err != null) throw Exception("Deezer: " + err.optString("message"))
             return o
         }
     }

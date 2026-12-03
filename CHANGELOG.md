@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.14.4.1 — 2026-12-03 (Android)
+
+**Réglages → Library → Replace covers and song info** trouve maintenant les pochettes de presque toute la bibliothèque
+(avant, seulement une quarantaine sur ~300 morceaux).
+
+- **Trop de questions d'un coup** : iTunes et Deezer refusent quand on leur demande trop vite. L'appli abandonnait
+  alors les morceaux suivants (« not found »). Maintenant elle va moins vite, attend quand une source dit « stop »,
+  essaie les autres sources, et recherche à la fin les morceaux ratés à cause de ça.
+- **Titres de vidéos** : « Artiste - Titre (Official Video) », « [Clip officiel] », « (Lyrics) », « VEVO »,
+  « - Topic », numéro de piste ou « .mp3 » dans le titre sont enlevés avant de chercher.
+- **Durée un peu différente** (intro ou fin de clip) : le même titre et le même artiste suffisent, jusqu'à une minute
+  d'écart. Sans artiste connu, la durée doit rester presque la même, pour ne pas mettre la pochette d'un autre morceau.
+- Les pochettes affichées automatiquement profitent aussi de ces corrections. Rien n'a été retiré.
+
 ## 2.14.4.0 — 2026-12-03 (Android)
 
 **Le stockage ne se remplit plus.**
