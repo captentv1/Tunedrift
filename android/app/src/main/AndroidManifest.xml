@@ -103,6 +103,14 @@
             </intent-filter>
         </service>
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <!-- The small icon of Tunedrift's notifications on the car's screen. -->
+        <meta-data android:name="com.google.android.gms.car.notification.SmallIcon" android:resource="@drawable/ic_stat_note" />
+        <!-- The covers for Android Auto: it only shows pictures it can open itself (read only, pictures only). -->
+        <provider
+            android:name=".auto.AutoArtProvider"
+            android:authorities="com.musicflow.play.art"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
         <service
             android:name=".WorkService"
             android:foregroundServiceType="dataSync"

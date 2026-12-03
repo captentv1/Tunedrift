@@ -206,6 +206,8 @@ class Prefs(ctx: Context) {
     val seenDevices = Pref("seen_devices", emptySet<String>())
     /** Phone turned face down on a table: pause; turned back up: play again. */
     val flipToPause = Pref("flip_pause", false)
+    /** Android Auto: the music starts again where it was when the phone connects to the car (once per drive). */
+    val carAutoPlay = Pref("car_autoplay", true)
     /** A notification when an artist you follow releases a song or an album. */
     val releaseAlerts = Pref("release_alerts", true)
     /** The music pauses when the battery falls to this percent (not charging), to keep enough to call; 0: off. */

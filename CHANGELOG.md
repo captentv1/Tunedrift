@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.10.2.0 — 2026-12-03 (Android)
+
+**Android Auto (cable or wireless)**
+
+- **Four tabs on the car's screen**: Home (Resume, Shuffle everything, Favorites, Listen later, Played lately, Most
+  played, Recently added, your playlists), Playlists, Library (Albums, Artists, Downloaded, Genres, All songs) and
+  Mixes (your mixes, and Deezer's mixes by genre). Grids for albums, playlists and mixes, lists for songs.
+- **A cover on every line** (songs, albums, artists, playlists, mixes, the queue), the same as in the app.
+- Each list of songs starts with **Shuffle** and **Play all**; a song tapped plays with the rest of its list after it.
+- **Buttons on the player screen**: favorite, shuffle, repeat, 15 s back and 15 s forward (long mixes), and the
+  queue.
+- **Search** with the car's search button: playlists, artists, albums and songs, and songs online when the phone
+  has few.
+- **Voice**: "Ok Google, play … on Tunedrift" finds a playlist, an artist, an album, a genre or a song (online if
+  it is not on the phone); "play music on Tunedrift" goes on where the music stopped.
+- **Plays when the car connects**, where the music stopped, once per drive (Settings → Playback → Android Auto and
+  the car, with the steps to make Tunedrift show in Android Auto).
+- No internet in the car: a clear line in Mixes, and your songs of the phone keep playing.
+- Settings → Playback, Now playing → ⋮ → Car mode: big buttons on the phone for cars without Android Auto.
+
 ## 2.10.1.0 — 2026-12-03 (Android)
 
 **Every song of an album or an artist, back from 1.x**

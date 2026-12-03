@@ -316,6 +316,26 @@ private fun PlaybackSection() {
         }
     }
     Panel(title = "A playlist for each device") { DevicePlaylists() }
+    Panel(title = "Android Auto and the car") { CarSettings() }
+}
+
+/** Settings → Playback → Android Auto: resume in the car, and how to make Tunedrift show in Android Auto. */
+@Composable
+private fun CarSettings() {
+    val look = LocalTd.current
+    val p = Td.prefs
+    val auto by p.carAutoPlay.state.collectAsStateWithLifecycle()
+    ToggleRow("Play when the car connects", "Android Auto (cable or wireless): the music starts again where it was, once per drive.", auto, Ic.car) { p.carAutoPlay.value = it }
+    Spacer(Modifier.height(8.dp))
+    Txt("Tunedrift does not come from the Play Store, so Android Auto hides it until you allow it once:", Type.t2, look.muted, maxLines = 3)
+    Spacer(Modifier.height(6.dp))
+    for ((i, step) in listOf(
+        "Phone settings → Connected devices → Connection preferences → Android Auto (or search \"Android Auto\" in the settings).",
+        "Scroll to the bottom and tap \"Version\" 10 times, then accept: the developer settings are on.",
+        "Menu ⋮ (top right) → Developer settings → tick \"Unknown sources\".",
+        "Back in Android Auto → Customize launcher: make sure Tunedrift is ticked.",
+        "Plug the cable (or connect wirelessly): Tunedrift is in the car's apps.",
+    ).withIndex()) Txt("${i + 1}. $step", Type.t2, look.muted, Modifier.padding(vertical = 2.dp), maxLines = 4)
 }
 
 /** Settings → Playback: each Bluetooth speaker, headset or car can start its own playlist when it connects. */
