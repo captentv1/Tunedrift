@@ -250,6 +250,50 @@ object SpotifyAccount {
         } catch (e: Exception) { null }
     }
 
+    /** A song as Spotify knows it, with its album's info (for "Replace covers and info"). */
+    data class SpTrack(val title: String, val artist: String, val album: String, val albumArtist: String, val year: String,
+                       val trackNo: Int, val durationSec: Int, val cover: String, val thumb: String)
+
+    /** Several songs found on Spotify, with album, album artist, year and track number. Empty when not connected. */
+    suspend fun searchFull(title: String, artist: String, limit: Int = 8): List<SpTrack> {
+        if (!connected()) return emptyList()
+        return try {
+            val q = enc(if (artist.isNotBlank()) "track:$title artist:$artist" else title)
+            val items = lock.withLock { api("/search?type=track&limit=$limit&q=$q") }.optJSONObject("tracks")?.optJSONArray("items") ?: return emptyList()
+            (0 until items.length()).mapNotNull { i ->
+                val t = items.optJSONObject(i) ?: return@mapNotNull null
+                if (t.optString("name").isEmpty()) return@mapNotNull null
+                val artists = t.optJSONArray("artists")
+                val al = t.optJSONObject("album")
+                val alArtists = al?.optJSONArray("artists")
+                val images = al?.optJSONArray("images")
+                SpTrack(
+                    t.optString("name"),
+                    (0 until (artists?.length() ?: 0)).joinToString(", ") { artists!!.getJSONObject(it).optString("name") },
+                    al?.optString("name").orEmpty(),
+                    (0 until (alArtists?.length() ?: 0)).joinToString(", ") { alArtists!!.getJSONObject(it).optString("name") },
+                    al?.optString("release_date").orEmpty().take(4),
+                    t.optInt("track_number"), t.optInt("duration_ms") / 1000,
+                    images?.optJSONObject(0)?.optString("url").orEmpty(),
+                    images?.let { im -> im.optJSONObject((im.length() - 1).coerceAtLeast(0)) }?.optString("url").orEmpty(),
+                )
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    /** Public playlists found on Spotify by name: (name, owner, cover). Empty when not connected. */
+    suspend fun searchPlaylists(name: String): List<Triple<String, String, String>> {
+        if (!connected() || name.isBlank()) return emptyList()
+        return try {
+            val items = lock.withLock { api("/search?type=playlist&limit=10&q=" + enc(name)) }.optJSONObject("playlists")?.optJSONArray("items") ?: return emptyList()
+            (0 until items.length()).mapNotNull { i ->
+                val o = items.optJSONObject(i) ?: return@mapNotNull null
+                val img = o.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty()
+                if (img.isEmpty()) null else Triple(o.optString("name"), o.optJSONObject("owner")?.optString("display_name").orEmpty(), img)
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
     // ---------------------------------------------------------------- lists
 
     /** The account's playlists as read last time: shown at once, while they are read again. */

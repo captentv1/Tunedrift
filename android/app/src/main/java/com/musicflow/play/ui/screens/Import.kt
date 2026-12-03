@@ -217,14 +217,37 @@ fun ImportScreen(m: AppModel) {
         if (imported.isNotEmpty()) item {
             Section("Your imported playlists")
             Panel {
+                // Sync: all at once now, and how often they follow their source by themselves.
+                val every by Td.prefs.syncEveryHours.state.collectAsStateWithLifecycle()
+                val summary by com.musicflow.play.online.Dynamic.lastSummary.collectAsStateWithLifecycle()
+                var allBusy by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Btn(if (allBusy) "Syncing…" else "Sync all now", {
+                        if (allBusy) return@Btn
+                        allBusy = true
+                        scope.launch {
+                            val r = try { com.musicflow.play.online.Dynamic.syncAll(force = true) } catch (e: Exception) { e.message ?: "The sync did not work." }
+                            allBusy = false
+                            m.say(r.ifEmpty { "Up to date" })
+                        }
+                    }, icon = Ic.refresh, kind = BtnKind.Primary, enabled = !allBusy)
+                }
+                Spacer(Modifier.height(8.dp))
+                Txt("By themselves:", Type.t2, look.muted)
+                Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((h, label) in listOf(6 to "6 h", 12 to "12 h", 24 to "Day", 0 to "By hand")) Chip(label, every == h, { Td.prefs.syncEveryHours.value = h })
+                }
+                if (summary.isNotEmpty()) Txt("Last: $summary", Type.t2, look.muted, maxLines = 2)
+                Spacer(Modifier.height(6.dp))
                 imported.forEach { p ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { m.go(Route.Playlist(p.id)) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Art(p.songs.firstOrNull(), 44.dp, icon = Ic.list, url = p.coverUrl)
+                        Art(p.songs.firstOrNull(), 44.dp, icon = Ic.list, url = p.customCover.ifEmpty { p.coverUrl })
                         Column(Modifier.weight(1f)) {
                             Txt(p.name, Type.t1)
                             Txt(listOf(plural(p.entries.size, "song"), "${p.songs.size} on the phone",
-                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.syncedAt(p.id).let { if (it > 0) "synced " + agoText(it) else "" })
+                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.lastError(p.id).let { err -> if (err.isNotEmpty()) "last sync failed" else "" }
+                                    .ifEmpty { com.musicflow.play.online.Dynamic.syncedAt(p.id).let { if (it > 0) "synced " + agoText(it) else "" } })
                                 .filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
                         }
                         IconBtn(Ic.refresh, {

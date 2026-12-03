@@ -1,0 +1,89 @@
+package com.musicflow.play
+
+import android.content.Context
+import android.util.Log
+import com.musicflow.play.media.CoverSources
+import com.musicflow.play.media.LibraryFix
+import com.musicflow.play.online.Online
+import kotlinx.coroutines.delay
+
+/**
+ * Automatic tests run on the emulator (ci/native_test.py), started from the player service's commands: a real
+ * download, a real update download, and the covers replaced from each source. Each one writes its result in the
+ * log (tags TdDownload, TdUpdate, TdCovers), where the test script reads it.
+ */
+object SelfTest {
+    /** A song looked for on YouTube Music, downloaded with its info and cover, then checked in the file. */
+    suspend fun download(ctx: Context) {
+        val t0 = System.currentTimeMillis()
+        val o = try { Online.find("Around the World", "Daft Punk", 0) } catch (e: Exception) { Log.i("TdDownload", "search failed $e"); null }
+        Log.i("TdDownload", "found=${o?.title} by ${o?.artist} url=${o?.url}")
+        if (o == null) { Log.i("TdDownload", "result=notfound"); return }
+        Online.download(listOf(o))
+        repeat(300) {
+            delay(1000)
+            val q = Online.queue.value.lastOrNull { it.song.id == o.id }
+            if (q != null && (q.state == "done" || q.state == "error")) {
+                Log.i("TdDownload", "result=${q.state} msg=${q.msg} sec=${(System.currentTimeMillis() - t0) / 1000}")
+                if (q.state == "done" && q.uri.isNotEmpty()) {
+                    try {
+                        val r = android.media.MediaMetadataRetriever()
+                        try {
+                            r.setDataSource(ctx, android.net.Uri.parse(q.uri))
+                            val title = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
+                            val album = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                            val pic = r.embeddedPicture
+                            Log.i("TdDownload", "file title=$title album=$album cover=${pic != null && pic.size > 1000}")
+                        } finally { r.release() }
+                    } catch (e: Exception) { Log.i("TdDownload", "file unreadable $e") }
+                }
+                return
+            }
+        }
+        Log.i("TdDownload", "result=timeout")
+    }
+
+    /** The latest release is read on GitHub, its APK downloaded and checked to be Tunedrift (not installed). */
+    suspend fun update(ctx: Context) {
+        try {
+            Log.i("TdUpdate", "check=" + Updates.check(ctx, install = false))
+            val (tag, url) = Updates.latest()
+            Log.i("TdUpdate", "latest=$tag apk=${url.isNotEmpty()}")
+            if (url.isEmpty()) { Log.i("TdUpdate", "result=noapk"); return }
+            val t0 = System.currentTimeMillis()
+            val ok = UpdateManager.download(ctx, url) { }
+            val f = UpdateManager.file(ctx)
+            val info = ctx.packageManager.getPackageArchiveInfo(f.path, 0)
+            Log.i("TdUpdate", "result=${if (ok && info?.packageName == ctx.packageName) "ok" else "bad"} version=${info?.versionName} mb=${f.length() / 1048576} sec=${(System.currentTimeMillis() - t0) / 1000}")
+            f.delete()
+        } catch (e: Exception) { Log.i("TdUpdate", "result=error $e") }
+    }
+
+    /** Each source's cover and info for a known song, then "Replace covers and info" on one test song. */
+    suspend fun covers(ctx: Context) {
+        for (src in CoverSources.ALL) {
+            if (!CoverSources.available(src)) { Log.i("TdCovers", "source=$src skipped"); continue }
+            val f = try { CoverSources.find(src, "Can You Feel It", "The Jacksons", "Triumph", 0) } catch (e: Exception) { null }
+            val img = f?.let { try { CoverSources.image(it.cover) } catch (e: Exception) { null } }
+            val o = img?.let { b -> android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, it) } }
+            Log.i("TdCovers", "source=$src found=${f != null} album=${f?.album} year=${f?.year} cover=${o?.outWidth}x${o?.outHeight}")
+        }
+        val song = Td.repo.library.value.songs.firstOrNull { it.path.endsWith(".mp3") } ?: run { Log.i("TdCovers", "replace=nosong"); return }
+        Td.prefs.replaceSource.value = "itunes"
+        // The test files are 90 s of noise: their length is not the real song's, so it is not compared here.
+        LibraryFix.start(ctx, LibraryFix.Task.REPLACE, listOf(song.copy(durationMs = 0)))
+        repeat(90) {
+            delay(1000)
+            if (!LibraryFix.running) {
+                val st = LibraryFix.state.value
+                val pic = try {
+                    val r = android.media.MediaMetadataRetriever()
+                    try { r.setDataSource(song.path); r.embeddedPicture } finally { r.release() }
+                } catch (e: Exception) { null }
+                Log.i("TdCovers", "replace changed=${st.changed} failed=${st.failed} notfound=${st.notFound} cover=${pic != null && pic.size > 1000}")
+                return
+            }
+        }
+        Log.i("TdCovers", "replace=timeout")
+    }
+}

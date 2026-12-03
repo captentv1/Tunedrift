@@ -643,6 +643,9 @@ class PlaybackService : MediaLibraryService() {
                 src.delete()
                 android.util.Log.i("TdConvert", "done")
             }
+            "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
+            "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }
+            "covtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.covers(this@PlaybackService) }
             else -> when {
                 // From the "Played lately" widget: that song, then the others of the row.
                 cmd.startsWith("playuri:") -> {

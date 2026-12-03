@@ -86,7 +86,7 @@ object Covers {
     private suspend fun lookUp(title: String, artist: String, album: String, durationSec: Int): ByteArray? {
         val u = try { coverUrl(title, artist, album, durationSec) } catch (e: Exception) { "" }
         if (u.isEmpty()) return null
-        return try { Deezer.bytes(u)?.takeIf { it.size > 512 } } catch (e: Exception) { null }
+        return try { CoverSources.image(u) } catch (e: Exception) { null }
     }
 
     private val noAlbum = setOf("", "tunedrift", "unknown", "unknown album", "<unknown>", "youtube", "music", "single")
@@ -112,10 +112,11 @@ object Covers {
         "itunes" -> listOf("itunes", "deezer", "spotify")
         "deezer" -> listOf("deezer", "itunes", "spotify")
         "spotify" -> listOf("spotify", "itunes", "deezer")
+        "youtube" -> listOf("youtube", "itunes", "deezer", "spotify")
         else -> listOf("itunes", "deezer", "spotify")
     }
 
-    private fun itunesJson(q: String, entity: String): org.json.JSONArray? = try {
+    fun itunesJson(q: String, entity: String): org.json.JSONArray? = try {
         com.musicflow.play.online.Online.http.newCall(okhttp3.Request.Builder()
             .url("https://itunes.apple.com/search?media=music&entity=$entity&limit=15&term=" + java.net.URLEncoder.encode(q, "UTF-8"))
             .header("User-Agent", "Tunedrift").build()).execute().use { r ->
@@ -124,7 +125,7 @@ object Covers {
     } catch (e: Exception) { null }
 
     /** iTunes's covers exist up to 3000 px: asked at 1400 × 1400 (sharp on any screen, about 300 KB). */
-    private fun itunesBig(u: String) = u.replace(Regex("""/\d+x\d+bb\."""), "/1400x1400bb.")
+    fun itunesBig(u: String) = u.replace(Regex("""/\d+x\d+bb\."""), "/1400x1400bb.")
 
     /** The cover of a song on iTunes (HD), the same song only. */
     private suspend fun itunesTrack(title: String, artist: String, durationSec: Int): String = withContext(Dispatchers.IO) {
@@ -163,6 +164,7 @@ object Covers {
                 when (src) {
                     "itunes" -> itunesTrack(clean, artist, durationSec)
                     "spotify" -> spotifyTrack(clean, artist, durationSec)
+                    "youtube" -> CoverSources.find("youtube", clean, artist, album, durationSec)?.cover.orEmpty()
                     else -> deezer().firstOrNull { it.sure }?.cover.orEmpty()
                 }
             } catch (e: Exception) { "" }
@@ -178,7 +180,7 @@ object Covers {
     /** The original cover of an album (HD when iTunes has it, else Deezer), "" when not found. */
     suspend fun albumUrl(album: String, artist: String): String {
         if (norm(album) in noAlbum) return ""
-        val order = sources().filter { it != "spotify" }
+        val order = sources().filter { it != "spotify" && it != "youtube" }
         for (src in order) {
             val u = try {
                 if (src == "itunes") itunesAlbum(album, artist)

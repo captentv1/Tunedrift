@@ -293,6 +293,12 @@ fun Overlays(m: AppModel) {
     if (fix != null) lastFix = fix
     Sheet(fix != null, { m.fixAlbum = null }) { AlbumFixer(lastFix, m) }
 
+    // ---- A playlist's cover ----
+    val plc = m.playlistCover
+    var lastPlc by remember { mutableStateOf<Long?>(null) }
+    if (plc != null) lastPlc = plc
+    Sheet(plc != null, { m.playlistCover = null }) { lastPlc?.let { PlaylistCoverEditor(it, m) } }
+
     // ---- Song info editor ----
     val edit = m.editSong
     var lastEdit by remember { mutableStateOf<Song?>(null) }
@@ -344,7 +350,7 @@ fun Overlays(m: AppModel) {
         }
     }
 
-    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null || m.smartEdit != null) { m.back() }
+    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null || m.smartEdit != null || m.playlistCover != null) { m.back() }
 }
 
 @Composable
@@ -357,7 +363,7 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
     // A new cover: picked in the gallery (bytes) or found online (address, downloaded when saving).
     var newCover by remember(song.uri) { mutableStateOf<ByteArray?>(null) }
     var coverUrl by remember(song.uri) { mutableStateOf("") }
-    var found by remember(song.uri) { mutableStateOf<List<com.musicflow.play.online.Deezer.Track>?>(null) }
+    var found by remember(song.uri) { mutableStateOf<List<com.musicflow.play.media.Found>?>(null) }
     var searching by remember { mutableStateOf(false) }
     var lyricsFound by remember(song.uri) { mutableStateOf<List<com.musicflow.play.media.Lyrics>?>(null) }
     var details by remember(song.uri) { mutableStateOf(false) }
@@ -378,6 +384,11 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Kicker(if (newCover != null || coverUrl.isNotEmpty()) "New cover · saved with Save" else "Cover")
                 Btn("Pick a picture", { m.pickImage { bytes -> newCover = bytes; coverUrl = "" } }, icon = Ic.album)
+                Btn("From a link", {
+                    m.prompt = Prompt("Cover from a link", "", "Use it", "https://… (a picture)") { u ->
+                        if (u.startsWith("http")) { coverUrl = com.musicflow.play.media.CoverSources.bigYouTube(u); newCover = null } else m.say("Paste the address of a picture")
+                    }
+                }, icon = Ic.send)
                 if (newCover != null || coverUrl.isNotEmpty()) Btn("Keep the old one", { newCover = null; coverUrl = "" })
             }
         }
@@ -401,33 +412,35 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
             Box(Modifier.weight(.5f)) { f("Track", cur.track, Modifier) { e = cur.copy(track = it.filter { c -> c.isDigit() }.take(3)) } }
         }
 
-        // Find the song online (Deezer): a tap fills the fields and offers its cover.
-        Btn(if (searching) "Searching online…" else "Find online", {
+        // Find the song online on every source (Spotify when connected, YouTube Music, iTunes, Deezer): a tap
+        // fills the fields and takes its cover. The source chosen in Settings → Library comes first.
+        Btn(if (searching) "Searching online…" else "Find online (cover and info)", {
             if (searching) return@Btn
             searching = true
             scope.launch {
-                found = try { com.musicflow.play.online.Deezer.searchTracks(cur.title, cur.artist, (song.durationMs / 1000).toInt()) } catch (x: Exception) { m.say(x.message ?: "Not reachable"); emptyList() }
+                found = try { com.musicflow.play.media.CoverSources.all(cur.title, cur.artist, (song.durationMs / 1000).toInt(), Td.prefs.replaceSource.value) } catch (x: Exception) { m.say(x.message ?: "Not reachable"); emptyList() }
                 searching = false
             }
         }, icon = Ic.search, kind = BtnKind.Primary)
         found?.let { list ->
             if (list.isEmpty()) Txt("Nothing found online. Change the title or the artist and try again.", Type.t2, look.muted, maxLines = 2)
-            for (t in list.take(8)) {
+            for (t in list.take(16)) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (t.sure) look.accent.copy(alpha = .10f) else Color.Transparent).clickable {
                     scope.launch {
-                        val full = com.musicflow.play.online.Deezer.full(t)
-                        e = (e ?: cur).copy(title = full.title, artist = full.artist, album = full.album,
-                            albumArtist = full.albumArtist.ifEmpty { (e ?: cur).albumArtist }, genre = full.genre.ifEmpty { (e ?: cur).genre },
-                            year = full.year.ifEmpty { (e ?: cur).year }, track = if (full.trackNo > 0) "${full.trackNo}" else (e ?: cur).track)
+                        val full = com.musicflow.play.media.CoverSources.complete(t)
+                        val now = e ?: cur
+                        e = now.copy(title = full.title, artist = full.artist, album = full.album.ifEmpty { now.album },
+                            albumArtist = full.albumArtist.ifEmpty { now.albumArtist }, genre = full.genre.ifEmpty { now.genre },
+                            year = full.year.ifEmpty { now.year }, track = if (full.trackNo > 0) "${full.trackNo}" else now.track)
                         if (full.cover.isNotEmpty()) { coverUrl = full.cover; newCover = null }
                         found = null
-                        m.say("Filled in: check, then Save")
+                        m.say("Filled in from ${com.musicflow.play.media.CoverSources.label(full.source)}: check, then Save")
                     }
                 }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Art(null, 46.dp, url = t.thumb)
+                    Art(null, 46.dp, url = t.thumb.ifEmpty { t.cover })
                     Column(Modifier.weight(1f)) {
                         Txt(t.title + if (t.sure) "  · same song" else "", Type.t1, if (t.sure) look.accent else look.ink)
-                        Txt(listOf(t.artist, t.album, fmtTime(t.durationSec * 1000L)).filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
+                        Txt(listOf(com.musicflow.play.media.CoverSources.label(t.source), t.artist, t.album, if (t.durationSec > 0) fmtTime(t.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
                     }
                 }
             }
@@ -474,7 +487,8 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
             busy = true
             fun save() {
                 scope.launch {
-                    val cover = newCover ?: if (coverUrl.isNotEmpty()) com.musicflow.play.online.Deezer.bytes(coverUrl) else null
+                    val cover = newCover ?: if (coverUrl.isNotEmpty()) com.musicflow.play.media.CoverSources.image(coverUrl) else null
+                    if (coverUrl.isNotEmpty() && cover == null) m.say("The new cover could not be downloaded: the old one is kept")
                     val ed = (e ?: cur).copy(cover = cover)
                     when (val r = Tags.write(ctx, song, ed)) {
                         is TagResult.Ok -> {
@@ -497,6 +511,81 @@ private fun ColumnScope.TagEditor(song: Song, m: AppModel) {
             save()
         }, kind = BtnKind.Primary)
     }
+}
+
+/**
+ * A playlist's cover, chosen by the person: a picture of the phone, a link, or the cover of a playlist found on
+ * Spotify, YouTube or Deezer (by its name). Also: the covers and info of all its songs from the source chosen.
+ */
+@Composable
+private fun ColumnScope.PlaylistCoverEditor(id: Long, m: AppModel) {
+    val ctx = LocalContext.current
+    val look = LocalTd.current
+    val scope = rememberCoroutineScope()
+    val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+    val pl = lists.firstOrNull { it.id == id } ?: return
+    var query by remember(id) { mutableStateOf(pl.name) }
+    var results by remember(id) { mutableStateOf<List<List<String>>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val web = pl.dynamic && com.musicflow.play.online.Online.supported
+    fun search() {
+        if (busy || query.isBlank()) return
+        busy = true
+        scope.launch { results = try { com.musicflow.play.media.CoverSources.playlists(query.trim()) } catch (e: Exception) { emptyList() }; busy = false }
+    }
+    Txt("Cover of “${pl.name}”", Type.h2, modifier = Modifier.padding(horizontal = 6.dp))
+    Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Art(pl.songs.firstOrNull(), 92.dp, shape = RoundedCornerShape(16.dp), icon = Ic.list, url = pl.shownCover(web))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Kicker(if (pl.customCover.isNotEmpty()) "Chosen by you" else if (pl.singleCover(web)) "From its source" else "Its songs' covers")
+                Btn("Pick a picture", { m.pickImage { bytes -> try { com.musicflow.play.online.PlaylistCovers.setImage(ctx, id, bytes); m.say("Cover changed") } catch (e: Exception) { m.say("This picture could not be used") } } }, icon = Ic.album)
+                Btn("From a link", {
+                    m.prompt = Prompt("Cover from a link", "", "Use it", "https://… (a picture)") { u ->
+                        if (u.startsWith("http")) { com.musicflow.play.online.PlaylistCovers.setUrl(id, u); m.say("Cover changed") } else m.say("Paste the address of a picture")
+                    }
+                }, icon = Ic.send)
+                if (pl.customCover.isNotEmpty()) Btn("Back to automatic", { com.musicflow.play.online.PlaylistCovers.clear(id); m.say("Automatic cover") })
+            }
+        }
+        Kicker("Find a playlist's cover online", Modifier.padding(start = 8.dp, top = 6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field(query, { query = it }, "Playlist name", Modifier.weight(1f), icon = Ic.search, onDone = { search() })
+            Btn(if (busy) "…" else "Search", { search() }, kind = BtnKind.Primary)
+        }
+        Txt("Spotify (account connected), YouTube and Deezer.", Type.t2, look.muted)
+        results?.let { r ->
+            if (r.isEmpty()) Txt("Nothing found. Try other words.", Type.t2, look.muted)
+            for (x in r) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
+                    com.musicflow.play.online.PlaylistCovers.setUrl(id, if (x[0] == "youtube") com.musicflow.play.media.CoverSources.bigYouTube(x[3]) else x[3])
+                    results = null; m.say("Cover changed")
+                }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Art(null, 52.dp, url = x[3])
+                    Column(Modifier.weight(1f)) {
+                        Txt(x[1], Type.t1)
+                        Txt(listOf(com.musicflow.play.media.CoverSources.label(x[0]), x[2]).filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
+                    }
+                }
+            }
+        }
+        val local = pl.songs.filter { !com.musicflow.play.online.Remote.isRemote(it.uri) }
+        if (local.isNotEmpty()) {
+            Kicker("Its songs", Modifier.padding(start = 8.dp, top = 6.dp))
+            Txt("Each song of the playlist gets the cover and the info of ${com.musicflow.play.media.CoverSources.label(Td.prefs.replaceSource.value)} (Settings → Library → Replace covers and song info).", Type.t2, look.muted, maxLines = 3)
+            Btn("Replace the covers and info of ${plural(local.size, "song")}", {
+                if (com.musicflow.play.media.LibraryFix.running) { m.say("A fix of the library is already running"); return@Btn }
+                val begin = { com.musicflow.play.media.LibraryFix.start(ctx, com.musicflow.play.media.LibraryFix.Task.REPLACE, local); m.say("Replacing the covers of “${pl.name}”…") }
+                val ask = try { Tags.writeRequest(ctx, local) } catch (e: Exception) { null }
+                if (ask != null) m.askSystem(ask) { begin() } else begin()
+            }, icon = Ic.album)
+        }
+        if (pl.remoteCount > 0) {
+            Btn("Find the covers of the songs not downloaded", { com.musicflow.play.online.Dynamic.fillCovers(id); m.say("Looking for their covers…") }, icon = Ic.search)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Btn("Done", { m.playlistCover = null }, kind = BtnKind.Primary) }
 }
 
 /** "Album (Original Motion Picture Soundtrack)" → "Album": removes the endings that only describe the release. */

@@ -124,7 +124,7 @@ fun ListScreen(m: AppModel, r: Route) {
                 val shape = if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(look.radius)
                 Art(cover, 132.dp, Modifier.shadow(20.dp, shape, ambientColor = Color.Black.copy(alpha = .4f), spotColor = Color.Black.copy(alpha = .4f)), shape,
                     icon = if (round) Ic.person else if (playlistId != null) Ic.list else Ic.album,
-                    url = playlist?.let { p -> if (p.dynamic || p.songs.isEmpty()) p.coverUrl else "" }.orEmpty())
+                    url = playlist?.let { p -> p.shownCover(p.dynamic) }.orEmpty())
                 Head(kicker, title.ifEmpty { "Not found" }, sub, Modifier.weight(1f))
             }
         }
@@ -153,6 +153,8 @@ fun ListScreen(m: AppModel, r: Route) {
                 }
                 // Send the playlist to an account: Spotify or YouTube (a new private playlist with the songs found there).
                 if (pid != null && pl != null && com.musicflow.play.online.Online.supported && songs.isNotEmpty()) IconBtn(Ic.send, { sendOpen = !sendOpen }, on = sendOpen)
+                // The playlist's cover: a picture, a link, or a playlist's cover found on Spotify, YouTube, Deezer.
+                if (pid != null) IconBtn(Ic.album, { m.playlistCover = pid })
                 val rules = smart
                 if (pid != null && rules != null) {
                     IconBtn(Ic.edit, { m.smartEdit = com.musicflow.play.ui.SmartEdit(pid, title, rules) })
@@ -304,6 +306,8 @@ private fun DynamicBar(m: AppModel, p: com.musicflow.play.data.Playlist, syncing
             at > 0 -> "Follows its source · synced " + ago(at)
             else -> "Follows its source"
         }, com.musicflow.play.ui.theme.Type.t2, look.muted)
+        val err = com.musicflow.play.online.Dynamic.lastError(p.id)
+        if (!syncing && err.isNotEmpty()) com.musicflow.play.ui.Txt("The last sync did not work: $err", com.musicflow.play.ui.theme.Type.t2, look.p.err, maxLines = 3)
         androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
         com.musicflow.play.ui.Chip(if (auto) "New songs are downloaded" else "Download new songs", auto, {
             auto = !auto

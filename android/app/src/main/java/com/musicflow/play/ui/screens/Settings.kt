@@ -453,6 +453,10 @@ fun Equalizer() {
 
 // ---------------- Library ----------------
 
+/** The folders with music, as read last time (shown at once when the page opens again). */
+private var folderCache: List<Pair<String, Int>> = emptyList()
+private var folderCacheFor = -1
+
 @Composable
 private fun LibrarySection(m: AppModel) {
     val look = LocalTd.current
@@ -462,8 +466,13 @@ private fun LibrarySection(m: AppModel) {
     val scan by Td.repo.scan.collectAsStateWithLifecycle()
     val folders by p.folders.state.collectAsStateWithLifecycle()
     val minDur by p.minDurationSec.state.collectAsStateWithLifecycle()
-    var all by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
-    LaunchedEffect(Unit) { all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { Scanner.topFolders(Scanner.scan(ctx, emptySet(), 0) {}.map { it.folder }) } catch (e: Exception) { emptyList() } } }
+    var all by remember { mutableStateOf(folderCache) }
+    // Every song of the phone read to list its folders: once per library change, not each time the page opens.
+    LaunchedEffect(lib.songs.size) {
+        if (folderCache.isNotEmpty() && folderCacheFor == lib.songs.size) return@LaunchedEffect
+        all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { Scanner.topFolders(Scanner.scan(ctx, emptySet(), 0) {}.map { it.folder }) } catch (e: Exception) { emptyList() } }
+        folderCache = all; folderCacheFor = lib.songs.size
+    }
     Panel(title = "Your library") {
         Txt("${plural(lib.songs.size, "song")} · ${plural(lib.artists.size, "artist")} · ${plural(lib.albums.size, "album")}", Type.body, look.muted)
         if (scan.running) Txt("Reading… ${scan.found} found", Type.t2, look.accent)
@@ -481,10 +490,14 @@ private fun LibrarySection(m: AppModel) {
             "itunes" -> "iTunes first: up to 1400 × 1400."
             "deezer" -> "Deezer first: up to 1000 × 1000."
             "spotify" -> "Spotify first (account connected in Import): 640 × 640."
+            "youtube" -> "YouTube Music first: its square album covers."
             else -> "The biggest: iTunes (1400 × 1400), then Deezer, then Spotify."
         }, Ic.album)
         FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((id, label) in listOf("auto" to "Best (HD)", "itunes" to "iTunes", "deezer" to "Deezer", "spotify" to "Spotify")) Chip(label, src == id, { p.coverSource.value = id })
+            for ((id, label) in listOf("auto" to "Best (HD)", "itunes" to "iTunes", "deezer" to "Deezer", "spotify" to "Spotify", "youtube" to "YouTube")) {
+                if (id == "youtube" && Td.isPlay) continue
+                Chip(label, src == id, { p.coverSource.value = id })
+            }
         }
         ToggleRow("Short album names", "Everywhere the app writes an album (downloads, fixes): “Album (Deluxe Edition)” becomes “Album”.", shortAl, Ic.edit) { p.shortAlbums.value = it }
         Spacer(Modifier.height(8.dp))
@@ -513,6 +526,44 @@ private fun LibrarySection(m: AppModel) {
             Btn("Fix all albums", { m.confirm = Confirm("Fix all albums?", "Album name, album artist, year, genre and track numbers from the album found online, for the albums whose songs are surely on it.", "Fix", false) { go(com.musicflow.play.media.LibraryFix.Task.ALBUMS) } }, icon = Ic.refresh)
             Btn("Sync all lyrics", { go(com.musicflow.play.media.LibraryFix.Task.LYRICS) }, icon = Ic.lyrics)
         }
+    }
+    Panel(title = "Replace covers and song info") {
+        val fix by com.musicflow.play.media.LibraryFix.state.collectAsStateWithLifecycle()
+        val rsrc by p.replaceSource.state.collectAsStateWithLifecycle()
+        val fields by p.replaceFields.state.collectAsStateWithLifecycle()
+        val fallback by p.replaceFallback.state.collectAsStateWithLifecycle()
+        Txt("Every song gets the cover of the place you choose, even if it already has one, and its fields (album, album artist, year, genre, track number…) are filled from there. Only the same song is used (title, artist and length).", Type.t2, look.muted, maxLines = 5)
+        SettingRow("Take them from", com.musicflow.play.media.CoverSources.label(rsrc) + com.musicflow.play.media.CoverSources.whyNot(rsrc).let { if (it.isEmpty()) "" else " · $it" }, Ic.album)
+        FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (id in com.musicflow.play.media.CoverSources.ALL) {
+                if (id == "youtube" && Td.isPlay) continue
+                Chip(com.musicflow.play.media.CoverSources.label(id), rsrc == id, { p.replaceSource.value = id })
+            }
+        }
+        SettingRow("Fields", if (fields == "all") "Every field is written as the source has it (title and artist too)." else "Only the empty fields are filled; what the song has is kept.", Ic.edit)
+        FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Fill the empty fields", fields != "all", { p.replaceFields.value = "empty" })
+            Chip("Replace every field", fields == "all", { p.replaceFields.value = "all" })
+        }
+        ToggleRow("Other sources when not found", "If ${com.musicflow.play.media.CoverSources.label(rsrc)} does not have the song, the other places are tried.", fallback, Ic.search) { p.replaceFallback.value = it }
+        Spacer(Modifier.height(10.dp))
+        val t = fix.task
+        if (t == com.musicflow.play.media.LibraryFix.Task.REPLACE) when {
+            fix.running -> Txt("${t.label}… ${fix.done}/${fix.total} · ${fix.changed} changed", Type.t2, look.accent)
+            fix.total > 0 -> Txt("Done: ${fix.changed} changed" + (if (fix.notFound > 0) " · ${fix.notFound} not found" else "") +
+                (if (fix.failed > 0) " · ${fix.failed} Android did not let the app change" else ""), Type.t2, look.accent, maxLines = 3)
+        }
+        if (fix.running) Btn("Stop", { com.musicflow.play.media.LibraryFix.stop() }, icon = Ic.close, kind = BtnKind.Primary)
+        else Btn("Replace every cover and fill the info", {
+            val why = com.musicflow.play.media.CoverSources.whyNot(rsrc)
+            if (why.isNotEmpty() && !fallback) { m.say(why); return@Btn }
+            m.confirm = Confirm("Replace every cover?", "${plural(lib.songs.size, "song")} get the cover and the info of ${com.musicflow.play.media.CoverSources.label(rsrc)}, written into the files. It runs in the background; Stop ends it.", "Replace", false) {
+                val songs = lib.songs
+                val begin = { com.musicflow.play.media.LibraryFix.start(ctx, com.musicflow.play.media.LibraryFix.Task.REPLACE, songs); m.say("Replacing the covers…") }
+                val ask = try { com.musicflow.play.media.Tags.writeRequest(ctx, songs) } catch (e: Exception) { null }
+                if (ask != null) m.askSystem(ask) { begin() } else begin()
+            }
+        }, icon = Ic.album, kind = BtnKind.Primary)
     }
     Panel(title = "Music folders") {
         Txt("Songs in the folders checked here (and their subfolders) are shown. Nothing checked: every song of the phone.", Type.t2, look.muted, maxLines = 3)

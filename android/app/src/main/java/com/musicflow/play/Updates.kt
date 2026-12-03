@@ -25,6 +25,23 @@ object Updates {
         return false
     }
 
+    /** The latest release on GitHub: its version and the address of its Tunedrift.apk ("" when it has none). */
+    suspend fun latest(): Pair<String, String> = withContext(Dispatchers.IO) {
+        val c = URL(LATEST).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000; c.readTimeout = 15000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("User-Agent", "Tunedrift")
+        if (c.responseCode != 200) throw Exception("error ${c.responseCode}")
+        val o = JSONObject(c.inputStream.bufferedReader().readText())
+        val assets = o.optJSONArray("assets")
+        var url = ""
+        for (i in 0 until (assets?.length() ?: 0)) {
+            val a = assets!!.getJSONObject(i)
+            if (a.optString("name") == "Tunedrift.apk") url = a.optString("browser_download_url")
+        }
+        o.optString("tag_name").trim('v') to url
+    }
+
     /** Returns a short sentence for the settings ("Up to date", "Downloading 2.1.1.0…"). */
     suspend fun check(ctx: Context, install: Boolean = true, quiet: Boolean = false): String = withContext(Dispatchers.IO) {
         if (Td.isPlay) return@withContext "Updates come from Google Play"
@@ -45,6 +62,11 @@ object Updates {
             }
             if (url.isEmpty()) return@withContext "Tunedrift $tag is out"
             if (!install) return@withContext "Tunedrift $tag is available"
+            // Already downloaded (a quiet check before, or a try that was not installed): not downloaded again.
+            if (UpdateManager.readyVersion(ctx).trim('v') == tag) {
+                if (quiet) UpdateManager.notifyReady(ctx, tag) else withContext(Dispatchers.Main) { installApk(ctx) }
+                return@withContext "Tunedrift $tag downloaded"
+            }
             if (!UpdateManager.download(ctx, url) { }) return@withContext "Already downloading"
             val apk = UpdateManager.file(ctx)
             UpdateManager.verify(ctx, apk)

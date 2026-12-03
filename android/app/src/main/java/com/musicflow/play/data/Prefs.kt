@@ -133,6 +133,14 @@ class Prefs(ctx: Context) {
     val dlFixNames = Pref("dl_fix_names", true)
     /** Where covers come from: "auto" (the biggest: iTunes, then Deezer, then Spotify), "itunes", "deezer", "spotify". */
     val coverSource = Pref("cover_source", "auto")
+    /** "Replace covers and info": where they come from ("spotify", "youtube", "itunes", "deezer"). */
+    val replaceSource = Pref("replace_source", "itunes")
+    /** "empty": only the empty fields are filled; "all": every field is written as the source has it. */
+    val replaceFields = Pref("replace_fields", "empty")
+    /** When the source chosen does not have the song: the other sources are tried. */
+    val replaceFallback = Pref("replace_fallback", true)
+    /** Imported playlists synced again every N hours (0: only by hand). */
+    val syncEveryHours = Pref("sync_every_hours", 12)
     /** Long album names shortened everywhere the app writes them ("Album (Deluxe Edition)" → "Album"). */
     val shortAlbums = Pref("short_albums", false)
     /** "(feat. X)" moved from the title to the artist. */
