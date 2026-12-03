@@ -139,7 +139,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Start the app on an emulator (Android 12), play every format, open every screen and the DJ mode
+      - name: Essential checks on an emulator (Android 12) - update, opens, plays, Android Auto, background, download
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 31

@@ -210,6 +210,8 @@ class MainActivity : ComponentActivity() {
             "settings-downloads" -> m.go(Route.Settings("downloads"))
             "explore" -> m.tab(Route.Explore)
             "dj" -> m.openDj(null, 0)
+            // Car mode: big buttons on the phone (cars without Android Auto, Bluetooth only).
+            "car" -> m.carMode = true
         }
         if (i.getBooleanExtra(UpdateManager.EXTRA_INSTALLER, false)) {
             UpdateManager.clearNotification(this)

@@ -29,6 +29,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.musicflow.play.audio.SoundProcessor
+import com.musicflow.play.auto.AutoLibrary
 import com.musicflow.play.data.Library
 import com.musicflow.play.data.Song
 import com.musicflow.play.player.Items
@@ -53,6 +54,8 @@ class PlaybackService : MediaLibraryService() {
         private const val CMD_FAV = "td.fav"
         private const val CMD_SHUFFLE = "td.shuffle"
         private const val CMD_REPEAT = "td.repeat"
+        private const val CMD_BACK = "td.back15"
+        private const val CMD_FWD = "td.fwd15"
 
         // What the widgets show.
         @Volatile var running = false
@@ -142,7 +145,7 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(open)
             .setBitmapLoader(CoverLoader(this))
             .build()
-        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_note) })
+        setMediaNotificationProvider(PhoneNotification(this).apply { setSmallIcon(R.drawable.ic_stat_note) })
         updateButtons()
         restoreQueue()
         // Once: the songs downloaded by an older version are checked, the fragmented ones rewritten (see Remux).
@@ -538,11 +541,22 @@ class PlaybackService : MediaLibraryService() {
             .setSessionCommand(SessionCommand(CMD_FAV, Bundle.EMPTY))
             .build()
         val shuffleBtn = CommandButton.Builder()
-            .setDisplayName("Shuffle")
+            .setDisplayName(if (player.shuffleModeEnabled) "Shuffle: on" else "Shuffle: off")
             .setIconResId(if (player.shuffleModeEnabled) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle_off)
             .setSessionCommand(SessionCommand(CMD_SHUFFLE, Bundle.EMPTY))
             .build()
-        s.setCustomLayout(ImmutableList.of(favBtn, shuffleBtn))
+        // Android Auto: repeat, and 15 seconds back and forward (long mixes, podcasts). The phone's notification keeps
+        // its two buttons (see PhoneNotification); the system's media controls show the first two.
+        val repeatBtn = CommandButton.Builder()
+            .setDisplayName(when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "Repeat: this song"; Player.REPEAT_MODE_ALL -> "Repeat: all"; else -> "Repeat: off" })
+            .setIconResId(when (player.repeatMode) { Player.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one; Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat_all; else -> R.drawable.ic_repeat_off })
+            .setSessionCommand(SessionCommand(CMD_REPEAT, Bundle.EMPTY))
+            .build()
+        val backBtn = CommandButton.Builder().setDisplayName("Back 15 s").setIconResId(R.drawable.ic_w_back)
+            .setSessionCommand(SessionCommand(CMD_BACK, Bundle.EMPTY)).build()
+        val fwdBtn = CommandButton.Builder().setDisplayName("Forward 15 s").setIconResId(R.drawable.ic_w_fwd)
+            .setSessionCommand(SessionCommand(CMD_FWD, Bundle.EMPTY)).build()
+        s.setCustomLayout(ImmutableList.of(favBtn, shuffleBtn, repeatBtn, backBtn, fwdBtn))
     }
 
     private var presses = 0
@@ -561,7 +575,10 @@ class PlaybackService : MediaLibraryService() {
                 .add(SessionCommand(CMD_FAV, Bundle.EMPTY))
                 .add(SessionCommand(CMD_SHUFFLE, Bundle.EMPTY))
                 .add(SessionCommand(CMD_REPEAT, Bundle.EMPTY))
+                .add(SessionCommand(CMD_BACK, Bundle.EMPTY))
+                .add(SessionCommand(CMD_FWD, Bundle.EMPTY))
                 .build()
+            if (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)) main.post { carConnected() }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(cmds).build()
         }
 
@@ -573,6 +590,8 @@ class PlaybackService : MediaLibraryService() {
                 }
                 CMD_SHUFFLE -> player.shuffleModeEnabled = !player.shuffleModeEnabled
                 CMD_REPEAT -> player.repeatMode = (player.repeatMode + 1) % 3
+                CMD_BACK -> player.seekTo((player.currentPosition - 15_000).coerceAtLeast(0))
+                CMD_FWD -> if (player.duration <= 0 || player.currentPosition + 15_000 < player.duration) player.seekTo(player.currentPosition + 15_000) else player.seekToNextMediaItem()
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
@@ -619,75 +638,166 @@ class PlaybackService : MediaLibraryService() {
          */
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val out = com.google.common.util.concurrent.SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            scope.launch { try { out.set(savedQueue()) } catch (e: Exception) { out.setException(e) } }
+            return out
+        }
+
+        /**
+         * Android Auto and the voice: a song tapped plays with the rest of its list, "Shuffle" / "Play all", a mix,
+         * "Resume", and "play … on Tunedrift". Everything else (the app itself) as before.
+         */
+        override fun onSetMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val one = mediaItems.singleOrNull()
+            val id = one?.mediaId.orEmpty()
+            val q = one?.requestMetadata?.searchQuery
+            // Nothing named at all ("Ok Google, play music on Tunedrift"): the music goes on where it was.
+            val empty = one != null && (id.isEmpty() || id == MediaItem.DEFAULT_MEDIA_ID) && one.localConfiguration == null && one.requestMetadata.mediaUri == null
+            if (one == null || (q == null && !empty && id != AutoLibrary.RESUME && !AutoLibrary.isAutoId(id)))
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            val out = com.google.common.util.concurrent.SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
             scope.launch {
-                val lib = waitForLibrary()
-                val uris = Td.prefs.lastQueue.value.split('\n').filter { it.isNotBlank() }
-                val saved = Td.prefs.lastIndex.value
-                val items = ArrayList<MediaItem>()
-                var idx = 0
-                for ((i, u) in uris.withIndex()) {
-                    val mi = itemOf(lib, u) ?: continue
-                    if (i <= saved) idx = items.size
-                    items.add(mi)
+                try {
+                    if (id == AutoLibrary.RESUME || (q == null && empty) || (q != null && q.isBlank() && one.requestMetadata.extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_FOCUS).isNullOrEmpty())) {
+                        out.set(currentOrSaved()); return@launch
+                    }
+                    val pick = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                        if (q != null) AutoLibrary.voice(this@PlaybackService, q, one.requestMetadata.extras) else AutoLibrary.pick(id)
+                    }
+                    if (pick == null || pick.items.isEmpty()) {
+                        lastProblem.value = if (q != null) "Nothing found for “$q”" + (if (!AutoLibrary.online(this@PlaybackService)) " (no internet connection)" else "") else "Nothing to play here"
+                        out.setException(IllegalStateException(lastProblem.value)); return@launch
+                    }
+                    pick.shuffle?.let { player.shuffleModeEnabled = it }
+                    out.set(MediaSession.MediaItemsWithStartPosition(pick.items, pick.start.coerceIn(0, pick.items.lastIndex), pick.positionMs))
+                } catch (e: Exception) {
+                    lastProblem.value = e.message ?: "This can't be played now"
+                    out.setException(e)
                 }
-                // Nothing kept: all the songs, shuffled, rather than silence.
-                if (items.isEmpty() && lib.songs.isNotEmpty()) {
-                    player.shuffleModeEnabled = true
-                    out.set(MediaSession.MediaItemsWithStartPosition(lib.songs.shuffled().take(500).map { Items.of(it) }, 0, 0L))
-                } else out.set(MediaSession.MediaItemsWithStartPosition(items, idx, if (items.isEmpty()) 0L else Td.prefs.lastPosition.value))
             }
             return out
         }
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(Items.folder("root", "Tunedrift"), params))
+            Futures.immediateFuture(LibraryResult.ofItem(AutoLibrary.root(params), AutoLibrary.rootParams(params)))
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
-            val s = Td.repo.library.value.byUri[mediaId]
-            return Futures.immediateFuture(if (s != null) LibraryResult.ofItem(Items.of(s), null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+            val it = AutoLibrary.item(mediaId)
+            return Futures.immediateFuture(if (it != null) LibraryResult.ofItem(it, null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
         }
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            val all = children(parentId)
-            val from = (page * pageSize).coerceAtMost(all.size)
-            val to = (from + pageSize).coerceAtMost(all.size)
-            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params))
+            val out = com.google.common.util.concurrent.SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            val resume = resumeLine()
+            scope.launch {
+                try {
+                    waitForLibrary()
+                    var all = kotlinx.coroutines.withContext(Dispatchers.Default) { AutoLibrary.children(this@PlaybackService, parentId, resume) }
+                    // The tabs at the top: as many as the car allows (4 most of the time).
+                    if (parentId == AutoLibrary.ROOT) {
+                        val limit = params?.extras?.getInt(androidx.media3.session.MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 4) ?: 4
+                        if (limit in 1 until all.size) all = all.take(limit)
+                    }
+                    val size = if (pageSize <= 0) all.size else pageSize
+                    val from = (page.coerceAtLeast(0).toLong() * size).coerceAtMost(all.size.toLong()).toInt()
+                    val to = (from + size).coerceAtMost(all.size)
+                    out.set(LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params))
+                } catch (e: Exception) {
+                    android.util.Log.w("TdAuto", "children of $parentId", e)
+                    out.set(LibraryResult.ofItemList(ImmutableList.of(), params))
+                }
+            }
+            return out
         }
 
         override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
-            session.notifySearchResultChanged(browser, query, Td.repo.library.value.search(query).size.coerceAtMost(100), params)
+            scope.launch {
+                val found = try { kotlinx.coroutines.withContext(Dispatchers.Default) { AutoLibrary.search(this@PlaybackService, query) } } catch (e: Exception) { emptyList() }
+                searches[query] = found
+                session.notifySearchResultChanged(browser, query, found.size, params)
+            }
             return Futures.immediateFuture(LibraryResult.ofVoid())
         }
 
-        override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
-            Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(Td.repo.library.value.search(query).take(100).map { Items.of(it) }), params))
+        override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val out = com.google.common.util.concurrent.SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            scope.launch {
+                val all = searches[query] ?: try { kotlinx.coroutines.withContext(Dispatchers.Default) { AutoLibrary.search(this@PlaybackService, query) } } catch (e: Exception) { emptyList() }
+                val size = if (pageSize <= 0) all.size else pageSize
+                val from = (page.coerceAtLeast(0).toLong() * size).coerceAtMost(all.size.toLong()).toInt()
+                out.set(LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, (from + size).coerceAtMost(all.size))), params))
+            }
+            return out
+        }
     }
 
-    /** What Android Auto shows. */
-    private fun children(parent: String): List<MediaItem> {
-        val lib = Td.repo.library.value
-        fun songs(l: List<Song>) = l.take(500).map { Items.of(it) }
-        return when {
-            parent == "root" -> listOf(
-                Items.folder("favorites", "Favorites", "${lib.favorites.size} songs", MediaMetadata.MEDIA_TYPE_PLAYLIST),
-                Items.folder("recent", "Recently added", type = MediaMetadata.MEDIA_TYPE_PLAYLIST),
-                Items.folder("top", "Most played", type = MediaMetadata.MEDIA_TYPE_PLAYLIST),
-                Items.folder("playlists", "Playlists", type = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
-                Items.folder("albums", "Albums", type = MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS),
-                Items.folder("artists", "Artists", type = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS),
-                Items.folder("songs", "All songs", "${lib.songs.size} songs", MediaMetadata.MEDIA_TYPE_PLAYLIST),
-            )
-            parent == "favorites" -> songs(lib.favorites)
-            parent == "recent" -> songs(lib.recentlyAdded)
-            parent == "top" -> songs(lib.mostPlayed)
-            parent == "songs" -> songs(lib.songs.sortedBy { Library.fold(it.title) })
-            parent == "playlists" -> Td.repo.playlists.value.map { Items.folder("pl:${it.id}", it.name, "${it.songs.size} songs", MediaMetadata.MEDIA_TYPE_PLAYLIST) }
-            parent == "albums" -> lib.albums.take(500).map { Items.folder("al:${it.key}", it.title, it.artist, MediaMetadata.MEDIA_TYPE_ALBUM) }
-            parent == "artists" -> lib.artists.take(500).map { Items.folder("ar:${it.key}", it.name, "${it.songs.size} songs", MediaMetadata.MEDIA_TYPE_ARTIST) }
-            parent.startsWith("pl:") -> songs(Td.repo.playlists.value.firstOrNull { "pl:${it.id}" == parent }?.songs.orEmpty())
-            parent.startsWith("al:") -> songs(lib.album(parent.removePrefix("al:"))?.songs.orEmpty())
-            parent.startsWith("ar:") -> songs(lib.artist(parent.removePrefix("ar:"))?.songs.orEmpty())
-            else -> emptyList()
+    /** The last searches made in Auto (asked once, then read page by page). */
+    private val searches = object : LinkedHashMap<String, List<MediaItem>>(8, .75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<MediaItem>>) = size > 6
+    }
+
+    /** The queue kept when the music last stopped (or all the songs, shuffled, when there is none). */
+    private suspend fun savedQueue(): MediaSession.MediaItemsWithStartPosition {
+        val lib = waitForLibrary()
+        val uris = Td.prefs.lastQueue.value.split('\n').filter { it.isNotBlank() }
+        val saved = Td.prefs.lastIndex.value
+        val items = ArrayList<MediaItem>()
+        var idx = 0
+        for ((i, u) in uris.withIndex()) {
+            val mi = itemOf(lib, u) ?: continue
+            if (i <= saved) idx = items.size
+            items.add(mi)
+        }
+        // Nothing kept: all the songs, shuffled, rather than silence.
+        if (items.isEmpty() && lib.songs.isNotEmpty()) {
+            player.shuffleModeEnabled = true
+            return MediaSession.MediaItemsWithStartPosition(lib.songs.shuffled().take(500).map { Items.of(it) }, 0, 0L)
+        }
+        return MediaSession.MediaItemsWithStartPosition(items, idx, if (items.isEmpty()) 0L else Td.prefs.lastPosition.value)
+    }
+
+    /** "Resume": the queue playing now, where it is, else the one kept. */
+    private suspend fun currentOrSaved(): MediaSession.MediaItemsWithStartPosition {
+        val n = player.mediaItemCount
+        if (n == 0) return savedQueue()
+        return MediaSession.MediaItemsWithStartPosition(List(n) { player.getMediaItemAt(it) }, player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition)
+    }
+
+    /** The "Resume" line at the top of Auto's Home: the song playing or kept. */
+    private fun resumeLine(): MediaItem? {
+        player.currentMediaItem?.let { cur ->
+            val md = cur.mediaMetadata
+            return AutoLibrary.resumeItem(this, md.title?.toString().orEmpty().ifEmpty { "Your music" }, md.artist?.toString().orEmpty(), cur.mediaId)
+        }
+        val uris = Td.prefs.lastQueue.value.split('\n').filter { it.isNotBlank() }
+        val u = uris.getOrNull(Td.prefs.lastIndex.value) ?: uris.firstOrNull() ?: return null
+        val s = Td.repo.library.value.byUri[u] ?: com.musicflow.play.online.Remote.parse(u)?.asSong() ?: return null
+        return AutoLibrary.resumeItem(this, s.title, s.artist, s.uri)
+    }
+
+    // ---- In the car ----
+
+    private var carAt = 0L
+
+    /**
+     * Android Auto connected (cable or wireless): the music starts again where it was, once per drive (Settings →
+     * Playback → Android Auto). The car keeps its own volume.
+     */
+    private fun carConnected() {
+        val now = System.currentTimeMillis()
+        val newDrive = now - carAt > 10 * 60_000L
+        carAt = now
+        android.util.Log.i("TdAuto", "car connected, new drive=$newDrive autoplay=${Td.prefs.carAutoPlay.value}")
+        if (!newDrive || !Td.prefs.carAutoPlay.value || player.isPlaying) return
+        scope.launch {
+            delay(1500)
+            if (player.isPlaying) return@launch
+            if (player.mediaItemCount == 0) {
+                val r = savedQueue()
+                if (r.mediaItems.isEmpty()) return@launch
+                player.setMediaItems(r.mediaItems, r.startIndex, r.startPositionMs)
+            }
+            player.prepare()
+            player.play()
         }
     }
 
@@ -757,6 +867,8 @@ class PlaybackService : MediaLibraryService() {
             "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
             "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }
             "covtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.covers(this@PlaybackService) }
+            // Automatic test of what Android Auto sees and does (see AutoSelfTest).
+            "autotest" -> com.musicflow.play.auto.AutoSelfTest.run(this, scope)
             else -> when {
                 // From the "Played lately" widget: that song, then the others of the row.
                 cmd.startsWith("playuri:") -> {
@@ -841,6 +953,13 @@ private class CoverLoader(private val ctx: Context) : androidx.media3.common.uti
         }
         return f
     }
+}
+
+/** The phone's notification: play/pause, previous, next, favorite and shuffle (Android Auto has more buttons). */
+private class PhoneNotification(ctx: Context) : DefaultMediaNotificationProvider(ctx) {
+    override fun getMediaButtons(session: MediaSession, playerCommands: Player.Commands, mediaButtonPreferences: ImmutableList<CommandButton>, showPauseButton: Boolean): ImmutableList<CommandButton> =
+        super.getMediaButtons(session, playerCommands,
+            ImmutableList.copyOf(mediaButtonPreferences.filter { it.sessionCommand?.customAction in setOf("td.fav", "td.shuffle") }), showPauseButton)
 }
 
 /** Where each long track stopped (see [PlaybackService.LONG_MS]). */

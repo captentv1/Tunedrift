@@ -212,6 +212,8 @@ class Prefs(ctx: Context) {
     val seenDevices = Pref("seen_devices", emptySet<String>())
     /** Phone turned face down on a table: pause; turned back up: play again. */
     val flipToPause = Pref("flip_pause", false)
+    /** Android Auto: the music starts again where it was when the phone connects to the car (once per drive). */
+    val carAutoPlay = Pref("car_autoplay", true)
     /** Long tracks (over 10 min: podcasts, mixes, audiobooks) start again where they stopped. */
     val resumeLong = Pref("resume_long", true)
     /** Strict offline: nothing goes on the internet (no streaming, covers, lyrics, updates). */
