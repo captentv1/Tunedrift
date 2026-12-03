@@ -727,17 +727,23 @@ private fun DownloadsSection(m: AppModel) {
     val numbered by p.dlNumberTracks.state.collectAsStateWithLifecycle()
     val lists by p.dlPlaylistsAtOnce.state.collectAsStateWithLifecycle()
     val fmt = com.musicflow.play.online.Formats.of(fmtId)
-    // The Android folder picker: a folder of the phone's storage, inside Music, Download, Podcasts…
+    val dlRoot by p.dlRoot.state.collectAsStateWithLifecycle()
+    // The Android folder picker: any folder, on the phone or on the SD card. Its permission is kept, so the songs can
+    // always be written there, even where Android's media store refuses them.
     val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val id = try { android.provider.DocumentsContract.getTreeDocumentId(uri) } catch (e: Exception) { "" }
-        val path = id.substringAfter(':', "").trim('/')
-        val top = path.substringBefore('/')
-        when {
-            !id.startsWith("primary:") -> m.say("Choose a folder of the phone's own storage (not an SD card)")
-            top !in setOf("Music", "Download", "Podcasts", "Audiobooks", "Recordings") -> m.say("Choose a folder inside Music or Download (Android only lets songs go there)")
-            else -> { p.dlFolder.value = path; m.say("Songs will go to $path") }
-        }
+        val place = com.musicflow.play.media.SongFiles.placeOfTree(uri)
+        if (place == null) { m.say("This folder can't be used: choose another one"); return@rememberLauncherForActivityResult }
+        try {
+            Td.app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (e: Exception) { }
+        p.dlRoot.value = if (place.onCard) place.root else ""
+        p.dlFolder.value = place.folder.ifEmpty { "Tunedrift" }
+        p.dlTree.value = uri.toString()
+        // The library only reads some folders: the new one is added, so the downloads show up.
+        val f = p.folders.value
+        if (f.isNotEmpty() && f.none { (place.folder + "/").startsWith(it, ignoreCase = true) }) p.folders.value = f + (place.folder + "/")
+        m.say("Downloads will go to " + place.folder.ifEmpty { "Tunedrift" })
     }
 
     Panel(title = "Download format") {
@@ -804,7 +810,7 @@ private fun DownloadsSection(m: AppModel) {
     }
 
     Panel(title = "Files and folders") {
-        SettingRow("Folder", folder, Ic.folder, { try { pickFolder.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, trailing = {
+        SettingRow("Folder", folder + "\nAll downloads go to this one folder. Tap to choose another one.", Ic.folder, { try { pickFolder.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, trailing = {
             Btn("Type", { m.prompt = com.musicflow.play.ui.Prompt("Download folder", folder, "Save", "Music/Tunedrift") { p.dlFolder.value = it.trim('/').ifEmpty { "Music/Tunedrift" } } })
         })
         SettingRow("File names", when (naming) { "title-artist" -> "Title - Artist"; "title" -> "Title"; else -> "Artist - Title" }, Ic.edit)
@@ -862,8 +868,37 @@ private fun ShrinkPanel(m: AppModel) {
     var which by remember { mutableStateOf("lossless") }
     val format = com.musicflow.play.online.Formats.of(target)
     val list = remember(lib, target, which) { com.musicflow.play.online.Shrink.candidates(lib.songs, which, format) }
+    val g by com.musicflow.play.media.Gather.state.collectAsStateWithLifecycle()
+    // Where the converted songs go: in their own folder (the original replaced), or all into one chosen folder.
+    var dest by remember { mutableStateOf("same") }
+    var destOpen by remember { mutableStateOf(false) }
+    val pickAll = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val to = com.musicflow.play.media.SongFiles.placeOfTree(uri)
+        if (to == null) { m.say("This folder can't be used: choose another one"); return@rememberLauncherForActivityResult }
+        try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (e: Exception) { }
+        val moving = com.musicflow.play.media.Gather.planKeeping(lib.songs, to).size
+        val conv = com.musicflow.play.online.Shrink.candidates(lib.songs, "all", format).size
+        m.confirm = Confirm("Everything into ${com.musicflow.play.media.SongFiles.label(to)}?",
+            "${plural(moving, "song")} move into this folder, each in its own subfolder (a folder of the same name is merged), " +
+            "then ${plural(conv, "song")} are converted to ${format.label} where they are, the original replaced. " +
+            "Favorites, playlists, lyrics and stats follow each song. The same song twice (any format) is shown in Library → Duplicates.", "Start", false) {
+            com.musicflow.play.media.Gather.start(ctx, uri, lib.songs, keepSubfolders = true, convertTo = format)
+        }
+    }
     Panel(title = "Convert songs on the phone") {
-        Txt("Makes big files smaller, or puts your music in one format (for a car or an old player). A new file is made next to each song, with its info, cover and lyrics.", Type.t2, look.muted, maxLines = 4)
+        Txt("Makes big files smaller, or puts your music in one format (for a car or an old player). The new file replaces the original in the same folder, with its info, cover and lyrics.", Type.t2, look.muted, maxLines = 4)
+        Spacer(Modifier.height(8.dp))
+        Kicker("Where")
+        Box {
+            SettingRow(if (dest == "same") "In the same folder" else "Everything into one folder",
+                if (dest == "same") "Each converted song stays where the original was." else "All your music is converted and moved into a folder you choose, keeping the subfolders.",
+                Ic.folder, { destOpen = true })
+            androidx.compose.material3.DropdownMenu(expanded = destOpen, onDismissRequest = { destOpen = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("In the same folder") }, onClick = { dest = "same"; destOpen = false })
+                androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("Everything into one folder (choose it)") }, onClick = { dest = "all"; destOpen = false })
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Kicker("Into")
         @OptIn(ExperimentalLayoutApi::class)
@@ -884,7 +919,13 @@ private fun ShrinkPanel(m: AppModel) {
         if (list.isEmpty()) Txt("No song to convert: they are all in this format already, or none matches.", Type.t2, look.muted, maxLines = 2)
         else EstimateCard(est, list.size, format)
         Spacer(Modifier.height(8.dp))
-        if (st.running) {
+        if (g.running) {
+            Txt("Moving songs: ${g.done} / ${g.total}" + if (g.current.isNotEmpty()) ": ${g.current}" else "", Type.t2, look.ink, maxLines = 2)
+            Spacer(Modifier.height(6.dp))
+            Btn("Stop", { com.musicflow.play.media.Gather.stop() }, icon = Ic.close)
+        } else if (dest == "all" && !st.running) {
+            Btn("Choose the folder and start", { try { pickAll.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, icon = Ic.folder, kind = BtnKind.Primary)
+        } else if (st.running) {
             Txt("Converting ${st.done + 1} / ${st.total}: ${st.current}", Type.t2, look.ink, maxLines = 2)
             st.secondsLeft?.let { Txt("About ${com.musicflow.play.online.Estimate.time(it)} left (measured on this phone)", Type.t2, look.muted) }
             Spacer(Modifier.height(6.dp))
@@ -899,6 +940,7 @@ private fun ShrinkPanel(m: AppModel) {
         }
         if (st.total > 0 && !st.running) {
             Spacer(Modifier.height(8.dp))
+            if (st.noSpace) Txt("Stopped: the device is almost full. Nothing was lost; free some space and start again.", Type.t2, Color(0xFFE5484D), maxLines = 3)
             Txt("${st.done - st.failed} converted" + (if (st.failed > 0) ", ${st.failed} failed" else "") + (if (st.deleted > 0) ", ${plural(st.deleted, "original")} deleted" else "") + " · %.0f MB saved".format(java.util.Locale.US, st.savedBytes / 1e6), Type.t2, look.muted, maxLines = 2)
         }
         if (st.originals.isNotEmpty() && !st.running) {
@@ -1085,6 +1127,63 @@ private fun StorageSection(m: AppModel) {
                     }
                 }, kind = BtnKind.Ghost)
             })
+        }
+    }
+    // Every song into one folder the person chooses (on the phone or the SD card), with everything attached to it.
+    Panel(title = "All songs in one folder") {
+        val g by com.musicflow.play.media.Gather.state.collectAsStateWithLifecycle()
+        val pickGather = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val to = com.musicflow.play.media.SongFiles.placeOfTree(uri)
+            if (to == null) { m.say("This folder can't be used: choose another one"); return@rememberLauncherForActivityResult }
+            try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (e: Exception) { }
+            val n = com.musicflow.play.media.Gather.toMove(lib.songs, to).size
+            val where = com.musicflow.play.media.SongFiles.label(to)
+            if (n == 0) m.say("All the songs are already in $where")
+            else m.confirm = Confirm("Move ${plural(n, "song")} to $where?",
+                "Favorites, stars, plays, playlists, lyrics and stats stay with each song. A song that can't be moved stays where it is.", "Move", false) {
+                com.musicflow.play.media.Gather.start(ctx, uri, lib.songs)
+            }
+        }
+        // Converted songs an older version put on the phone instead of the SD card: back to their own folders.
+        val pickBack = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val to = com.musicflow.play.media.SongFiles.placeOfTree(uri)
+            if (to == null || !to.onCard) { m.say("Choose the folder where your music was before"); return@rememberLauncherForActivityResult }
+            try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (e: Exception) { }
+            // One place for everything: the downloads go there too.
+            Td.prefs.dlRoot.value = to.root
+            Td.prefs.dlFolder.value = to.folder.ifEmpty { "Tunedrift" }
+            Td.prefs.dlTree.value = uri.toString()
+            val fallback = if (to.folder.isEmpty()) com.musicflow.play.media.SongFiles.place(to.root, "Tunedrift") else to
+            val plan = com.musicflow.play.media.Gather.backPlan(lib.songs, fallback)
+            val own = plan.count { it.second != fallback }
+            if (plan.isEmpty()) m.say("Nothing to put back: downloads will now go to ${fallback.folder}")
+            else m.confirm = Confirm("Put ${plural(plan.size, "song")} back in their folder?",
+                "$own go back to their own folder" + (if (plan.size > own) ", ${plan.size - own} (folder not found) go to ${fallback.folder}" else "") +
+                    ". Then the empty folders the app left behind are removed. Favorites, playlists, lyrics and stats stay with each song. New downloads go there too.", "Put back", false) {
+                com.musicflow.play.media.Gather.putBack(ctx, uri, plan)
+            }
+        }
+        Txt("Moves all your songs into one folder you choose. Nothing is lost: favorites, playlists, lyrics and stats follow the songs. The same file already there is not copied twice.", Type.t2, look.muted, maxLines = 4)
+        Spacer(Modifier.height(10.dp))
+        if (g.running) {
+            SettingRow("Moving songs: ${g.done} / ${g.total}", g.current.ifEmpty { g.folder }, Ic.folder, trailing = {
+                Btn("Stop", { com.musicflow.play.media.Gather.stop() }, icon = Ic.close)
+            })
+        } else {
+            Btn("Choose the folder", { try { pickGather.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, icon = Ic.folder, kind = BtnKind.Primary)
+            Spacer(Modifier.height(10.dp))
+            Txt("Songs converted by an older version ended up in another place than their original? Choose the folder where your music was: each song goes back to its own folder, and the empty folders the app left are removed.", Type.t2, look.muted, maxLines = 5)
+            Spacer(Modifier.height(6.dp))
+            Btn("Put converted songs back", { try { pickBack.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, icon = Ic.refresh)
+            if (g.total > 0) {
+                Spacer(Modifier.height(6.dp))
+                Txt("Last time: ${plural(g.moved, "song")} moved to ${g.folder}" + (if (g.failed > 0) ", ${plural(g.failed, "song")} could not be moved (they stay where they were)." else ".") +
+                    (if (g.merged > 0) " ${plural(g.merged, "file")} already there: not copied twice." else "") +
+                    (if (g.dups > 0) " ${plural(g.dups, "song")} found twice in the folder: check them in Library → Duplicates." else ""), Type.t2, look.muted, maxLines = 4)
+                if (g.noSpace) Txt("Stopped: the device is almost full. Nothing was lost; free some space and start again.", Type.t2, Color(0xFFE5484D), maxLines = 3)
+            }
         }
     }
     // By hand: the person checks and chooses (as in the first versions). Automatic: a setting apart, below.

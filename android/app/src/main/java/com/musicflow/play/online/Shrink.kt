@@ -48,6 +48,8 @@ object Shrink {
         val askDelete: Boolean = false,
         /** Originals deleted by themselves after converting. */
         val deleted: Int = 0,
+        /** Stopped because the device was almost full (it never fills it). */
+        val noSpace: Boolean = false,
     ) {
         /** Seconds left, from the real speed of this phone (null until one song is done). */
         val secondsLeft: Long? get() {
@@ -101,11 +103,19 @@ object Shrink {
                     launch {
                         while (isActive) {
                             val s = songs.getOrNull(next.getAndIncrement()) ?: break
+                            // Never fills the device: the work files (about twice the song) and the new file must
+                            // fit, with some space always left free. Otherwise everything stops, nothing is lost.
+                            val dir = File(s.path).parent.orEmpty()
+                            if (!com.musicflow.play.media.SongFiles.roomFor(ctx.cacheDir.path, s.size * 3) ||
+                                (dir.isNotEmpty() && !com.musicflow.play.media.SongFiles.roomFor(dir, s.size))) {
+                                _state.update { it.copy(noSpace = true) }
+                                break
+                            }
                             _state.update { it.copy(current = s.title) }
                             val twin = made[s.path.substringBeforeLast('.').lowercase()]
                             val r = try { if (twin != null) reuse(ctx, s, twin) else one(ctx, s, format) } catch (e: Throwable) { Done(-1L, false) }
                             // Only an original whose new file was checked can be deleted: right away when the app may.
-                            val gone = r.checked && Td.prefs.shrinkDeleteOriginal.value && deleteNow(ctx, s.uri)
+                            val gone = r.checked && Td.prefs.shrinkDeleteOriginal.value && deleteNow(ctx, s)
                             if (r.checked && !gone) keepForLater(s.uri)
                             _state.update { st -> st.copy(
                                 done = st.done + 1,
@@ -125,8 +135,12 @@ object Shrink {
     }
 
     /** Deleted without asking (the app's own downloads, older Android). False: Android must ask the person. */
-    private fun deleteNow(ctx: Context, uri: String): Boolean =
-        try { ctx.contentResolver.delete(android.net.Uri.parse(uri), null, null) > 0 } catch (e: Throwable) { false }
+    private fun deleteNow(ctx: Context, s: Song): Boolean =
+        (try { ctx.contentResolver.delete(android.net.Uri.parse(s.uri), null, null) > 0 } catch (e: Throwable) { false }) ||
+            // With access to all files, the file itself is deleted (Android would otherwise ask, and both stay meanwhile).
+            (com.musicflow.play.media.SongFiles.direct() && s.path.startsWith("/") && try {
+                File(s.path).delete().also { if (it) com.musicflow.play.media.SongFiles.scan(ctx, s.path, null) }
+            } catch (e: Throwable) { false })
 
     private val saveLock = Any()
     private fun keepForLater(uri: String) = synchronized(saveLock) { Td.prefs.shrinkToDelete.value = Td.prefs.shrinkToDelete.value + uri }
@@ -186,18 +200,6 @@ object Shrink {
         }
     } catch (e: Throwable) { false }
 
-    /** The address of [name] in [folder], when that file already exists. */
-    private fun existing(ctx: Context, folder: String, name: String, path: String): String? = try {
-        val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        @Suppress("DEPRECATION")
-        val q: Pair<String, Array<String>> = if (Build.VERSION.SDK_INT >= 29)
-            "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} = ?" to arrayOf(name, "$folder/")
-        else "${MediaStore.Audio.Media.DATA} = ?" to arrayOf(path)
-        ctx.contentResolver.query(base, arrayOf(MediaStore.Audio.Media._ID), q.first, q.second, null)?.use { c ->
-            if (c.moveToFirst()) android.content.ContentUris.withAppendedId(base, c.getLong(0)).toString() else null
-        }
-    } catch (e: Throwable) { null }
-
     /** The length of a local file, read from the file itself. */
     private fun lengthMs(f: File): Long = try {
         val mmr = android.media.MediaMetadataRetriever()
@@ -211,11 +213,10 @@ object Shrink {
         val src = File(ctx.cacheDir, "shrink-src-${s.id}.$ext")
         val dst = File(ctx.cacheDir, "shrink-out-${s.id}.${format.ext}")
         val name = File(s.path).nameWithoutExtension + "." + format.ext
-        @Suppress("DEPRECATION")
-        val root = Environment.getExternalStorageDirectory().absolutePath
-        val folder = File(s.path).parent.orEmpty().removePrefix(root).trim('/').ifEmpty { "Music" }
+        // Always next to the original, in its own folder (on the phone or on the SD card), never somewhere else.
+        val dir = File(s.path).parent.orEmpty()
         // A file of this name is already there (converted before): checked and used, never a "name (1)" copy.
-        existing(ctx, folder, name, File(File(s.path).parentFile, name).path)?.let { u ->
+        com.musicflow.play.media.SongFiles.uriOfPath(ctx, File(dir, name).path)?.let { u ->
             val r = reuse(ctx, s, u)
             if (r.checked) return r
         }
@@ -236,28 +237,11 @@ object Shrink {
                     (try { tag?.firstArtwork?.binaryData } catch (e: Exception) { null })
                         ?: try { kotlinx.coroutines.runBlocking { com.musicflow.play.media.Covers.bytes(ctx, s.title, s.artist, s.album, (s.durationMs / 1000).toInt()) } } catch (e: Throwable) { null }))
             } catch (e: Throwable) { }
-            val newUri: android.net.Uri?
-            if (Build.VERSION.SDK_INT >= 29) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Audio.Media.MIME_TYPE, format.mime)
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, "$folder/")
-                    put(MediaStore.Audio.Media.IS_PENDING, 1)
-                }
-                val uri = ctx.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: return Done(-1, false)
-                ctx.contentResolver.openOutputStream(uri)!!.use { o -> dst.inputStream().use { it.copyTo(o) } }
-                ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
-                // The same form of address as the library (content://media/external/audio/media/ID).
-                newUri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, android.content.ContentUris.parseId(uri))
-            } else {
-                val f = File(File(s.path).parentFile, name)
-                dst.copyTo(f, overwrite = false)
-                val latch = java.util.concurrent.CountDownLatch(1)
-                var found: android.net.Uri? = null
-                android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf(format.mime)) { _, u -> found = u; latch.countDown() }
-                latch.await(20, java.util.concurrent.TimeUnit.SECONDS)
-                newUri = found?.let { u -> try { android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, android.content.ContentUris.parseId(u)) } catch (e: Throwable) { null } }
-            }
+            // Written in the same folder as the original; when Android refuses that folder, nothing is written
+            // anywhere else and the original stays as it is.
+            val written = if (dir.isEmpty()) null else com.musicflow.play.media.SongFiles.writeFile(ctx, dst, com.musicflow.play.media.SongFiles.placeOf(dir),
+                name, format.mime, com.musicflow.play.media.SongFiles.treeFor(ctx, dir))
+            val newUri: android.net.Uri? = written?.takeIf { it.startsWith("content://") }?.let { android.net.Uri.parse(it) }
             val saved = (src.length() - dst.length()).coerceAtLeast(0)
             // Checked before anything moves: otherwise the original stays as it is, with everything attached to it.
             val ok = newUri != null && check(ctx, newUri, dst.length(), sourceMs)

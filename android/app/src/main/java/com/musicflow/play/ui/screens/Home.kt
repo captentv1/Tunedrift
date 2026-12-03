@@ -103,6 +103,8 @@ fun HomeScreen(m: AppModel) {
                     if (lib.addedThisMonth.isNotEmpty()) item { com.musicflow.play.ui.Chip("Added this month · ${lib.addedThisMonth.size}", false, { m.go(Route.Smart("month")) }, icon = Ic.plus) }
                     // Always there: the duplicates can be checked by hand at any time.
                     item { com.musicflow.play.ui.Chip(if (lib.duplicates.isEmpty()) "Duplicates" else "Duplicates · ${lib.duplicates.size}", false, { m.go(Route.Duplicates) }, icon = Ic.album) }
+                    // All the songs into one folder (Settings → Storage).
+                    item { com.musicflow.play.ui.Chip("One folder", false, { m.go(Route.Settings("storage")) }, icon = Ic.folder) }
                 }
             }
         }

@@ -45,7 +45,7 @@ object Diagnostic {
     fun partial(ctx: Context): List<File> {
         val busy = Online.queue.value.any { it.state == "working" } || Shrink.state.value.running
         if (busy) return emptyList()
-        return ctx.cacheDir.listFiles()?.filter { f -> f.isFile && listOf("dl-", "remux-", "shrink-", "convtest").any { f.name.startsWith(it) } }.orEmpty()
+        return ctx.cacheDir.listFiles()?.filter { f -> f.isFile && System.currentTimeMillis() - f.lastModified() > 10 * 60_000L && listOf("dl-", "remux-", "repair-", "shrink-", "convtest").any { f.name.startsWith(it) } }.orEmpty()
     }
 
     /** Deletes them; returns the bytes freed. */
