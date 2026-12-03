@@ -47,6 +47,7 @@
   stopped instead of starting again.
 - **Settings → Storage → Old versions of the app**: the APKs of old versions and their size, deleted in one tap.
   The update file is also deleted by itself once the new version is installed.
+
 ## 2.9.0.1 — 2026-12-03 (Android)
 
 - Emulator test of "Replace covers and info": the test song is read from the database when the player was just
