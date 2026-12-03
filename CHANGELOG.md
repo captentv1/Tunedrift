@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.14.3.0 — 2026-12-03 (Android)
+
+- **Conversion au même endroit** : un morceau converti (FLAC, WAV, Opus…) remplace l'original **dans le même
+  dossier**, aussi sur la carte SD. Avant, les morceaux de la carte SD partaient sur le stockage interne. Si Android
+  refuse d'écrire dans ce dossier, rien n'est écrit ailleurs : l'original reste tel quel.
+- **Remettre sur la carte SD** (Réglages → Storage → « Put back on the SD card ») : tu choisis la carte SD, et
+  chaque morceau converti qui était parti sur l'interne retourne dans son dossier d'origine (retrouvé tout seul).
+  Ceux dont le dossier est introuvable vont dans le dossier choisi. Les dossiers vides laissés sur l'interne sont
+  effacés. Favoris, playlists, paroles et statistiques suivent chaque morceau.
+- **Toutes les musiques dans un seul dossier** (Réglages → Storage → « Choose the folder », ou la puce « One folder »
+  de l'accueil) : tu choisis un dossier, sur le téléphone ou la carte SD, et tous les morceaux y vont, sans rien
+  perdre.
+- **Où vont les téléchargements** (Réglages → Downloads → Folder) : tu peux maintenant choisir n'importe quel
+  dossier, aussi sur la carte SD. L'appli garde la permission pour toujours y écrire.
+- L'appli elle-même peut être déplacée sur la carte SD dans les réglages d'Android (si le téléphone le permet).
+
 ## 2.14.2.3 — 2026-12-03 (Android)
 
 - **Vérifier les doublons soi-même** (Réglages → Storage → « Check for duplicates », ou la puce « Duplicates » de

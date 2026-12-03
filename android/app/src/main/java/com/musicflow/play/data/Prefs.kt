@@ -112,6 +112,10 @@ class Prefs(ctx: Context) {
     /** See Formats in online/Convert.kt: m4a, opus (originals), mp3-320/256/192/128, aac-256, flac, alac, wav. */
     val dlFormat = Pref("dl_format", "m4a")
     val dlFolder = Pref("dl_folder", "Music/Tunedrift")
+    /** The storage of the download folder: "" (the phone) or an SD card's root, like /storage/1A2B-3C4D. */
+    val dlRoot = Pref("dl_root", "")
+    /** The download folder as chosen in Android's folder picker (its permission is kept): used when nothing else may write there. */
+    val dlTree = Pref("dl_tree", "")
     /** Lyrics written into the file. */
     val dlLyrics = Pref("dl_lyrics", true)
     /** Lyrics also saved as a .lrc file next to the song (other players read it). */
