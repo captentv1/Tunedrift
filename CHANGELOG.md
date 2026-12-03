@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.14.2.2 — 2026-12-03 (Android)
+
+- **Connexion Spotify** : la page de connexion ne reste plus noire. L'appli se présente maintenant comme le Chrome
+  du téléphone, ce que Spotify attend.
+- **Connexion YouTube (Google)** : Google n'affiche plus « Impossible de vous connecter, ce navigateur n'est
+  peut-être pas sécurisé ». L'appli ne dit plus à Google qu'elle est une page intégrée.
+- La page de connexion s'ouvre en plein écran : la barre de lecture et les onglets ne cachent plus ses boutons.
+- Si une page reste blanche ou refuse quand même, un bouton **Other view** la recharge autrement (en un toucher).
+
 ## 2.14.2.1 — 2026-12-03 (Android)
 
 - **Doublons effacés tout seuls** : les copies d'un même fichier (même nom, même type, même durée, par exemple

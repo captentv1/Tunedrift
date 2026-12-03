@@ -519,6 +519,13 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf("") }
     var web by remember { mutableStateOf<android.webkit.WebView?>(null) }
+    // First a phone Chrome's identity (what the sign-in pages expect from a phone); "Other view" switches to the
+    // computer one ([ua]) and back, in case a page stays blank or refuses.
+    var computer by remember { mutableStateOf(false) }
+    fun uaNow(w: android.webkit.WebView) = if (computer) ua else phoneChromeUa(w)
+    // Over the whole screen (above the player bar and the tabs), so the page's buttons are never hidden.
+    androidx.compose.ui.window.Dialog(onDismissRequest = { onDone(false) },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(title, Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
@@ -529,6 +536,13 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                 Type.t2, androidx.compose.ui.graphics.Color(0xFFB3B3B3), maxLines = 3)
             if (failed.isNotEmpty()) Btn("Try again", { failed = ""; loading = true; web?.loadUrl(url) }, icon = Ic.refresh)
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt("Blank page or refused? Try the other view.", Type.t2, androidx.compose.ui.graphics.Color(0xFFB3B3B3), Modifier.weight(1f), maxLines = 2)
+            Btn(if (computer) "Phone view" else "Other view", {
+                computer = !computer
+                web?.let { w -> w.settings.userAgentString = uaNow(w); failed = ""; loading = true; w.loadUrl(url) }
+            }, icon = Ic.refresh)
+        }
         androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             android.webkit.WebView(ctx).apply {
                 web = this
@@ -536,7 +550,13 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
-                settings.userAgentString = ua
+                settings.userAgentString = uaNow(this)
+                // Google refuses its sign-in when the page says which app it is in (the "X-Requested-With" header):
+                // the app no longer sends it.
+                try {
+                    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST))
+                        androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
+                } catch (e: Throwable) { }
                 val cm = android.webkit.CookieManager.getInstance()
                 cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(this, true)
                 var finished = false
@@ -560,4 +580,16 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
             }
         }, onRelease = { web = null; it.stopLoading(); it.destroy() })
     }
+    }
+}
+
+/**
+ * The identity of Chrome on a phone, with this phone's own Chrome version: no "wv" (which tells sites it is an app's
+ * web view, refused by Google's sign-in) and the same system and version as what the web view tells sites otherwise
+ * (a computer's identity on a phone does not match it, and Google and Spotify then refuse or show a blank page).
+ */
+private fun phoneChromeUa(w: android.webkit.WebView): String {
+    val def = try { android.webkit.WebSettings.getDefaultUserAgent(w.context) } catch (e: Exception) { w.settings.userAgentString.orEmpty() }
+    val major = Regex("Chrome/(\\d+)").find(def)?.groupValues?.get(1) ?: "131"
+    return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Mobile Safari/537.36"
 }
