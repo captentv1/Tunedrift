@@ -596,7 +596,7 @@ private fun LibrarySection(m: AppModel) {
         val rsrc by p.replaceSource.state.collectAsStateWithLifecycle()
         val fields by p.replaceFields.state.collectAsStateWithLifecycle()
         val fallback by p.replaceFallback.state.collectAsStateWithLifecycle()
-        Txt("Every song gets the cover of the place you choose, even if it already has one, and its fields (album, album artist, year, genre, track number…) are filled from there. Only the same song is used (title, artist and length).", Type.t2, look.muted, maxLines = 5)
+        Txt("Every song gets the cover of the place you choose, even if it already has one, and its fields (album, album artist, year, genre, track number…) are filled from there. Only the same song is used (same title and artist; the length may differ a little for songs taken from videos).", Type.t2, look.muted, maxLines = 5)
         SettingRow("Take them from", com.musicflow.play.media.CoverSources.label(rsrc) + com.musicflow.play.media.CoverSources.whyNot(rsrc).let { if (it.isEmpty()) "" else " · $it" }, Ic.album)
         FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (id in com.musicflow.play.media.CoverSources.ALL) {
