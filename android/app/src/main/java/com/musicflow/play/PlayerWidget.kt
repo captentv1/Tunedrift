@@ -46,7 +46,8 @@ open class PlayerWidget : AppWidgetProvider() {
         const val EXTRA_ACTION = "widget_action"
         private const val DEFAULT_ACCENT = 0xFF8B6CFF.toInt()
 
-        private class Kind(val cls: Class<*>, val layout: Int, val coverDp: Int, val fullCover: Boolean = false)
+        /** list: the playlist (by its source) that a four-tile widget shows instead of the songs played lately. */
+        private class Kind(val cls: Class<*>, val layout: Int, val coverDp: Int, val fullCover: Boolean = false, val list: String = "")
 
         private val KINDS = listOf(
             Kind(PlayerWidget::class.java, R.layout.widget_player, 46),
@@ -58,6 +59,8 @@ open class PlayerWidget : AppWidgetProvider() {
             Kind(WidgetLyrics::class.java, R.layout.widget_lyrics, 34),
             Kind(WidgetRecent::class.java, R.layout.widget_recent, 0),
             Kind(WidgetLists::class.java, R.layout.widget_lists, 0),
+            Kind(WidgetLater::class.java, R.layout.widget_recent, 0, list = com.musicflow.play.data.Repo.LATER),
+            Kind(WidgetReleases::class.java, R.layout.widget_recent, 0, list = com.musicflow.play.online.Releases.SOURCE),
         )
 
         /** Lyrics of the song playing, for the lyrics widget (read only when that widget is on the home screen). */
@@ -262,19 +265,28 @@ open class PlayerWidget : AppWidgetProvider() {
 
             // Played lately and playlists: four covers, a tap plays.
             val px = (64 * density).toInt().coerceIn(96, 220)
+            // Played lately, Listen later and New releases: four songs, a tap plays from that one.
             if (k.layout == R.layout.widget_recent) {
-                val recent = try { Td.repo.library.value.recentlyPlayed.take(4) } catch (e: Exception) { emptyList() }
+                val list = if (k.list.isEmpty()) null else try { Td.repo.playlists.value.firstOrNull { it.row.source == k.list } } catch (e: Exception) { null }
+                val entries = if (k.list.isEmpty()) (try { Td.repo.library.value.recentlyPlayed.take(4) } catch (e: Exception) { emptyList() }).map { com.musicflow.play.data.Entry(it) }
+                    else list?.entries.orEmpty().take(4)
                 listOf(R.id.w_r1, R.id.w_r2, R.id.w_r3, R.id.w_r4).forEachIndexed { n, box ->
-                    val s = recent.getOrNull(n)
+                    val e = entries.getOrNull(n)
                     val img = listOf(R.id.w_r1_img, R.id.w_r2_img, R.id.w_r3_img, R.id.w_r4_img)[n]
                     val txt = listOf(R.id.w_r1_txt, R.id.w_r2_txt, R.id.w_r3_txt, R.id.w_r4_txt)[n]
-                    v.setViewVisibility(box, if (s != null) View.VISIBLE else View.INVISIBLE)
-                    if (s == null) return@forEachIndexed
+                    v.setViewVisibility(box, if (e != null) View.VISIBLE else View.INVISIBLE)
+                    if (e == null) return@forEachIndexed
+                    val s = e.song
                     v.setTextViewText(txt, s.title)
-                    tileCover(context, s, px)?.let { v.setImageViewBitmap(img, it) }
-                    v.setOnClickPendingIntent(box, cmd("playuri:" + s.uri, 30 + n))
+                    tileCover(context, s, px, e.remote?.cover.orEmpty())?.let { v.setImageViewBitmap(img, it) }
+                    val code = 30 + n + (if (k.list.isEmpty()) 0 else if (list?.row?.source == com.musicflow.play.data.Repo.LATER) 50 else 60)
+                    v.setOnClickPendingIntent(box, if (list != null) cmd("playat:" + list.id + ":" + n, code) else cmd("playuri:" + s.uri, code))
                 }
-                if (recent.isEmpty()) v.setTextViewText(R.id.w_kicker, "PLAYED LATELY · NOTHING YET")
+                v.setTextViewText(R.id.w_kicker, when (k.list) {
+                    com.musicflow.play.data.Repo.LATER -> if (entries.isEmpty()) "LISTEN LATER · NOTHING YET" else "LISTEN LATER"
+                    com.musicflow.play.online.Releases.SOURCE -> if (entries.isEmpty()) "NEW RELEASES · NOTHING YET" else "NEW RELEASES"
+                    else -> if (entries.isEmpty()) "PLAYED LATELY · NOTHING YET" else "PLAYED LATELY"
+                })
             }
             if (k.layout == R.layout.widget_lists) {
                 val lists = try { Td.repo.playlists.value.filter { it.songs.isNotEmpty() }.take(4) } catch (e: Exception) { emptyList() }
@@ -294,9 +306,14 @@ open class PlayerWidget : AppWidgetProvider() {
         }
 
         /** A small rounded cover for the tiles of the widgets (read from the cache, else from the file). */
-        private fun tileCover(context: Context, s: com.musicflow.play.data.Song, px: Int): Bitmap? {
-            val b = com.musicflow.play.media.Artwork.cached(s.uri, 160)
-                ?: try { kotlinx.coroutines.runBlocking { com.musicflow.play.media.Artwork.load(context.applicationContext, s.uri, s.path, 160, web = false) } } catch (e: Exception) { null }
+        private fun tileCover(context: Context, s: com.musicflow.play.data.Song, px: Int, web: String = ""): Bitmap? {
+            val art = com.musicflow.play.media.Artwork
+            val b = art.cached(s.uri, 160)
+                ?: try { kotlinx.coroutines.runBlocking {
+                    // A song of the phone: its picture; a song online (Listen later, New releases): its cover from the web.
+                    if (web.isNotEmpty()) art.forStream(context.applicationContext, web, s.title, s.artist, "", 160)
+                    else art.load(context.applicationContext, s.uri, s.path, 160, web = false)
+                } } catch (e: Exception) { null }
                 ?: return null
             return rounded(b, px, px * 0.16f, "t" + s.uri.hashCode())
         }
@@ -404,6 +421,16 @@ class WidgetLyrics : AppWidgetProvider() {
 }
 
 class WidgetRecent : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
+}
+
+class WidgetLater : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
+}
+
+class WidgetReleases : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = PlayerWidget.draw(context)
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = PlayerWidget.draw(context)
 }

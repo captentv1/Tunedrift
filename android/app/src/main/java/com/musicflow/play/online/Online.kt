@@ -742,6 +742,30 @@ object Online {
     }
 
     /** Wi-Fi only: true while the phone is on mobile data (or a metered hotspot). */
+    /** On mobile data (or any network that counts what it sends). */
+    fun onMobileData(ctx: Context = Td.app): Boolean = try {
+        (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
+    } catch (e: Exception) { false }
+
+    /**
+     * A song of an imported playlist heard [Td.prefs.keepStreamed] times from the internet: downloaded by itself on
+     * Wi-Fi (kept waiting for Wi-Fi otherwise), and the file takes its place in the playlists.
+     */
+    fun keepIfLiked(uri: String, plays: Int) {
+        val keep = Td.prefs.keepStreamed.value
+        if (!supported || keep <= 0 || plays < keep || !Remote.isRemote(uri)) return
+        if (onMobileData()) { Td.prefs.keepPending.value = Td.prefs.keepPending.value + uri; return }
+        Remote.parse(uri)?.let { download(listOf(it.toOnline())) }
+    }
+
+    /** On Wi-Fi again (the app opens): the songs to keep that waited are downloaded. */
+    fun keepWaiting() {
+        val waiting = Td.prefs.keepPending.value
+        if (!supported || waiting.isEmpty() || onMobileData()) return
+        Td.prefs.keepPending.value = emptySet()
+        download(waiting.mapNotNull { Remote.parse(it)?.toOnline() })
+    }
+
     private fun mustWaitForWifi(ctx: Context): Boolean {
         if (!Td.prefs.dlWifiOnly.value) return false
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager

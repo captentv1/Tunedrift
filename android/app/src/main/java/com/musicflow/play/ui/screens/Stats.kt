@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musicflow.play.Td
+import kotlinx.coroutines.launch
 import com.musicflow.play.data.PlayLog
 import com.musicflow.play.data.Song
 import com.musicflow.play.media.Tags
@@ -171,7 +172,12 @@ fun DuplicatesScreen(m: AppModel) {
         item {
             Btn("Keep the best of each, delete the others", {
                 val extra = groups.flatMap { it.drop(1) }
-                m.confirm = Confirm("Delete ${plural(extra.size, "file")}?", "The best copy of each song stays.", "Delete", true) { deleteSongs(m, ctx, extra) }
+                m.confirm = Confirm("Delete ${plural(extra.size, "file")}?", "The best copy of each song stays (lossless first, then the highest quality). It takes their place in your playlists, with their favorites, stars and plays.", "Delete", true) {
+                    m.scope.launch {
+                        for (g in groups) Td.repo.mergeDuplicates(g.first().uri, g.drop(1).map { it.uri })
+                        deleteSongs(m, ctx, extra)
+                    }
+                }
             }, Modifier.padding(bottom = 10.dp), icon = Ic.trash, kind = BtnKind.Primary)
         }
         for (g in groups) {
@@ -182,7 +188,9 @@ fun DuplicatesScreen(m: AppModel) {
                     sub = (if (i == 0) "Best · " else "") + "${s.ext.uppercase()} · $kbps kbps · ${s.folder}",
                     trailing = {
                         if (i > 0) Txt("Delete", Type.button, look.p.err, Modifier.clip(RoundedCornerShape(8.dp)).press({
-                            m.confirm = Confirm("Delete this copy?", s.path, "Delete", true) { deleteSongs(m, ctx, listOf(s)) }
+                            m.confirm = Confirm("Delete this copy?", s.path, "Delete", true) {
+                                m.scope.launch { Td.repo.mergeDuplicates(g.first().uri, listOf(s.uri)); deleteSongs(m, ctx, listOf(s)) }
+                            }
                         }).padding(6.dp))
                         else Txt(fmtTime(s.durationMs), Type.t2, look.muted)
                     })
@@ -197,5 +205,71 @@ private fun deleteSongs(m: AppModel, ctx: android.content.Context, songs: List<S
     else {
         for (s in songs) try { ctx.contentResolver.delete(Uri.parse(s.uri), null, null); java.io.File(s.path).delete() } catch (e: Exception) { }
         Td.repo.scanNow()
+    }
+}
+
+/** What the library misses, counted song by song. */
+private data class Health(
+    val checked: Int = 0, val total: Int = 0,
+    val noCover: List<Song> = emptyList(), val noLyrics: List<Song> = emptyList(),
+    val noAlbum: List<Song> = emptyList(), val noInfo: List<Song> = emptyList(), val broken: List<Song> = emptyList(),
+)
+
+/**
+ * Library check-up (Home → Library check-up): how many songs have no cover, no lyrics, no album, missing info
+ * (year, genre, track number), how many duplicates and broken files, with a button to fix each, or everything.
+ */
+@Composable
+fun HealthScreen(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val fix by com.musicflow.play.media.LibraryFix.state.collectAsStateWithLifecycle()
+    var h by remember { mutableStateOf(Health()) }
+    LaunchedEffect(lib.songs.size, fix.running) {
+        if (fix.running) return@LaunchedEffect
+        val songs = lib.songs.filter { it.path.isNotEmpty() }
+        h = Health(total = songs.size)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val noCover = ArrayList<Song>(); val noLyrics = ArrayList<Song>()
+            for ((i, s) in songs.withIndex()) {
+                if (!com.musicflow.play.media.Artwork.hasOwnCover(ctx, s.uri, s.path)) noCover.add(s)
+                if (com.musicflow.play.media.LyricsStore.local(ctx, s) == null) noLyrics.add(s)
+                if (i % 25 == 0 || i == songs.lastIndex) h = h.copy(checked = i + 1, noCover = noCover.toList(), noLyrics = noLyrics.toList())
+            }
+        }
+        h = h.copy(checked = songs.size,
+            noAlbum = songs.filter { it.album.isBlank() || it.album.equals("<unknown>", true) },
+            noInfo = songs.filter { it.year <= 0 || it.genre.isBlank() || it.trackNo <= 0 },
+            broken = songs.filter { it.durationMs <= 0 || (it.size in 1 until 60_000) })
+    }
+    fun run(task: com.musicflow.play.media.LibraryFix.Task, songs: List<Song>) {
+        if (songs.isEmpty()) return
+        com.musicflow.play.media.LibraryFix.start(ctx, task, songs); m.say(task.label + "…")
+    }
+    val done = h.checked >= h.total
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
+        item {
+            Head("Library", "Check-up", if (!done) "Checking ${h.checked} of ${h.total} songs…" else "${plural(h.total, "song")} checked")
+            if (fix.running) Txt("${fix.task?.label ?: "Fixing"}: ${fix.done} / ${fix.total}", Type.t1, look.accent, Modifier.padding(bottom = 8.dp))
+            else if (done) Btn("Fix everything (covers, info, lyrics)", { run(com.musicflow.play.media.LibraryFix.Task.CHECK_ALL, lib.songs) },
+                Modifier.padding(bottom = 10.dp), icon = Ic.refresh, kind = BtnKind.Primary)
+        }
+        fun row(title: String, sub: String, n: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, action: String?, onFix: () -> Unit) = item(key = title) {
+            com.musicflow.play.ui.SettingRow(title, if (n == 0) "All good" else sub, if (n == 0) Ic.check else icon, trailing = {
+                Txt(if (n == 0) "✓" else "$n", Type.t1, if (n == 0) look.accent else look.p.err)
+                if (n > 0 && action != null && !fix.running) Btn(action, onFix, kind = BtnKind.Ghost)
+            })
+        }
+        row("Without a cover", "Songs whose file has no picture", h.noCover.size, Ic.album, "Add") { run(com.musicflow.play.media.LibraryFix.Task.MISSING_COVERS, h.noCover) }
+        row("Without lyrics", "No lyrics saved, in a .lrc file or in the file", h.noLyrics.size, Ic.lyrics, "Find") { run(com.musicflow.play.media.LibraryFix.Task.LYRICS, h.noLyrics) }
+        row("Without an album", "The album name is missing", h.noAlbum.size, Ic.album, "Fix") { run(com.musicflow.play.media.LibraryFix.Task.CHECK_ALL, h.noAlbum) }
+        row("Missing info", "Year, genre or track number missing", h.noInfo.size, Ic.info, "Fix") { run(com.musicflow.play.media.LibraryFix.Task.CHECK_ALL, h.noInfo) }
+        row("Duplicates", "Songs that are there more than once", lib.duplicates.size, Ic.album, "See") { m.go(Route.Duplicates) }
+        row("Broken files", "No length, or a file far too small", h.broken.size, Ic.close,
+            if (com.musicflow.play.online.Online.supported) "Download again" else null) {
+            h.broken.forEach { com.musicflow.play.online.Online.repair(it) }
+            m.say("The songs downloaded by Tunedrift are downloaded again")
+        }
     }
 }

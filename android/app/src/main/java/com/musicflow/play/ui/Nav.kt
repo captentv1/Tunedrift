@@ -27,6 +27,8 @@ sealed interface Route {
     data class Genre(val name: String) : Route
     data object Stats : Route
     data object Duplicates : Route
+    /** What the library misses: covers, info, lyrics, duplicates, broken files, with "Fix everything". */
+    data object Health : Route
     /** Online (Deezer catalog): popular now, genres, followed artists, discoveries. */
     data object Explore : Route
     data class WebArtist(val id: Long, val name: String = "") : Route

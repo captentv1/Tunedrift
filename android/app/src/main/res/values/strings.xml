@@ -8,6 +8,8 @@
     <string name="widget_now_desc">Cover: a big cover in the colors of the song, progress and controls</string>
     <string name="widget_lyrics_desc">Lyrics: the line being sung and the next one, in the colors of the song</string>
     <string name="widget_recent_desc">Played lately: the last four songs, one tap plays one</string>
+    <string name="widget_later_desc">Listen later: the songs kept for later, one tap plays from that one</string>
+    <string name="widget_releases_desc">New releases: the latest songs of your artists, one tap plays from that one</string>
     <string name="widget_lists_desc">Playlists: four of your playlists, one tap plays one</string>
     <string name="widget_shortcuts_desc">Shortcuts: shuffle everything, favorites, most played, recently added</string>
     <string name="share_label">Download with Tunedrift</string>

@@ -75,7 +75,8 @@ class Library(val songs: List<Song>) {
         songs.groupBy { fold(it.title).replace(Regex("[^\\p{L}\\p{N}]"), "") + "|" + fold(it.mainArtist).replace(Regex("[^\\p{L}\\p{N}]"), "") }
             .values.flatMap { g -> g.groupBy { it.durationMs / 4000 }.values }
             .filter { it.size > 1 }
-            .map { g -> g.sortedByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size } }
+            // The best first: lossless (FLAC, WAV, ALAC), then the highest bitrate.
+            .map { g -> g.sortedWith(compareByDescending<Song> { it.ext in setOf("flac", "wav", "alac", "aiff") }.thenByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size }) }
             .sortedBy { fold(it.first().title) }
     }
     /** Shuffled once a day, so the list does not move while it is looked at or played. */
