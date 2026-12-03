@@ -159,12 +159,12 @@ fun ListScreen(m: AppModel, r: Route) {
                 val rules = smart
                 if (pid != null && rules != null) {
                     IconBtn(Ic.edit, { m.smartEdit = com.musicflow.play.ui.SmartEdit(pid, title, rules) })
-                    IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid); m.back() } })
+                    IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid) { u -> m.sayUndo("“$title” deleted", u) }; m.back() } })
                     if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
                 } else if (pid != null) {
                     IconBtn(Ic.edit, { m.prompt = Prompt("Rename the playlist", title, "Rename", "Name") { Td.repo.renamePlaylist(pid, it) } })
                     if (songs.size > 1) IconBtn(Ic.reorder, { if (ordering) { ordering = false; m.say("Order saved") } else { order.clear(); order.addAll(songs.map { it.uri }); ordering = true } }, on = ordering)
-                    IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid); m.back() } })
+                    IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid) { u -> m.sayUndo("“$title” deleted", u) }; m.back() } })
                 } else if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
                 // Album and artist pages: edit the info of all their songs, or fix the album with what is found online.
                 if (songs.size > 1 && (r is Route.Album || r is Route.Artist)) IconBtn(Ic.edit, { m.editMany = songs })
@@ -250,7 +250,7 @@ fun ListScreen(m: AppModel, r: Route) {
                 val d = dl.lastOrNull { it.song.ref.isNotEmpty() && (it.song.ref == s.uri || com.musicflow.play.online.Remote.parse(it.song.ref)?.key == web.key) }
                 SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, {
                     val pid = playlistId ?: return@SongRow
-                    m.confirm = Confirm("Remove “${s.title}”?", "From this playlist. A sync puts it back if it is still in the source.", "Remove", true) { Td.repo.removeFromPlaylist(pid, s.uri) }
+                    m.confirm = Confirm("Remove “${s.title}”?", "From this playlist. A sync puts it back if it is still in the source.", "Remove", true) { Td.repo.removeFromPlaylist(pid, s.uri) { u -> m.sayUndo("Removed from the playlist", u) } }
                 }, sub = listOf(s.artist, when (d?.state) {
                     "queued" -> "Waiting to download"
                     "working" -> "Downloading ${d.pct}%"
@@ -316,7 +316,10 @@ private fun DynamicBar(m: AppModel, p: com.musicflow.play.data.Playlist, syncing
             else -> "Follows its source"
         }, com.musicflow.play.ui.theme.Type.t2, look.muted)
         val err = com.musicflow.play.online.Dynamic.lastError(p.id)
-        if (!syncing && err.isNotEmpty()) com.musicflow.play.ui.Txt("The last sync did not work: $err", com.musicflow.play.ui.theme.Type.t2, look.p.err, maxLines = 3)
+        if (!syncing && com.musicflow.play.online.Dynamic.sourceGone(p.id))
+            com.musicflow.play.ui.Txt("Its source is gone (deleted or made private). Your copy is kept as it is, with all its songs; it is no longer synced by itself.",
+                com.musicflow.play.ui.theme.Type.t2, look.p.err, maxLines = 4)
+        else if (!syncing && err.isNotEmpty()) com.musicflow.play.ui.Txt("The last sync did not work: $err", com.musicflow.play.ui.theme.Type.t2, look.p.err, maxLines = 3)
         androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
         com.musicflow.play.ui.Chip(if (auto) "New songs are downloaded" else "Download new songs", auto, {
             auto = !auto

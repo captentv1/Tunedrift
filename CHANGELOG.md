@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.14.0.0 — 2026-12-03 (Android)
+
+**Find and keep your music**
+
+- **Search forgives typos and other spellings**: "beyonse", "cheb khaled" or "الشاب خالد" find the song. The exact
+  matches come first, then the near ones.
+- **A TikTok or Instagram video** shared to Tunedrift: the song it uses is found and downloaded (when the video uses
+  a real song, not its own sound).
+- **Downloads in folders** (Settings → Downloads → "Other downloads in folders"): all together, by artist, or by
+  artist and album.
+- **An imported playlist whose source is gone** (deleted or made private) is kept as it is, with all its songs, and
+  says so on its page. It is no longer synced by itself.
+
+**Safer**
+
+- **Undo**: after deleting or forgetting a playlist, removing a song from a playlist, hiding a song or a folder, or
+  deleting a file (from Android 11, the file goes to the phone's trash first), an "Undo" button shows for 6 seconds.
+- **Offline mode** (Settings → Playback): nothing goes on the internet (no streaming, covers or lyrics from the web,
+  no updates). The computer of your Wi-Fi still answers.
+- **Mobile data used** (Settings → Downloads): this month and last month.
+
+**Long listening**
+
+- **Long tracks start again where you stopped** (Settings → Playback, on by default): podcasts, mixes and songs over
+  10 minutes.
+
 ## 2.13.0.0 — 2026-12-03 (Android)
 
 **Music videos and podcasts**

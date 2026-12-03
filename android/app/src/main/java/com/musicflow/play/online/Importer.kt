@@ -135,6 +135,7 @@ object Importer {
             "youtu" in link -> youtube(link)
             "music.apple.com" in link || "itunes.apple.com" in link -> apple(link)
             "soundcloud.com" in link -> soundcloud(link)
+            "tiktok.com" in link || "instagram.com" in link -> throw Exception("The song of this video was not found (it may be its own sound, or the page hides it). Search it by its name.")
             else -> throw Exception("This link is not known: Spotify, Deezer, YouTube, YouTube Music, Apple Music or SoundCloud.")
         }
     }
@@ -148,6 +149,8 @@ object Importer {
         if ("deezer.page.link" in link || "link.deezer" in link)
             link = Online.http.newCall(okhttp3.Request.Builder().url(link).build()).execute().use { it.request.url.toString() }
         when {
+            // A TikTok or an Instagram video: the song it uses, found and downloaded.
+            "tiktok.com" in link || "instagram.com" in link -> videoSound(link)
             "youtu" in link && ("v=" in link || "youtu.be/" in link || "/shorts/" in link) -> {
                 Online.ready()
                 val info = org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(ServiceList.YouTube, link)
@@ -335,6 +338,28 @@ object Importer {
         }
         if (tracks.isEmpty()) throw Exception("Paste a link, or one song per line (Artist - Title).")
         return ImportPreview("Imported list", "", tracks)
+    }
+
+    /** A JSON string as written in a page ("Beyonc\u00e9"): read back. */
+    private fun unjson(raw: String): String = try { JSONObject("{\"v\":\"$raw\"}").getString("v") } catch (e: Exception) { raw }
+
+    /**
+     * The song of a TikTok or Instagram video, from its page (TikTok writes its "music"; Instagram its "music_info"
+     * when the page shows it). Null when the video uses its own sound ("original sound") or the song is not shown.
+     */
+    private suspend fun videoSound(link: String): OnlineSong? {
+        val html = get(link)  // short links (vm.tiktok.com) lead to the video
+        val (title, artist) = if ("tiktok" in link) {
+            val m = Regex(""""music":\{"id":"[^"]*","title":"((?:[^"\\]|\\.)*)".*?"authorName":"((?:[^"\\]|\\.)*)"""", RegexOption.DOT_MATCHES_ALL).find(html) ?: return null
+            unjson(m.groupValues[1]) to unjson(m.groupValues[2])
+        } else {
+            val m = Regex(""""song_name":"((?:[^"\\]|\\.)*)".*?"artist_name":"((?:[^"\\]|\\.)*)"""", RegexOption.DOT_MATCHES_ALL).find(html)
+                ?: Regex(""""title":"((?:[^"\\]|\\.)*)","display_artist":"((?:[^"\\]|\\.)*)"""").find(html) ?: return null
+            unjson(m.groupValues[1]) to unjson(m.groupValues[2])
+        }
+        val t = title.trim()
+        if (t.isEmpty() || Regex("""(?i)original sound|son original|sonido original|suono originale|original audio|audio original|الصوت الأصلي""").containsMatchIn(t)) return null
+        return Online.find(t, artist.trim(), 0) ?: OnlineSong("v:" + t, t, artist.trim())
     }
 
     private fun get(url: String): String {

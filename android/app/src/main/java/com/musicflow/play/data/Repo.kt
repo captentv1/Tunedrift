@@ -223,10 +223,18 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
 
     fun setPlaylist(id: Long, uris: List<String>) = scope.launch { db.playlists().setItems(id, uris) }
     fun renamePlaylist(id: Long, name: String) = scope.launch { db.playlists().rename(id, name) }
-    fun deletePlaylist(id: Long) = scope.launch { db.playlists().remove(id) }
+    /** [onUndo] gets what puts the playlist back (its songs in their order). */
+    fun deletePlaylist(id: Long, onUndo: ((() -> Unit) -> Unit)? = null) = scope.launch {
+        val row = db.playlists().playlist(id)
+        val items = db.playlists().items(id).map { it.uri }
+        db.playlists().remove(id)
+        if (row != null && onUndo != null) onUndo { scope.launch { val back = db.playlists().insert(row); db.playlists().setItems(back, items) } }
+    }
 
-    fun removeFromPlaylist(id: Long, uri: String) = scope.launch {
-        db.playlists().setItems(id, db.playlists().items(id).map { it.uri }.filter { it != uri })
+    fun removeFromPlaylist(id: Long, uri: String, onUndo: ((() -> Unit) -> Unit)? = null) = scope.launch {
+        val before = db.playlists().items(id).map { it.uri }
+        db.playlists().setItems(id, before.filter { it != uri })
+        onUndo?.invoke { scope.launch { db.playlists().setItems(id, before) } }
     }
 
     /**
