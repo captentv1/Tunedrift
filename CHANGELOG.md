@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.14.4.3 — 2026-12-04 (Android)
+
+- **Connexion Spotify** : la page restait noire parce qu'elle demandait l'accès à ses propres cookies et que l'appli
+  refusait (« requestStorageAccess: Permission denied »). L'appli répond maintenant oui, comme Chrome.
+
 ## 2.14.4.2 — 2026-12-03 (Android)
 
 - **Écran des paroles plus simple** : la zone « Timing » (−0.5 s / 0 s / +0.5 s) et la ligne « Wrong lyrics? » avec
