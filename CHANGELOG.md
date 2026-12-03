@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.9.0.1 — 2026-12-03 (Android)
+
+- Emulator test of "Replace covers and info": the test song is read from the database when the player was just
+  restarted (the test sometimes found no song). Nothing changes in the app.
+
 ## 2.9.0.0 — 2026-12-03 (Android)
 
 **Covers and song info from the place you choose**

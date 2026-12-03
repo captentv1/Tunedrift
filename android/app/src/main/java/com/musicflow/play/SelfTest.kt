@@ -68,7 +68,11 @@ object SelfTest {
             val o = img?.let { b -> android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, it) } }
             Log.i("TdCovers", "source=$src found=${f != null} album=${f?.album} year=${f?.year} cover=${o?.outWidth}x${o?.outHeight}")
         }
-        val song = Td.repo.library.value.songs.firstOrNull { it.path.endsWith(".mp3") } ?: run { Log.i("TdCovers", "replace=nosong"); return }
+        // Read from the database itself: the service may just have been restarted, its library not built yet.
+        var songs = Td.repo.library.value.songs
+        repeat(20) { if (songs.isEmpty()) { delay(1000); songs = try { Td.db.tracks().songs() } catch (e: Exception) { emptyList() } } }
+        val song = songs.firstOrNull { it.path.endsWith(".mp3") } ?: songs.firstOrNull { it.path.endsWith(".flac") || it.path.endsWith(".m4a") }
+            ?: run { Log.i("TdCovers", "replace=nosong (${songs.size} songs)"); return }
         Td.prefs.replaceSource.value = "itunes"
         // The test files are 90 s of noise: their length is not the real song's, so it is not compared here.
         LibraryFix.start(ctx, LibraryFix.Task.REPLACE, listOf(song.copy(durationMs = 0)))
