@@ -171,6 +171,8 @@ class Prefs(ctx: Context) {
     val dlPlaylistsAtOnce = Pref("dl_playlists_at_once", 1)
     /** The link of a computer's Tunedrift (http://192.168.x.x:5091/?t=…), for imports over Wi-Fi. */
     val pcLink = Pref("pc_link", "")
+    /** When the phone and the computer were last synced (favorites, stars, playlists). */
+    val pcSynced = Pref("pc_synced", 0L)
     /** Look for a new version of Tunedrift once a day (GitHub version). */
     val autoUpdates = Pref("auto_updates", true)
 

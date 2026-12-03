@@ -282,6 +282,9 @@ class MainActivity : ComponentActivity() {
             Backup.autoSave(this@MainActivity, 20 * 3600_000L)
             // The daily mixes of the day (once a day).
             try { com.musicflow.play.online.DailyMix.refresh() } catch (e: Exception) { }
+            // Phone ↔ computer (favorites, stars, playlists), when a computer is linked and on: once an hour at most.
+            if (Td.prefs.pcLink.value.isNotBlank() && System.currentTimeMillis() - Td.prefs.pcSynced.value > 3600_000L)
+                try { com.musicflow.play.online.PcLink.sync() } catch (e: Exception) { }
         }
         if (!Td.isPlay && !BuildConfig.CI_TEST && Td.prefs.autoUpdates.value) lifecycleScope.launch {
             // Once a day at most (can be turned off in Settings → About): a newer version is downloaded quietly, then offered.

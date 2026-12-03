@@ -3,6 +3,8 @@ package com.musicflow.play.online
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 /**
@@ -34,6 +36,76 @@ object PcLink {
         } catch (e: java.io.IOException) {
             throw Exception("Cannot reach the computer. Same Wi-Fi? Is Tunedrift started with run_lan.bat?")
         }
+    }
+
+    private fun post(pc: Pc, path: String, body: JSONObject): JSONObject? = try {
+        val url = pc.base + path + "?t=" + Uri.encode(pc.token)
+        val req = okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        Online.http.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body!!.string()) else null }
+    } catch (e: Exception) { null }
+
+    /**
+     * Phone ↔ computer: the favorites, the stars and the playlists (made by hand) are put together on both sides.
+     * The songs are matched by title and artist; nothing is removed on either side. Returns what changed.
+     */
+    suspend fun sync(link: String = com.musicflow.play.Td.prefs.pcLink.value): String = withContext(Dispatchers.IO) {
+        if (link.isBlank()) throw Exception("Connect the computer first (Import → From your computer).")
+        val pc = parse(link)
+        val repo = com.musicflow.play.Td.repo
+        val lib = repo.library.value
+        val fold = com.musicflow.play.data.Library.Companion::fold
+        fun key(title: String, artist: String) = fold(title).filter { it.isLetterOrDigit() } + "|" + fold(com.musicflow.play.data.Library.splitArtists(artist).firstOrNull() ?: artist).filter { it.isLetterOrDigit() }
+        val col = get(pc, "/api/collections")
+        val arr = get(pc, "/api/tracks").optJSONArray("tracks")
+        // The songs both sides have: computer id ↔ phone song.
+        val phoneByKey = lib.songs.filter { !Remote.isRemote(it.uri) }.associateBy { key(it.title, it.artist) }
+        val toPhone = HashMap<String, com.musicflow.play.data.Song>()
+        val toPc = HashMap<String, String>()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val t = arr!!.getJSONObject(i)
+            val s = phoneByKey[key(t.optString("title"), t.optString("artist"))] ?: continue
+            toPhone[t.optString("id")] = s; toPc[s.uri] = t.optString("id")
+        }
+        if (toPhone.isEmpty()) throw Exception("No song in common with the computer yet.")
+        var favs = 0; var stars = 0; var lists = 0
+        // Favorites: the union.
+        val pcFavs = (0 until (col.optJSONArray("favorites")?.length() ?: 0)).map { col.getJSONArray("favorites").optString(it) }.toSet()
+        for (id in pcFavs) toPhone[id]?.let { if (!it.favorite) { repo.setFavorite(it.uri, true); favs++ } }
+        for (s in lib.songs) if (s.favorite) toPc[s.uri]?.let { if (it !in pcFavs) { post(pc, "/api/favorites", JSONObject().put("id", it).put("on", true)); favs++ } }
+        // Stars: the highest.
+        val pcStars = col.optJSONObject("ratings")
+        for ((id, s) in toPhone) {
+            val p = pcStars?.optInt(id, 0) ?: 0
+            if (p > s.rating) { repo.setRating(s.uri, p); stars++ }
+            else if (s.rating > p) { post(pc, "/api/ratings", JSONObject().put("id", id).put("stars", s.rating)); stars++ }
+        }
+        // Playlists made by hand: matched by name; the songs missing on one side are added (in the common songs).
+        val pcLists = col.optJSONArray("playlists")
+        val pcByName = HashMap<String, JSONObject>()
+        for (i in 0 until (pcLists?.length() ?: 0)) pcLists!!.getJSONObject(i).let { if (!it.has("rules")) pcByName[fold(it.optString("name"))] = it }
+        val mine = repo.playlists.value.filter { it.row.source.isEmpty() && it.smart == null }
+        for (p in mine) {
+            val ids = p.songs.mapNotNull { toPc[it.uri] }
+            val other = pcByName.remove(fold(p.name))
+            if (other == null) {
+                if (ids.isNotEmpty() && post(pc, "/api/playlists", JSONObject().put("name", p.name).put("tracks", org.json.JSONArray(ids))) != null) lists++
+                continue
+            }
+            val theirs = other.optJSONArray("tracks").let { a -> (0 until (a?.length() ?: 0)).map { a!!.optString(it) } }
+            val missingThere = ids.filter { it !in theirs }
+            if (missingThere.isNotEmpty() && post(pc, "/api/playlists/" + other.optString("id"), JSONObject().put("add", org.json.JSONArray(missingThere))) != null) lists++
+            val missingHere = theirs.mapNotNull { toPhone[it]?.uri }.filter { u -> p.songs.none { it.uri == u } }
+            if (missingHere.isNotEmpty()) { repo.addToPlaylist(p.id, missingHere); lists++ }
+        }
+        // The computer's playlists the phone does not have.
+        for (other in pcByName.values) {
+            val uris = other.optJSONArray("tracks").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { toPhone[a!!.optString(it)]?.uri } }
+            if (uris.isNotEmpty()) { repo.createPlaylist(other.optString("name").ifEmpty { "Playlist" }, uris); lists++ }
+        }
+        com.musicflow.play.Td.prefs.pcSynced.value = System.currentTimeMillis()
+        if (favs + stars + lists == 0) "Already in sync with the computer." else
+            listOfNotNull(if (favs > 0) "$favs favorites" else null, if (stars > 0) "$stars ratings" else null, if (lists > 0) "$lists playlists" else null).joinToString(", ") + " synced."
     }
 
     suspend fun lists(link: String): List<PcList> = withContext(Dispatchers.IO) {
