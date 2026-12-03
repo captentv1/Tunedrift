@@ -792,6 +792,8 @@ private fun DownloadsSection(m: AppModel) {
         Spacer(Modifier.height(6.dp))
         ToggleRow("Cut silences", "Removes the silence at the start and at the end of each song (quiet intros are kept).", trim, Ic.bolt) { p.dlTrimSilence.value = it }
         ToggleRow("Same loudness", "Every song at about the same volume, like the streaming apps, and never saturated.", loud, Ic.vol) { p.dlSameLoudness.value = it }
+        val repair by p.soundRepair.state.collectAsStateWithLifecycle()
+        ToggleRow("Improve damaged sound", "When a song is converted: the highs lost by compression are rebuilt (clearer cymbals and voices), and a saturated sound gets its cut peaks back.", repair, Ic.wave) { p.soundRepair.value = it }
     }
 
     Panel(title = "Song info") {
@@ -913,11 +915,14 @@ private fun ShrinkPanel(m: AppModel) {
         FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("FLAC and WAV", which == "lossless", { which = "lossless" })
             Chip("Above 256 kbps", which == "big", { which = "big" })
+            Chip("Damaged sound", which == "damaged", { which = "damaged" })
             Chip("All", which == "all", { which = "all" })
         }
         val rate by Td.prefs.dlSampleRate.state.collectAsStateWithLifecycle()
         val est = remember(list, format, rate) { com.musicflow.play.online.Estimate.of(list, format, rate) }
         val autoDelete by Td.prefs.shrinkDeleteOriginal.state.collectAsStateWithLifecycle()
+        val repairOn by Td.prefs.soundRepair.state.collectAsStateWithLifecycle()
+        ToggleRow("Improve damaged sound", "Small lossy files (192 kbps or less) get their lost highs rebuilt, and saturated songs their cut peaks. \"Damaged sound\" above picks them.", repairOn, Ic.wave) { Td.prefs.soundRepair.value = it }
         ToggleRow("Delete the original after converting", "Only once the new file is checked: it plays and has the same length. Favorites, playlists and plays move to it.", autoDelete, Ic.trash) { Td.prefs.shrinkDeleteOriginal.value = it }
         if (list.isEmpty()) Txt("No song to convert: they are all in this format already, or none matches.", Type.t2, look.muted, maxLines = 2)
         else EstimateCard(est, list.size, format)

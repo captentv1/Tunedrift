@@ -139,6 +139,8 @@ class Prefs(ctx: Context) {
     val dlTrimSilence = Pref("dl_trim_silence", true)
     /** Converted formats: every song at about the same loudness. */
     val dlSameLoudness = Pref("dl_same_loudness", false)
+    /** Damaged sound (lost highs, saturation) repaired when a song is converted (downloads and Convert). */
+    val soundRepair = Pref("sound_repair", true)
     /** The cover written into the file. */
     val dlCover = Pref("dl_cover", true)
     /** Album, album artist, track number, year and genre found on Deezer (only a sure match). */

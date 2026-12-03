@@ -615,7 +615,14 @@ object Online {
                 update(item.key) { it.copy(msg = if (opts.reencode) "Converting to ${format.label}" else "Finishing") }
                 val target = if (format.id == "m4a" && srcExt != "m4a") Formats.of("aac-256") else format
                 val conv = File(ctx.cacheDir, "dl-${item.key}-out.${target.ext}")
-                if (Convert.run(tmp, conv, Convert.Options(target, opts.sampleRate, opts.trimSilence, opts.sameLoudness, opts.tags, sourceIsOpus))) {
+                // Damaged sound repaired while it is converted anyway: YouTube's sound is always compressed (lost
+                // highs), and a saturated upload gets its cut peaks rebuilt.
+                val fix = p.soundRepair.value && target.converted
+                if (fix) update(item.key) { it.copy(msg = "Improving the sound") }
+                val clipped = fix && Convert.saturated(tmp)
+                if (fix) update(item.key) { it.copy(msg = "Converting to ${format.label}") }
+                if (Convert.run(tmp, conv, Convert.Options(target, opts.sampleRate, opts.trimSilence, opts.sameLoudness, opts.tags, sourceIsOpus,
+                        repair = fix, declip = clipped))) {
                     tmp.delete(); out = conv; outFormat = target
                 } else {
                     conv.delete()

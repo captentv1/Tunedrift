@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.14.5.0 — 2026-12-04 (Android)
+
+- **Son abîmé amélioré** : quand un morceau est converti (téléchargement ou écran Convertir), l'appli refait les
+  aigus perdus par la compression (cymbales et voix plus claires) et, si le son sature, reconstruit les crêtes
+  coupées. Puis elle vérifie que rien ne dépasse, pour ne pas créer de nouveaux grésillements.
+- Réglage « Improve damaged sound » (activé par défaut) dans Downloads et dans Convertir.
+- Convertir → « Which songs » → **Damaged sound** : trouve les petits fichiers compressés (192 kbps ou moins) pour les
+  convertir avec la réparation.
+- Si le téléphone ne sait pas faire la réparation, le morceau est converti normalement, rien n'est perdu.
+
 ## 2.14.4.3 — 2026-12-04 (Android)
 
 - **Connexion Spotify** : la page restait noire parce qu'elle demandait l'accès à ses propres cookies et que l'appli

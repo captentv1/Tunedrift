@@ -80,6 +80,8 @@ object Shrink {
         !same && when (scopeId) {
             "lossless" -> ext in setOf("flac", "wav", "aiff", "aif") || (ext == "m4a" && kbps > 500)
             "big" -> kbps > 256
+            // Small lossy files that lost sound: converted with the repair (lost highs and saturation).
+            "damaged" -> Convert.damaged(ext, kbps)
             else -> true
         }
     }
@@ -223,8 +225,12 @@ object Shrink {
         try {
             ctx.contentResolver.openInputStream(android.net.Uri.parse(s.uri))?.use { i -> src.outputStream().use { i.copyTo(it) } } ?: return Done(-1, false)
             val sourceMs = lengthMs(src).takeIf { it > 0 } ?: s.durationMs
+            // Damaged sound repaired while converting: lost highs of a small lossy file, saturated peaks.
+            val kbps = if (s.durationMs > 0) s.size * 8 / s.durationMs else 0L
+            val fix = Td.prefs.soundRepair.value && format.converted
             val opts = Convert.Options(format, Td.prefs.dlSampleRate.value, false, false,
-                mapOf("title" to s.title, "artist" to s.artist, "album" to s.album), sourceIsOpus = ext == "opus")
+                mapOf("title" to s.title, "artist" to s.artist, "album" to s.album), sourceIsOpus = ext == "opus",
+                repair = fix && Convert.damaged(ext, kbps), declip = fix && Convert.saturated(src))
             if (!Convert.run(src, dst, opts)) return Done(-1, false)
             // Same info, cover and lyrics as the original.
             try {
