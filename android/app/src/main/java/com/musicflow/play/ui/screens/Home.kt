@@ -101,7 +101,8 @@ fun HomeScreen(m: AppModel) {
                     if (lib.topRated.isNotEmpty()) item { com.musicflow.play.ui.Chip("Best rated · ${lib.topRated.size}", false, { m.go(Route.Smart("rated")) }, icon = Ic.star) }
                     if (lib.forgotten.isNotEmpty()) item { com.musicflow.play.ui.Chip("Forgotten gems · ${lib.forgotten.size}", false, { m.go(Route.Smart("forgotten")) }, icon = Ic.heart) }
                     if (lib.addedThisMonth.isNotEmpty()) item { com.musicflow.play.ui.Chip("Added this month · ${lib.addedThisMonth.size}", false, { m.go(Route.Smart("month")) }, icon = Ic.plus) }
-                    if (lib.duplicates.isNotEmpty()) item { com.musicflow.play.ui.Chip("Duplicates · ${lib.duplicates.size}", false, { m.go(Route.Duplicates) }, icon = Ic.album) }
+                    // Always there: the duplicates can be checked by hand at any time.
+                    item { com.musicflow.play.ui.Chip(if (lib.duplicates.isEmpty()) "Duplicates" else "Duplicates · ${lib.duplicates.size}", false, { m.go(Route.Duplicates) }, icon = Ic.album) }
                 }
             }
         }

@@ -214,40 +214,56 @@ fun StatsScreen(m: AppModel) {
     }
 }
 
-/** The same song more than once: the best file is kept, the others can be deleted. */
+/**
+ * The same song more than once, checked by the person: "Check now" reads the phone again; in each group the best
+ * file is chosen to keep (lossless first, then the best quality), another one can be chosen with "Keep this one",
+ * and the others are deleted after a confirmation. The automatic cleaning (Settings → Storage) is separate.
+ */
 @Composable
 fun DuplicatesScreen(m: AppModel) {
     val look = LocalTd.current
     val ctx = LocalContext.current
     val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val scan by Td.repo.scan.collectAsStateWithLifecycle()
     val groups = lib.duplicates
+    // The copy kept in each group (by the uri of its first song): the best one unless the person picks another.
+    val chosen = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    fun keepOf(g: List<Song>): Song = g.firstOrNull { it.uri == chosen[g.first().uri] } ?: g.first()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
-        item { Head("Library", "Duplicates", if (groups.isEmpty()) "No duplicates." else "${plural(groups.size, "song")} found more than once. The first one (best quality) is kept.") }
-        if (groups.isEmpty()) { item { Empty(Ic.check, "Every song is there once.") }; return@LazyColumn }
+        item { Head("Library", "Duplicates", if (scan.running) "Checking…" else if (groups.isEmpty()) "No duplicates." else "${plural(groups.size, "song")} found more than once. Choose the copy to keep, the others are deleted.") }
         item {
-            Btn("Keep the best of each, delete the others", {
-                val extra = groups.flatMap { it.drop(1) }
-                m.confirm = Confirm("Delete ${plural(extra.size, "file")}?", "The best copy of each song stays (lossless first, then the highest quality). It takes their place in your playlists, with their favorites, stars and plays.", "Delete", true) {
-                    m.scope.launch {
-                        for (g in groups) Td.repo.mergeDuplicates(g.first().uri, g.drop(1).map { it.uri })
-                        deleteSongs(m, ctx, extra)
+            Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Btn(if (scan.running) "Checking…" else "Check now", { Td.repo.scanNow(); m.say("Checking your songs…") }, icon = Ic.refresh, enabled = !scan.running)
+                if (groups.isNotEmpty()) Btn("Delete the copies", {
+                    val extra = groups.flatMap { g -> val k = keepOf(g); g.filter { it.uri != k.uri } }
+                    m.confirm = Confirm("Delete ${plural(extra.size, "file")}?", "The copy chosen in each song stays (the best one unless you picked another). It takes their place in your playlists, with their favorites, stars and plays.", "Delete", true) {
+                        m.scope.launch {
+                            for (g in groups) { val k = keepOf(g); Td.repo.mergeDuplicates(k.uri, g.filter { it.uri != k.uri }.map { it.uri }) }
+                            deleteSongs(m, ctx, extra)
+                        }
                     }
-                }
-            }, Modifier.padding(bottom = 10.dp), icon = Ic.trash, kind = BtnKind.Primary)
+                }, icon = Ic.trash, kind = BtnKind.Primary)
+            }
         }
+        if (groups.isEmpty()) { item { Empty(Ic.check, "Every song is there once.") }; return@LazyColumn }
         for (g in groups) {
+            val keep = keepOf(g)
             item(key = "h" + g.first().uri) { Section(g.first().title) }
             itemsIndexed(g, key = { _, s -> s.uri }) { i, s ->
                 val kbps = if (s.durationMs > 0) s.size * 8 / s.durationMs else 0
+                val kept = s.uri == keep.uri
                 SongRow(s, false, false, { Td.player.play(listOf(s), 0) }, { m.menu(s) },
-                    sub = (if (i == 0) "Best · " else "") + "${s.ext.uppercase()} · $kbps kbps · ${s.folder}",
+                    sub = (if (kept) "Kept · " else "") + (if (i == 0) "Best · " else "") + "${s.ext.uppercase()} · $kbps kbps · ${fmtTime(s.durationMs)} · ${s.folder}",
                     trailing = {
-                        if (i > 0) Txt("Delete", Type.button, look.p.err, Modifier.clip(RoundedCornerShape(8.dp)).press({
-                            m.confirm = Confirm("Delete this copy?", s.path, "Delete", true) {
-                                m.scope.launch { Td.repo.mergeDuplicates(g.first().uri, listOf(s.uri)); deleteSongs(m, ctx, listOf(s)) }
-                            }
-                        }).padding(6.dp))
-                        else Txt(fmtTime(s.durationMs), Type.t2, look.muted)
+                        if (kept) Txt("Kept", Type.button, look.accent, Modifier.padding(6.dp))
+                        else Row {
+                            Txt("Keep", Type.button, look.ink, Modifier.clip(RoundedCornerShape(8.dp)).press({ chosen[g.first().uri] = s.uri }).padding(6.dp))
+                            Txt("Delete", Type.button, look.p.err, Modifier.clip(RoundedCornerShape(8.dp)).press({
+                                m.confirm = Confirm("Delete this copy?", s.path, "Delete", true) {
+                                    m.scope.launch { Td.repo.mergeDuplicates(keep.uri, listOf(s.uri)); deleteSongs(m, ctx, listOf(s)) }
+                                }
+                            }).padding(6.dp))
+                        }
                     })
             }
         }

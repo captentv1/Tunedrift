@@ -1087,10 +1087,19 @@ private fun StorageSection(m: AppModel) {
             })
         }
     }
-    Panel(title = "Duplicates") {
+    // By hand: the person checks and chooses (as in the first versions). Automatic: a setting apart, below.
+    Panel(title = "Duplicates: check them yourself") {
+        Txt(if (lib.duplicates.isEmpty()) "No song is there more than once." else "${plural(lib.duplicates.size, "song")} found more than once (other formats, folders or copies).", Type.t2, look.muted, maxLines = 2)
+        Spacer(Modifier.height(10.dp))
+        Btn("Check for duplicates", { Td.repo.scanNow(); m.go(com.musicflow.play.ui.Route.Duplicates) }, icon = Ic.search, kind = BtnKind.Primary)
+        Spacer(Modifier.height(6.dp))
+        Txt("You see each song found more than once, choose the copy to keep, and delete the others.", Type.t2, look.muted, maxLines = 3)
+    }
+    Panel(title = "Duplicates: automatic") {
         val exact = remember(lib) { com.musicflow.play.media.Dedupe.count(lib.songs) }
         val auto by Td.prefs.dedupeAuto.state.collectAsStateWithLifecycle()
-        SettingRow("Same name, same type", if (exact == 0) "No copy of the same file." else "${plural(exact, "copy", "copies")} of the same file (same name, type and length).", Ic.album, trailing = {
+        ToggleRow("Delete copies of the same file by themselves", "Only exact copies: same name, same type, same length (like “Song.m4a” and “Song (1).m4a”). The other duplicates are only deleted by you.", auto, Ic.trash) { Td.prefs.dedupeAuto.value = it }
+        SettingRow("Copies of the same file now", if (exact == 0) "None." else "${plural(exact, "copy", "copies")}.", Ic.album, trailing = {
             if (exact > 0) Btn("Delete", {
                 m.confirm = Confirm("Delete ${plural(exact, "copy", "copies")}?", "One file of each song stays, with the favorites, stars, plays and playlists of the copies.", "Delete", true) {
                     scope.launch {
@@ -1099,10 +1108,6 @@ private fun StorageSection(m: AppModel) {
                     }
                 }
             }, kind = BtnKind.Ghost)
-        })
-        ToggleRow("Delete them by themselves", "Copies of the same file are deleted as soon as they appear.", auto, Ic.trash) { Td.prefs.dedupeAuto.value = it }
-        SettingRow("Same song, other versions", if (lib.duplicates.isEmpty()) "None found." else "${plural(lib.duplicates.size, "song")} found more than once (other formats or folders).", Ic.note, trailing = {
-            Btn("See", { m.go(com.musicflow.play.ui.Route.Duplicates) }, kind = BtnKind.Ghost)
         })
     }
     Panel(title = "Backup") {
