@@ -1018,6 +1018,7 @@ private fun DjSection(m: AppModel) {
 private fun StorageSection(m: AppModel) {
     val look = LocalTd.current
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     var lyricsSize by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) { lyricsSize = File(ctx.filesDir, "lyrics").listFiles()?.sumOf { it.length() } ?: 0L }
@@ -1029,6 +1030,19 @@ private fun StorageSection(m: AppModel) {
             } }, kind = BtnKind.Ghost)
         })
         SettingRow("Covers in memory", "Loaded again when needed", Ic.album, trailing = { Btn("Clear", { com.musicflow.play.media.Artwork.clear(); m.say("Done") }, kind = BtnKind.Ghost) })
+        if (!Td.isPlay) {
+            // APKs of old versions of Tunedrift, kept after their install (they are also deleted by themselves).
+            var old by remember { mutableStateOf(-1L) }
+            LaunchedEffect(Unit) { old = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.UpdateManager.oldSize(ctx) } }
+            SettingRow("Old versions of the app", if (old < 0) "…" else if (old == 0L) "Nothing to delete" else "%.1f MB of old update files (APK)".format(old / 1e6), Ic.download, trailing = {
+                if (old > 0) Btn("Delete", {
+                    scope.launch {
+                        val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.UpdateManager.cleanOld(ctx) }
+                        old = 0; m.say("%.1f MB freed".format(freed / 1e6))
+                    }
+                }, kind = BtnKind.Ghost)
+            })
+        }
     }
     Panel(title = "Backup") {
         val saved = remember { com.musicflow.play.data.Backup.autoSavedAt(ctx) }
@@ -1052,7 +1066,6 @@ private fun AboutSection(m: AppModel) {
     val look = LocalTd.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var update by remember { mutableStateOf("") }
     var news by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { news = try { ctx.assets.open("CHANGELOG.md").bufferedReader().readText().substringAfter("\n## ").substringBefore("\n## ").let { "## $it" } } catch (e: Exception) { "" } }
     Panel {
@@ -1064,10 +1077,17 @@ private fun AboutSection(m: AppModel) {
             val auto by Td.prefs.autoUpdates.state.collectAsStateWithLifecycle()
             ToggleRow("Look for updates by itself", "Once a day; a new version is downloaded, then offered.", auto, Ic.refresh) { Td.prefs.autoUpdates.value = it }
             Spacer(Modifier.height(12.dp))
-            Btn(if (update.isEmpty()) "Check for updates" else update, {
-                update = "Checking…"
-                scope.launch { update = Updates.check(ctx) }
-            }, icon = Ic.refresh)
+            // The download goes on when the screen or the app is left; the percent shows here and in the notification.
+            val status by Updates.status.collectAsStateWithLifecycle()
+            val pct by com.musicflow.play.UpdateManager.percent.collectAsStateWithLifecycle()
+            val label = when {
+                pct != null && pct!! >= 0 -> "Downloading the update: $pct %"
+                pct != null -> "Downloading the update…"
+                status.isNotEmpty() -> status
+                else -> "Check for updates"
+            }
+            Btn(label, { Updates.checkInBackground(ctx) }, icon = Ic.refresh, enabled = pct == null && status != "Checking…")
+            if (pct != null && pct!! >= 0) com.musicflow.play.ui.Slide(pct!! / 100f, {}, Modifier.padding(top = 8.dp))
         }
     }
     if (news.isNotEmpty()) Panel(title = "What's new") { Txt(news.lines().drop(1).joinToString("\n").trim(), Type.t2, look.ink, maxLines = 60) }

@@ -265,6 +265,8 @@ class MainActivity : ComponentActivity() {
         Td.repo.scanNow()
         Td.repo.watchMediaStore()
         Td.player.connect()
+        // The update file of a version now installed (or older) is deleted by itself.
+        if (!Td.isPlay) Td.repo.scope.launch { try { UpdateManager.readyVersion(applicationContext) } catch (e: Exception) { } }
         // New releases of the followed artists: looked for in the background; the ones waiting download now.
         com.musicflow.play.online.Releases.schedule(applicationContext)
         lifecycleScope.launch { try { com.musicflow.play.online.Releases.downloadWaiting() } catch (e: Exception) { } }

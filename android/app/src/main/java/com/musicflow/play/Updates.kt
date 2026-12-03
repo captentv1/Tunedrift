@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -42,6 +43,17 @@ object Updates {
         o.optString("tag_name").trim('v') to url
     }
 
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    /** The last answer of a check started from the settings (kept when the screen is left). */
+    val status = kotlinx.coroutines.flow.MutableStateFlow("")
+
+    /** "Check for updates": runs on its own, so leaving the screen or the app does not stop the download. */
+    fun checkInBackground(ctx: Context) {
+        if (status.value == "Checking…" || UpdateManager.progress != null) return
+        status.value = "Checking…"
+        scope.launch { status.value = check(ctx.applicationContext) }
+    }
+
     /** Returns a short sentence for the settings ("Up to date", "Downloading 2.1.1.0…"). */
     suspend fun check(ctx: Context, install: Boolean = true, quiet: Boolean = false): String = withContext(Dispatchers.IO) {
         if (Td.isPlay) return@withContext "Updates come from Google Play"
@@ -67,7 +79,14 @@ object Updates {
                 if (quiet) UpdateManager.notifyReady(ctx, tag) else withContext(Dispatchers.Main) { installApk(ctx) }
                 return@withContext "Tunedrift $tag downloaded"
             }
-            if (!UpdateManager.download(ctx, url) { }) return@withContext "Already downloading"
+            // With a notification that shows the percent: it goes on with the app closed.
+            WorkService.start(ctx, "Downloading Tunedrift $tag…", 0)
+            val ok = try {
+                UpdateManager.download(ctx, url) { pct -> if (pct >= 0) WorkService.update(ctx, "Downloading Tunedrift $tag: $pct %", pct) }
+            } finally {
+                if (com.musicflow.play.online.Online.queue.value.none { it.state == "queued" || it.state == "working" }) WorkService.stop(ctx)
+            }
+            if (!ok) return@withContext "Already downloading"
             val apk = UpdateManager.file(ctx)
             UpdateManager.verify(ctx, apk)
             if (quiet) UpdateManager.notifyReady(ctx, tag) else withContext(Dispatchers.Main) { installApk(ctx) }

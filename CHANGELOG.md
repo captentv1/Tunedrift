@@ -1,5 +1,53 @@
 # Changelog
 
+## 2.10.0.0 — 2026-12-03 (Android)
+
+**Explore → Mixes**
+
+- **A new "Mixes" category** (first chip in Explore): ready-made mixes for every genre (Rap, Pop, Raï, Electro, Lo-fi,
+  Workout…), and "Made for you": a mix for each artist you follow or play the most (Spotify's own mix when your
+  account is connected). A tap plays it; it stays in your playlists and follows the mix (new songs come in by
+  themselves), to download like any playlist. The main Explore page shows a few mixes of the genre chosen.
+
+**Sharing**
+
+- **"Share" → "Download with Tunedrift"** from YouTube, YouTube Music, Spotify or Deezer: a song downloads at once, a
+  playlist or an album opens in the import. A supported link you just copied is offered in Import in one tap.
+- **Send to a friend** (song menu, or playlist page → send): a QR code that the friend scans with the camera, on the
+  same Wi-Fi or your hotspot. With Tunedrift, "Open in Tunedrift" brings the songs into the app with their covers,
+  info and lyrics (a playlist keeps its name); without it, each song downloads from the page.
+
+**Plays the way you want**
+
+- **Smart shuffle** (on by default): the songs heard lately and the ones you often skip come later, favorites and
+  well rated songs a bit sooner, never two songs of the same artist in a row.
+- **A playlist for each device** (Settings → Playback): your car, a speaker or a headset starts its own playlist
+  when it connects.
+- **Turn the phone over to pause** (Settings → Playback): face down on a table it pauses, turned back up it plays.
+- **Low battery**: the music fades out once when the battery falls to 5 % (3, 10, 15 % or off), not charging.
+- **"Listen later"**: song menu → Listen later, or a long press on a song in Explore. A song leaves the list once heard.
+- **Shortcuts on the app's icon** (long press): shuffle, favorites, "Listen later" and your last playlists.
+
+**By itself**
+
+- **Automatic backup**: playlists, favorites, play counts and settings are saved by themselves at least once a day,
+  and Android copies them to your Google account. On a new phone or after a new install, they come back by
+  themselves at the first start. Settings → Storage shows when it was last saved.
+- **New releases of the artists you follow**: looked for twice a day even with the app closed. A notification
+  opens each new song or album; their songs go in the "New releases" playlist, and "Download them by itself"
+  (Explore, under the artists you follow) downloads them when you open Tunedrift.
+- **Downloads finished**: a notification "3 songs downloaded" with a "Listen" button.
+- **Broken songs repaired**: a song downloaded by Tunedrift that can't be played any more is downloaded again by
+  itself, and takes its place in the playlists.
+
+**Updates and storage**
+
+- **The update shows its percent** (Settings → About, and in a notification) and keeps downloading when you leave the
+  app. An update already downloaded is used as it is, and a download cut in the middle goes on from where it
+  stopped instead of starting again.
+- **Settings → Storage → Old versions of the app**: the APKs of old versions and their size, deleted in one tap.
+  The update file is also deleted by itself once the new version is installed.
+
 ## 2.9.0.0 — 2026-12-03 (Android)
 
 **Covers and song info from the place you choose**
