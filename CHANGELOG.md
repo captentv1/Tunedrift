@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.14.2.3 — 2026-12-03 (Android)
+
+- **Vérifier les doublons soi-même** (Réglages → Storage → « Check for duplicates », ou la puce « Duplicates » de
+  l'accueil, maintenant toujours visible) : comme dans les premières versions, tu vois chaque morceau en double, tu
+  choisis la copie à garder (« Keep »), et tu effaces les autres. Un bouton « Check now » relit le téléphone.
+- **Automatique à part** : un réglage séparé efface tout seul seulement les copies exactes d'un même fichier
+  (même nom, même type, même durée). Les autres doublons ne sont effacés que par toi.
+
 ## 2.14.2.2 — 2026-12-03 (Android)
 
 - **Connexion Spotify** : la page de connexion ne reste plus noire. L'appli se présente maintenant comme le Chrome
