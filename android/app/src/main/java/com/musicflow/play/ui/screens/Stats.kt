@@ -58,7 +58,9 @@ import com.musicflow.play.ui.press
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 
-private class Stats(val plays: Int, val minutes: Long, val songs: List<Pair<Song, Int>>, val artists: List<Pair<String, Int>>, val genres: List<Pair<String, Int>>, val days: Int)
+private class Stats(val plays: Int, val minutes: Long, val songs: List<Pair<Song, Int>>, val artists: List<Pair<String, Int>>, val genres: List<Pair<String, Int>>, val days: Int,
+    /** The year in music only: the busiest hour and month, the longest run of days, the artists heard for the first time, the top 50. */
+    val hour: Int = -1, val month: Int = -1, val streak: Int = 0, val discovered: List<String> = emptyList(), val top50: List<Song> = emptyList())
 
 /** Listening statistics: the week, the month, the year or always, and a recap card. */
 @Composable
@@ -70,10 +72,27 @@ fun StatsScreen(m: AppModel) {
     var stats by remember { mutableStateOf<Stats?>(null) }
     LaunchedEffect(period, lib) {
         val day = 24L * 3600_000
-        val from = when (period) { "week" -> System.currentTimeMillis() - 7 * day; "month" -> System.currentTimeMillis() - 30 * day; "year" -> System.currentTimeMillis() - 365 * day; else -> 0L }
-        val plays = PlayLog.since(from).mapNotNull { p -> lib.byUri[p.uri]?.let { p.at to it } }
+        val janFirst = java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }.timeInMillis
+        val from = when (period) { "week" -> System.currentTimeMillis() - 7 * day; "month" -> System.currentTimeMillis() - 30 * day; "year" -> System.currentTimeMillis() - 365 * day; "wrapped" -> janFirst; else -> 0L }
+        val all = if (period == "wrapped") PlayLog.since(0) else emptyList()
+        val plays = (if (period == "wrapped") all.filter { it.at >= from } else PlayLog.since(from)).mapNotNull { p -> lib.byUri[p.uri]?.let { p.at to it } }
         val bySong = plays.groupingBy { it.second.uri }.eachCount()
+        var hour = -1; var month = -1; var streak = 0; var discovered = emptyList<String>(); var top50 = emptyList<Song>()
+        if (period == "wrapped" && plays.isNotEmpty()) {
+            val c = java.util.Calendar.getInstance()
+            fun field(at: Long, f: Int): Int { c.timeInMillis = at; return c.get(f) }
+            hour = plays.groupingBy { field(it.first, java.util.Calendar.HOUR_OF_DAY) }.eachCount().maxBy { it.value }.key
+            month = plays.groupingBy { field(it.first, java.util.Calendar.MONTH) }.eachCount().maxBy { it.value }.key
+            val dayList = plays.map { (it.first + java.util.TimeZone.getDefault().getOffset(it.first)) / day }.distinct().sorted()
+            var run = 0; var prev = Long.MIN_VALUE
+            for (d in dayList) { run = if (d == prev + 1) run + 1 else 1; prev = d; if (run > streak) streak = run }
+            val before = all.filter { it.at < from }.mapNotNull { lib.byUri[it.uri]?.mainArtist?.lowercase() }.toSet()
+            discovered = plays.map { it.second.mainArtist }.filter { it.isNotBlank() && it.lowercase() !in before }
+                .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5).map { it.key }
+            top50 = bySong.entries.sortedByDescending { it.value }.take(50).mapNotNull { lib.byUri[it.key] }
+        }
         stats = Stats(
+            hour = hour, month = month, streak = streak, discovered = discovered, top50 = top50,
             plays = plays.size,
             minutes = plays.sumOf { it.second.durationMs } / 60_000,
             songs = bySong.entries.sortedByDescending { it.value }.take(10).mapNotNull { e -> lib.byUri[e.key]?.let { it to e.value } },
@@ -89,6 +108,8 @@ fun StatsScreen(m: AppModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((id, name) in listOf("week" to "Week", "month" to "Month", "year" to "Year", "all" to "Always")) Chip(name, period == id, { period = id })
             }
+            // The year in music: from January 1st, with more to tell (and a playlist of the year).
+            Chip("Your ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} in music", period == "wrapped", { period = "wrapped" }, icon = Ic.star, modifier = Modifier.padding(top = 8.dp))
         }
         if (st == null) return@LazyColumn
         if (st.plays == 0) {
@@ -105,7 +126,7 @@ fun StatsScreen(m: AppModel) {
                     .padding(18.dp)
             ) {
                 Column {
-                    Kicker(when (period) { "week" -> "Your week"; "month" -> "Your month"; "year" -> "Your year"; else -> "All your listening" })
+                    Kicker(when (period) { "wrapped" -> "Your ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} in music"; "week" -> "Your week"; "month" -> "Your month"; "year" -> "Your year"; else -> "All your listening" })
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Txt(if (st.minutes >= 120) "${st.minutes / 60}" else "${st.minutes}", Type.h1.copy(fontSize = 44.sp), look.ink)
@@ -128,6 +149,38 @@ fun StatsScreen(m: AppModel) {
                         Spacer(Modifier.height(10.dp))
                         Txt("Top artist: $a · ${plural(n, "play")}", Type.t1, look.ink)
                     }
+                }
+            }
+        }
+        if (period == "wrapped") item {
+            val ctx = LocalContext.current
+            val months = java.text.DateFormatSymbols.getInstance(java.util.Locale.ENGLISH).months
+            val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            val facts = listOfNotNull(
+                if (st.hour >= 0) "Your hour" to "%02d:00 to %02d:00".format(st.hour, (st.hour + 1) % 24) else null,
+                if (st.month >= 0) "Your month" to months[st.month] else null,
+                if (st.streak > 1) "Longest run" to "${st.streak} days in a row" else null,
+                if (st.discovered.isNotEmpty()) "Discovered" to st.discovered.joinToString(", ") else null,
+            )
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((k, v) in facts) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(look.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt(k, Type.t2, look.muted, Modifier.width(110.dp)); Txt(v, Type.t1, look.ink, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Btn("Playlist of my year", {
+                        m.scope.launch {
+                            val id = Td.repo.createPlaylist("My $year in music", st.top50.map { it.uri })
+                            m.go(Route.Playlist(id))
+                        }
+                    }, icon = Ic.list, kind = BtnKind.Primary)
+                    Btn("Share", {
+                        val text = buildString {
+                            append("My $year in music on Tunedrift: ${if (st.minutes >= 120) "${st.minutes / 60} hours" else "${st.minutes} minutes"}, ${plural(st.plays, "play")}.\n")
+                            st.artists.take(3).forEachIndexed { i, (a, _) -> append("${i + 1}. $a\n") }
+                            st.songs.firstOrNull()?.first?.let { append("Song of the year: ${it.title} · ${it.artist}") }
+                        }
+                        ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null))
+                    }, icon = Ic.share)
                 }
             }
         }
