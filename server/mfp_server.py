@@ -33,11 +33,7 @@ from library_index import LibraryIndex, cover_bytes, file_lyrics, plain_from_syn
 
 PORT = 5091
 RELEASES = "https://github.com/captentv1/tunedrift/releases"
-<<<<<<< HEAD
-VERSION = "2.13.0.0"
-=======
 VERSION = "2.14.0.0"
->>>>>>> ebbff4e (2.14.0.0: resume long tracks, typo-tolerant search, undo, offline mode, artist folders, TikTok/Instagram sound, mobile data, kept playlists)
 DATA_DIR = paths.data_dir()
 DEFAULT_FOLDERS = [f for f in os.environ.get("MFP_DEFAULT_FOLDERS", "").split(os.pathsep) if f] or [str(Path.home() / "Music")]
 BROWSE_ROOTS = [f for f in os.environ.get("MFP_BROWSE_ROOTS", "").split(os.pathsep) if f]
