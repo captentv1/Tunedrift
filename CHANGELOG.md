@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.14.0.2 — 2026-12-03 (Android)
+
+- **Conversion bien plus rapide** : plusieurs morceaux sont convertis en même temps (2 à 4 selon le téléphone),
+  l'AAC utilise un réglage plus rapide, et la bibliothèque n'est plus relue après chaque morceau mais une seule fois
+  à la fin.
+- **Original effacé tout de suite** quand Android le permet, sinon gardé en mémoire : même si l'appli est fermée ou
+  mise à jour au milieu, la demande d'effacement revient au prochain lancement.
+- **Reprise** : les morceaux déjà convertis lors d'un essai précédent ne sont pas refaits ; le fichier déjà créé est
+  vérifié et utilisé.
+
 ## 2.14.0.1 — 2026-12-03 (Android)
 
 - **Convertir les morceaux du téléphone** (Réglages → Downloads) : l'original est maintenant effacé tout seul dès que

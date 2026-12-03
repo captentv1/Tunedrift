@@ -123,6 +123,8 @@ class Prefs(ctx: Context) {
     val dlSampleRate = Pref("dl_sample_rate", 0)
     /** Convert songs on the phone: the original is deleted once its new file is checked. */
     val shrinkDeleteOriginal = Pref("shrink_delete_original", true)
+    /** Converted songs whose original Android has not let the app delete yet (asked once for all of them). */
+    val shrinkToDelete = Pref("shrink_to_delete", emptySet<String>())
     /** Converted formats: silences at the start and the end cut. */
     val dlTrimSilence = Pref("dl_trim_silence", true)
     /** Converted formats: every song at about the same loudness. */

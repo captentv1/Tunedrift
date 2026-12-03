@@ -130,6 +130,8 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         if (observer != null) return
         val o = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
+                // Songs being converted: each new file would read the whole library again; it is read once at the end.
+                if (com.musicflow.play.online.Shrink.state.value.running) return
                 pending?.cancel()
                 pending = scope.launch { delay(2500); scanNow() }
             }
