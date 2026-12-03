@@ -5,6 +5,8 @@
 - **Écran des paroles plus simple** : la zone « Timing » (−0.5 s / 0 s / +0.5 s) et la ligne « Wrong lyrics? » avec
   les boutons − et + sont cachées. Pour les afficher : Réglages → Lyrics → « Lyrics tools under the lyrics ».
   Le reste de l'écran ne change pas.
+- **Dossier des téléchargements** : le bouton « Type » (écrire le chemin à la main) est remplacé par « Choose », qui
+  ouvre le sélecteur de dossier habituel d'Android, comme ailleurs dans l'appli.
 
 ## 2.14.4.1 — 2026-12-03 (Android)
 

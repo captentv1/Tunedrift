@@ -813,7 +813,8 @@ private fun DownloadsSection(m: AppModel) {
 
     Panel(title = "Files and folders") {
         SettingRow("Folder", folder + "\nAll downloads go to this one folder. Tap to choose another one.", Ic.folder, { try { pickFolder.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, trailing = {
-            Btn("Type", { m.prompt = com.musicflow.play.ui.Prompt("Download folder", folder, "Save", "Music/Tunedrift") { p.dlFolder.value = it.trim('/').ifEmpty { "Music/Tunedrift" } } })
+            // The usual Android folder picker (no path to type).
+            Btn("Choose", { try { pickFolder.launch(null) } catch (e: Exception) { m.say("No folder picker on this phone") } }, icon = Ic.folder)
         })
         SettingRow("File names", when (naming) { "title-artist" -> "Title - Artist"; "title" -> "Title"; else -> "Artist - Title" }, Ic.edit)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
