@@ -34,6 +34,64 @@ object CoverSources {
     /** The sources, in the order they are shown. */
     val ALL = listOf("spotify", "youtube", "itunes", "deezer")
 
+    /**
+     * A source that answered "too many questions" (iTunes allows about 20 a minute, Deezer 50 every 5 s, Spotify
+     * a few a second) rests until this time: it is not asked meanwhile, and a song is not called "not found" because
+     * of it (it is looked for again once the source answers again).
+     */
+    private val restUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun rest(src: String, ms: Long) { restUntil[src] = maxOf(restUntil[src] ?: 0L, System.currentTimeMillis() + ms) }
+    fun restLeft(src: String): Long = ((restUntil[src] ?: 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
+    fun resting(src: String) = restLeft(src) > 0
+    fun anyResting() = ALL.any { resting(it) }
+
+    private val I = RegexOption.IGNORE_CASE
+    /** "(Official Music Video)", "[Clip officiel]", "(Lyrics)", "(Visualizer)", "(Remastered 2011)"… */
+    private val junkBrackets = Regex("""\s*[(\[{【][^)\]}】]*\b(?:official|officiel(?:le)?|oficial|lyrics?|paroles?|letra|audio|video|vid[eé]o|clip|visuali[sz]er|hd|hq|4k|mv|m/v|remaster(?:ed)?|explicit|full song|music)\b[^)\]}】]*[)\]}】]""", I)
+    /** "Song - Official Video", "Song | Clip Officiel", "Song - Remastered 2011". */
+    private val junkTail = Regex("""\s+[-|–—/:]\s*(?:official|officiel|oficial|lyrics?|paroles?|audio|clip|video|vid[eé]o|visuali[sz]er|remaster(?:ed)?|hd|4k)\b.*$""", I)
+    private val featTail = Regex("""\s+(?:feat\.?|ft\.?|featuring)\s.+$""", I)
+    private val trackNo = Regex("""^\s*\d{1,3}\s*[-.)]\s+""")
+    private val noArtist = setOf("", "unknown", "<unknown>", "unknown artist", "artiste inconnu", "various artists", "various", "tunedrift", "youtube")
+
+    /** An artist as the catalogs write it: without "VEVO", " - Topic", "Official"; "" when unknown. */
+    fun tidyArtist(a: String): String {
+        val x = a.trim().replace(Regex("""\s*-\s*topic$""", I), "").replace(Regex("""vevo$""", I), "")
+            .replace(Regex("""\s+(?:official|officiel|music|tv)$""", I), "").trim()
+        return if (Library.fold(x) in noArtist) "" else x
+    }
+
+    /** A title as the catalogs write it: without the video words, the "feat.", the track number or the file's extension. */
+    fun tidyTitle(t: String): String {
+        var x = LyricsStore.cleanTitle(t.trim().replace(Regex("""\.(mp3|m4a|flac|ogg|opus|wav|webm|aac)$""", I), ""))
+        repeat(2) { x = junkBrackets.replace(x, "").trim() }
+        x = junkTail.replace(x, "").trim()
+        x = featTail.replace(x, "").trim()
+        x = x.replace(trackNo, "").trim().trim('-', '|', '–', '—', ' ')
+        return x.ifBlank { t.trim() }
+    }
+
+    /**
+     * The title and artist to look for: "Artist - Title" written in the title (songs from videos) is split, and the
+     * artist is taken from there when the file has none.
+     */
+    fun tidy(title: String, artist: String): Pair<String, String> {
+        var t = tidyTitle(title)
+        var a = tidyArtist(artist)
+        Regex("""^(.+?)\s+[-–—]\s+(.+)$""").find(t)?.let { m ->
+            val left = m.groupValues[1].trim(); val right = m.groupValues[2].trim()
+            val l = Library.fold(left).replace(Regex("""[^\p{L}\p{N}]"""), ""); val w = Library.fold(a).replace(Regex("""[^\p{L}\p{N}]"""), "")
+            if (a.isEmpty() || (l.isNotEmpty() && w.isNotEmpty() && (l.contains(w) || w.contains(l)))) {
+                t = tidyTitle(right)
+                if (a.isEmpty()) a = tidyArtist(left)
+            }
+        }
+        return t to a
+    }
+
+    /** The first artist only ("A feat. B, C" → "A"), for the searches. */
+    private fun mainArtist(a: String) = Library.splitArtists(a).firstOrNull()?.trim()?.ifEmpty { null } ?: a
+
     fun label(id: String) = when (id) {
         "spotify" -> "Spotify"; "youtube" -> "YouTube Music"; "itunes" -> "iTunes"; "deezer" -> "Deezer"; else -> id
     }
@@ -61,18 +119,21 @@ object CoverSources {
 
     /** Songs found on one source, the same song first. */
     suspend fun search(src: String, title: String, artist: String, durationSec: Int): List<Found> = withContext(Dispatchers.IO) {
-        val clean = LyricsStore.cleanTitle(title)
-        fun same(t: String, a: String, d: Int) = Covers.sameSong(clean, artist, durationSec, t, a, d)
+        if (resting(src)) return@withContext emptyList()
+        val (clean, who) = tidy(title, artist)
+        val artist = who
+        val main = mainArtist(who)
+        fun same(t: String, a: String, d: Int) = Covers.sameSong(clean, artist, durationSec, tidyTitle(t), a, d)
         try {
             when (src) {
-                "spotify" -> SpotifyAccount.searchFull(clean, artist).map {
+                "spotify" -> SpotifyAccount.searchFull(clean, main).map {
                     Found("spotify", it.title, it.artist, it.album, it.albumArtist, it.year, "", it.trackNo, it.durationSec, it.cover, it.thumb, same(it.title, it.artist, it.durationSec))
                 }
-                "youtube" -> if (!Online.supported) emptyList() else Online.search("$artist $clean".trim(), 8).map {
+                "youtube" -> if (!Online.supported) emptyList() else Online.search("$main $clean".trim(), 8).map {
                     Found("youtube", it.title, it.artist, it.album, "", "", "", 0, it.durationSec, bigYouTube(it.cover), it.cover, same(it.title, it.artist, it.durationSec))
                 }
                 "itunes" -> {
-                    val a = Covers.itunesJson("$artist $clean".trim(), "song")
+                    val a = Covers.itunesJson("$main $clean".trim(), "song")
                     (0 until (a?.length() ?: 0)).mapNotNull { i ->
                         val o = a!!.optJSONObject(i) ?: return@mapNotNull null
                         val d = o.optInt("trackTimeMillis") / 1000
@@ -82,8 +143,8 @@ object CoverSources {
                             Covers.itunesBig(o.optString("artworkUrl100")), o.optString("artworkUrl100"), same(o.optString("trackName"), o.optString("artistName"), d))
                     }
                 }
-                else -> Deezer.searchTracks(clean, artist, durationSec).map {
-                    Found("deezer", it.title, it.artist, it.album, "", "", "", it.trackNo, it.durationSec, it.cover, it.thumb, it.sure, it)
+                else -> Deezer.searchTracks(clean, main, durationSec).map {
+                    Found("deezer", it.title, it.artist, it.album, "", "", "", it.trackNo, it.durationSec, it.cover, it.thumb, it.sure || same(it.title, it.artist, it.durationSec), it)
                 }
             }.sortedBy { !it.sure }
         } catch (e: Exception) { emptyList() }
@@ -100,7 +161,17 @@ object CoverSources {
     /** The same song on one source, with all its info; null when that source does not have it. */
     suspend fun find(src: String, title: String, artist: String, album: String, durationSec: Int): Found? {
         if (!available(src) || title.isBlank()) return null
-        val hits = search(src, title, artist, durationSec).filter { it.sure }
+        val all = search(src, title, artist, durationSec)
+        var hits = all.filter { it.sure }
+        // Not the same length (a video's intro or ending, another cut): the same title and artist is taken, within a
+        // minute; with no artist known, the same title within a few seconds only.
+        if (hits.isEmpty()) {
+            val (t, a) = tidy(title, artist)
+            hits = all.filter {
+                Covers.sameSong(t, a, 0, tidyTitle(it.title), it.artist, 0) &&
+                    (durationSec <= 0 || it.durationSec <= 0 || kotlin.math.abs(it.durationSec - durationSec) <= (if (a.isEmpty()) 4 else 60))
+            }.sortedBy { if (durationSec > 0 && it.durationSec > 0) kotlin.math.abs(it.durationSec - durationSec) else 0 }
+        }
         // Several versions of the same song: the one on the album the song says, else the first.
         val wanted = Library.fold(AlbumNames.short(album))
         val pick = hits.firstOrNull { wanted.isNotEmpty() && Library.fold(AlbumNames.short(it.album)) == wanted } ?: hits.firstOrNull() ?: return null

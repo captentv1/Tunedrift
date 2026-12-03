@@ -278,7 +278,8 @@ object SpotifyAccount {
                     images?.let { im -> im.optJSONObject((im.length() - 1).coerceAtLeast(0)) }?.optString("url").orEmpty(),
                 )
             }
-        } catch (e: Exception) { emptyList() }
+        } catch (e: ApiError) { if (e.code == 429) com.musicflow.play.media.CoverSources.rest("spotify", 30_000); emptyList() }
+        catch (e: Exception) { emptyList() }
     }
 
     /** Public playlists found on Spotify by name: (name, owner, cover). Empty when not connected. */
