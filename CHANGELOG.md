@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.11.0.0 — 2026-12-03 (Android)
+## 2.13.0.0 — 2026-12-03 (Android)
 
 **Music videos and podcasts**
 
@@ -39,6 +39,23 @@
 
 - **Widgets "Listen later" and "New releases"**: four songs, a tap plays the list from that one (songs online too).
 - **Updates on Wi-Fi only** (Settings → About, on by default).
+
+## 2.12.0.0 — 2026-12-03 (Android)
+
+**New DJ mode screen, laid out like a real two-deck DJ app**
+
+- **On top:** the waveforms of both decks around a red play head (deck A above, deck B below), with the beats
+  marked. Back on the left, the DJ settings (gear) on the right.
+- **Each deck:** the title in the deck color with its tempo and the time played, the whole song with the played
+  part and the cue point, a row of loops (IN, OUT, 1/8 to 16 beats, RELOOP), a big jog wheel with the cover turning
+  and the tempo in its center, PITCH BEND − and + (held), the tempo fader and PITCH (back to the song's tempo),
+  8 hot cues in their colors, CLEAR (tap a hot cue to remove it), FX and SAMPLER (open their pads over the jog).
+- **Bottom of each deck:** back to the start, play/pause, next song, CUE, brake, RESET (EQ and filter back to
+  zero, lit when changed) and SYNC.
+- **Mixer:** AUTOMIX, KEY LOCK and the crossfader curve on top; FILTER and GAIN of each deck; TREBLE, MID and BASS;
+  the master VOLUME between the two LED meters; channel faders filled with the deck color; a button to load a song on
+  each deck; a crossfader in the two deck colors.
+- Deck B is yellow by default (deck A stays cyan).
 
 ## 2.10.1.0 — 2026-12-03 (Android)
 
