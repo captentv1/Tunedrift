@@ -178,16 +178,26 @@ object LibraryFix {
         val all = p.replaceFields.value == "all"
         val order = listOf(src) + (if (p.replaceFallback.value) CoverSources.ALL.filter { it != src } else emptyList())
         val pictures = HashMap<String, ByteArray?>()
-        for (s in songs) {
+        // Songs not found while a source was resting (asked too often): looked for again at the end.
+        val later = ArrayList<Song>()
+        var second = false
+        var queue: List<Song> = songs
+        while (true) {
+        for (s in queue) {
             if (job?.isActive != true) return
             val old = try { Tags.read(ctx, s) } catch (e: Throwable) { step(failed = 1); continue }
             val sec = (s.durationMs / 1000).toInt()
+            // The file's title and artist, else the library's (file name, folder…).
+            val title = old.title.ifBlank { s.title }
+            val artist = old.artist.ifBlank { s.artist }
             var f: Found? = null
+            if (second) for (o in order) { val w = CoverSources.restLeft(o); if (w > 0) delay(minOf(w, 65_000L)) }
             for (o in order) {
-                f = try { CoverSources.find(o, old.title, old.artist, old.album, sec) } catch (e: Throwable) { null }
+                f = try { CoverSources.find(o, title, artist, old.album, sec) } catch (e: Throwable) { null }
                 if (f != null) break
             }
             val hit = f
+            if (hit == null && !second && order.any { CoverSources.resting(it) }) { later += s; continue }
             if (hit == null) { step(notFound = 1); delay(60); continue }
             // What the source does not have (YouTube has no album, Spotify no genre…): from Deezer.
             val more = if (hit.source != "deezer" && (hit.album.isBlank() || hit.year.isBlank() || hit.genre.isBlank() || hit.trackNo == 0))
@@ -209,6 +219,9 @@ object LibraryFix {
             val ok = write(ctx, s, ed)
             step(changed = if (ok) 1 else 0, failed = if (ok) 0 else 1)
             delay(80)
+        }
+        if (second || later.isEmpty()) return
+        second = true; queue = later.toList()
         }
     }
 

@@ -63,6 +63,8 @@ object Covers {
                 if (none.exists() && System.currentTimeMillis() - none.lastModified() < RETRY_MS) return@withContext null
                 val bytes = gate.withPermit { lookUp(title, artist, album, durationSec) }
                 if (bytes == null) {
+                    // A source was only resting (asked too often): looked for again next time, not in 2 days.
+                    if (CoverSources.anyResting()) return@withContext null
                     try { none.writeText("") ; none.setLastModified(System.currentTimeMillis()) } catch (e: Exception) { }
                     return@withContext null
                 }
@@ -93,9 +95,9 @@ object Covers {
 
     /** Same song? Title and artist alike, length within 4 s when both are known. */
     fun sameSong(title: String, artist: String, durationSec: Int, t2: String, a2: String, d2: Int): Boolean {
-        val a = norm(title); val b = norm(t2)
+        val a = norm(CoverSources.tidyTitle(title)); val b = norm(CoverSources.tidyTitle(t2))
         val titleOk = a.isNotEmpty() && (a == b || (b.startsWith(a) && a.length >= b.length * .6) || (a.startsWith(b) && b.length >= a.length * .6))
-        val x = norm(artist); val y = norm(a2)
+        val x = norm(CoverSources.tidyArtist(artist)); val y = norm(CoverSources.tidyArtist(a2))
         val artistOk = x.isEmpty() || y.isEmpty() || x.contains(y) || y.contains(x)
         val lenOk = durationSec <= 0 || d2 <= 0 || kotlin.math.abs(d2 - durationSec) <= 4
         return titleOk && artistOk && lenOk
@@ -116,10 +118,12 @@ object Covers {
         else -> listOf("itunes", "deezer", "spotify")
     }
 
-    fun itunesJson(q: String, entity: String): org.json.JSONArray? = try {
+    /** iTunes's search (about 20 questions a minute: when it says "too many", it rests a minute). */
+    fun itunesJson(q: String, entity: String): org.json.JSONArray? = if (CoverSources.resting("itunes")) null else try {
         com.musicflow.play.online.Online.http.newCall(okhttp3.Request.Builder()
             .url("https://itunes.apple.com/search?media=music&entity=$entity&limit=15&term=" + java.net.URLEncoder.encode(q, "UTF-8"))
             .header("User-Agent", "Tunedrift").build()).execute().use { r ->
+            if (r.code == 403 || r.code == 429) CoverSources.rest("itunes", 60_000)
             if (r.isSuccessful) org.json.JSONObject(r.body!!.string()).optJSONArray("results") else null
         }
     } catch (e: Exception) { null }
@@ -154,8 +158,9 @@ object Covers {
         return if (sameSong(title, artist, durationSec, t.title, t.artist, t.durationSec)) t.cover else ""
     }
 
-    private suspend fun coverUrl(title: String, artist: String, album: String, durationSec: Int): String {
-        val clean = LyricsStore.cleanTitle(title)
+    private suspend fun coverUrl(title: String, artistRaw: String, album: String, durationSec: Int): String {
+        // "Artist - Title (Official Video)" from a video: looked for as "Title" by "Artist".
+        val (clean, artist) = CoverSources.tidy(title, artistRaw)
         var dz: List<Deezer.Track>? = null
         suspend fun deezer(): List<Deezer.Track> = dz ?: (try { Deezer.searchTracks(clean, artist, durationSec) } catch (e: Exception) { emptyList() }).also { dz = it }
         // 1. The same song (title, artist, length), from the sources in the order chosen.
