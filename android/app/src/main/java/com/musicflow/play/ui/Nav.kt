@@ -82,6 +82,10 @@ class AppModel(val scope: CoroutineScope) {
     var pickFolder: () -> Unit = {}
     var exportBackup: () -> Unit = {}
     var importBackup: () -> Unit = {}
+    /** A link shared to Tunedrift (a playlist, an album): the import screen opens its preview. */
+    var sharedLink by mutableStateOf<String?>(null)
+    /** Songs being sent to a friend (QR code over Wi-Fi), with the name of the list. */
+    var sendSongs by mutableStateOf<Pair<String, List<Song>>?>(null)
 
     fun go(r: Route) {
         nowOpen = false
@@ -96,6 +100,7 @@ class AppModel(val scope: CoroutineScope) {
     fun back(): Boolean {
         when {
             prompt != null -> prompt = null
+            sendSongs != null -> sendSongs = null
             confirm != null -> confirm = null
             menuSong != null -> menuSong = null
             smartEdit != null -> smartEdit = null

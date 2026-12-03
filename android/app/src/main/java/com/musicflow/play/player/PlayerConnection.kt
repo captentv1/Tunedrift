@@ -125,11 +125,18 @@ class PlayerConnection(private val ctx: Context) {
         withPlayer { c ->
             val items = songs.map { Items.of(it) }
             c.shuffleModeEnabled = shuffle
-            val first = if (shuffle && start == 0) songs.indices.random() else start.coerceIn(0, songs.lastIndex)
+            val first = if (shuffle && start == 0) firstOfShuffle(songs) else start.coerceIn(0, songs.lastIndex)
             c.setMediaItems(items, first, 0L)
             c.prepare()
             c.play()
         }
+    }
+
+    /** Smart shuffle: the first song is one not heard in the last day, when there is one. */
+    private fun firstOfShuffle(songs: List<Song>): Int {
+        if (!Td.prefs.smartShuffle.value) return songs.indices.random()
+        val day = System.currentTimeMillis() - 24 * 3600_000L
+        return songs.indices.filter { songs[it].lastPlayedMs < day }.ifEmpty { songs.indices.toList() }.random()
     }
 
     /** A file opened from another app ("Open with"), maybe not in the library. */

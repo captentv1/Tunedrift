@@ -84,6 +84,7 @@ class PlaybackService : MediaLibraryService() {
     private var stage = 0
     private lateinit var crossfade: com.musicflow.play.player.Crossfade
     private lateinit var headset: com.musicflow.play.player.HeadsetResume
+    private lateinit var flip: com.musicflow.play.player.FlipPause
 
     override fun onCreate() {
         super.onCreate()
@@ -160,9 +161,31 @@ class PlaybackService : MediaLibraryService() {
     private fun playbackExtras() {
         crossfade = com.musicflow.play.player.Crossfade(this, player, scope, androidx.media3.exoplayer.source.DefaultMediaSourceFactory(streams()))
         headset = com.musicflow.play.player.HeadsetResume(this, player).also { it.start() }
+        flip = com.musicflow.play.player.FlipPause(this, player).also { it.start() }
+        scope.launch { Td.prefs.flipToPause.state.collect { flip.update() } }
+        // Battery very low (not charging): the music fades out once, to keep enough to call. Settings → Playback.
+        try { registerReceiver(battery, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) } catch (e: Exception) { }
         scope.launch { while (isActive) { crossfade.tick(); delay(100) } }
         scope.launch { Td.prefs.skipSilence.state.collect { player.skipSilenceEnabled = it } }
         scope.launch { Td.prefs.pauseOnDisconnect.state.collect { player.setHandleAudioBecomingNoisy(it) } }
+    }
+
+    private var batteryPaused = false
+    private val battery = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val charging = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
+            if (level < 0) return
+            val pct = level * 100 / scale
+            val limit = Td.prefs.batteryPause.value
+            if (charging || pct > limit) { batteryPaused = false; return }
+            if (limit > 0 && !batteryPaused && player.isPlaying) {
+                batteryPaused = true
+                lastProblem.value = "Paused: battery at $pct %"
+                fadeOutAndPause()
+            }
+        }
     }
 
     /**
@@ -374,6 +397,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) errorsInARow = 0
+            // A new queue was chosen: its shuffle order is made again (smart shuffle).
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) smartShuffle()
             if (mediaItem?.mediaId != failing) { failing = ""; stage = 0 }
             prefetchNext()
             if (sleepAt.value == -1L && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -382,7 +407,10 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { Td.prefs.shuffle.value = shuffleModeEnabled }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            Td.prefs.shuffle.value = shuffleModeEnabled
+            if (shuffleModeEnabled) smartShuffle()
+        }
         override fun onRepeatModeChanged(repeatMode: Int) { Td.prefs.repeat.value = repeatMode }
 
         /** A file that can't be played (deleted, broken): the next one plays instead of everything stopping. */
@@ -401,6 +429,8 @@ class PlaybackService : MediaLibraryService() {
             // 2nd: 2 seconds further, past the broken piece of the file, instead of playing the same seconds again.
             // Then the next song. A song never starts over from the beginning by itself (that made the first seconds
             // repeat again and again).
+            // Third error on the same file: it is broken. A song Tunedrift downloaded is downloaded again by itself.
+            if (stage >= 3) Td.repo.library.value.byUri[here]?.let { com.musicflow.play.online.Online.repair(it) }
             main.postDelayed({
                 when {
                     stage == 1 -> player.seekTo(player.currentMediaItemIndex, at)
@@ -412,6 +442,69 @@ class PlaybackService : MediaLibraryService() {
                 player.play()
             }, 300)
         }
+    }
+
+    // ---- Smart shuffle ----
+
+    private var shuffleJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Shuffle that feels random: the song playing stays first, then the songs heard in the last days come late, the
+     * ones often skipped later still, favorites and well rated songs a bit sooner, and never two songs of the same
+     * artist in a row when another one can go there. Settings → Playback → Smart shuffle (on by default).
+     */
+    private fun smartShuffle() {
+        if (!Td.prefs.smartShuffle.value || !player.shuffleModeEnabled) return
+        val n = player.mediaItemCount
+        if (n < 3) return
+        val ids = List(n) { player.getMediaItemAt(it).mediaId }
+        val cur = player.currentMediaItemIndex.coerceIn(0, n - 1)
+        shuffleJob?.cancel()
+        shuffleJob = scope.launch {
+            val order = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val skips = try { Td.db.tracks().allMeta().associate { it.uri to it.skipCount } } catch (e: Exception) { emptyMap() }
+                smartOrder(ids, cur, skips)
+            }
+            // The queue changed meanwhile: that change makes its own order.
+            if (player.mediaItemCount != n || player.currentMediaItemIndex != cur || player.getMediaItemAt(cur).mediaId != ids[cur]) return@launch
+            player.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, System.nanoTime()))
+        }
+    }
+
+    private fun smartOrder(ids: List<String>, cur: Int, skips: Map<String, Int>): IntArray {
+        val lib = Td.repo.library.value
+        val now = System.currentTimeMillis()
+        val rnd = java.util.Random()
+        // Weighted random order (each song draws a key, a bigger weight gives a bigger key on average).
+        val keyed = ids.indices.filter { it != cur }.map { i ->
+            val s = lib.byUri[ids[i]]
+            var w = 1.0
+            if (s != null) {
+                val ago = now - s.lastPlayedMs
+                if (s.lastPlayedMs > 0) w *= when {
+                    ago < 6 * 3600_000L -> 0.08
+                    ago < 24 * 3600_000L -> 0.2
+                    ago < 3 * 86400_000L -> 0.5
+                    else -> 1.0
+                }
+                val sk = skips[s.uri] ?: 0
+                if (sk > 0) w *= 1.0 - 0.75 * sk / (sk + s.playCount + 1.0)
+                if (s.favorite) w *= 1.3
+                if (s.rating >= 4) w *= 1.2
+            }
+            i to Math.pow(rnd.nextDouble(), 1.0 / w.coerceAtLeast(0.02))
+        }.sortedByDescending { it.second }.map { it.first }.toMutableList()
+        // Never the same artist twice in a row when a song a bit further can be moved up.
+        fun artist(i: Int) = lib.byUri[ids[i]]?.mainArtist?.lowercase() ?: com.musicflow.play.online.Remote.parse(ids[i])?.artist?.lowercase().orEmpty()
+        var prev = artist(cur)
+        for (k in keyed.indices) {
+            if (prev.isNotEmpty() && artist(keyed[k]) == prev) {
+                val swap = (k + 1 until minOf(keyed.size, k + 8)).firstOrNull { artist(keyed[it]) != prev }
+                if (swap != null) { val t = keyed[k]; keyed[k] = keyed[swap]; keyed[swap] = t }
+            }
+            prev = artist(keyed[k])
+        }
+        return (listOf(cur) + keyed).toIntArray()
     }
 
     // ---- Buttons of the notification: favorite, shuffle, repeat ----
@@ -677,6 +770,8 @@ class PlaybackService : MediaLibraryService() {
         exo = null
         if (::crossfade.isInitialized) crossfade.release()
         if (::headset.isInitialized) headset.stop()
+        if (::flip.isInitialized) flip.stop()
+        try { unregisterReceiver(battery) } catch (e: Exception) { }
         saveQueue()
         running = false
         playing = false

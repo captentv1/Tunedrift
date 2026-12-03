@@ -29,6 +29,10 @@ object UpdateManager {
     /** Percent of the download under way (-1 = size unknown), or null when nothing is downloading. */
     @Volatile var progress: Int? = null
         private set
+    /** The same, for the screens (Settings → About shows "Downloading 42 %"). */
+    val percent = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+
+    private fun setProgress(p: Int?) { progress = p; percent.value = p }
 
     /** Old versions downloaded with Android's download manager: forget that download (it could stay waiting). */
     fun forgetOldDownload(ctx: Context) {
@@ -43,25 +47,34 @@ object UpdateManager {
     /**
      * Downloads the update itself (no download manager: on some phones its download stayed "waiting" for ever, so
      * "Update" did nothing). Blocking; one at a time: a second call while one runs returns false at once.
+     * A download cut before its end (network lost, app closed) goes on from where it stopped the next time, for the
+     * same version: the part already there is kept, never downloaded twice.
      */
     fun download(ctx: Context, url: String, onProgress: (Int) -> Unit): Boolean {
         synchronized(this) {
             if (progress != null) return false
-            progress = -1
+            setProgress(-1)
         }
         try {
             forgetOldDownload(ctx)
             val f = file(ctx)
             f.parentFile?.mkdirs()
             val part = File(f.path + ".part")
-            part.delete(); f.delete()
+            val partOf = File(f.path + ".part.url")
+            // A part of another version: started again.
+            if (!partOf.exists() || partOf.readText() != url) { part.delete(); partOf.writeText(url) }
+            f.delete()
+            var have = if (part.exists()) part.length() else 0L
             var address = url
             var conn: java.net.HttpURLConnection
             var hops = 0
+            var complete = false
+            var status = 0
             while (true) {  // GitHub sends the file from another address (redirect)
                 conn = (java.net.URL(address).openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 20000; readTimeout = 30000; instanceFollowRedirects = false
                     setRequestProperty("User-Agent", "MusicFlowPlay")
+                    if (have > 0) setRequestProperty("Range", "bytes=$have-")
                 }
                 val code = conn.responseCode
                 if (code in 300..399 && hops < 8) {
@@ -72,33 +85,76 @@ object UpdateManager {
                     hops++
                     continue
                 }
-                if (code != 200) { conn.disconnect(); throw Exception("download failed (error $code)") }
+                // The part is already the whole file.
+                if (code == 416 && have > 0) { conn.disconnect(); complete = true; break }
+                if (code != 200 && code != 206) { conn.disconnect(); throw Exception("download failed (error $code)") }
+                // The server sent the whole file again: written from the start.
+                if (code == 200) have = 0L
+                status = code
                 break
             }
-            val total = conn.contentLengthLong
-            var done = 0L
-            var last = -2
-            conn.inputStream.use { input ->
-                part.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        val pct = if (total > 0) (done * 100 / total).toInt().coerceAtMost(99) else -1
-                        if (pct != last) { last = pct; progress = pct; onProgress(pct) }
+            if (!complete) {
+                val total = if (status == 206) (conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L)
+                    else conn.contentLengthLong
+                var done = have
+                var last = -2
+                conn.inputStream.use { input ->
+                    java.io.FileOutputStream(part, have > 0).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            val pct = if (total > 0) (done * 100 / total).toInt().coerceAtMost(99) else -1
+                            if (pct != last) { last = pct; setProgress(pct); onProgress(pct) }
+                        }
                     }
                 }
+                conn.disconnect()
+                if (total > 0 && done != total) throw Exception("download interrupted: it goes on from there next time")
             }
-            conn.disconnect()
-            if (total > 0 && done != total) throw Exception("download interrupted, try again")
             if (!part.renameTo(f)) throw Exception("could not save the update")
+            partOf.delete()
             return true
         } finally {
-            progress = null
+            setProgress(null)
         }
     }
+
+    // ---- Old versions (Settings → Storage) ----
+
+    /** Update files no longer needed: the downloaded APK once installed (or older), and APKs of old versions. */
+    private fun oldFiles(ctx: Context): List<File> {
+        val out = ArrayList<File>()
+        val dir = file(ctx).parentFile
+        val current = try { PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0)) } catch (e: Exception) { Long.MAX_VALUE }
+        fun stale(f: File): Boolean = try {
+            val info = ctx.packageManager.getPackageArchiveInfo(f.path, 0)
+            // Not readable (broken), or not newer than the app installed.
+            info == null || (info.packageName == ctx.packageName && PackageInfoCompat.getLongVersionCode(info) <= current)
+        } catch (e: Exception) { true }
+        for (f in dir?.listFiles().orEmpty()) {
+            when {
+                f.name.endsWith(".apk") && progress == null && stale(f) -> out.add(f)
+                // A part of an update that is no longer the latest (kept only while it can still be finished).
+                f.name.endsWith(".part") && progress == null && f.lastModified() < System.currentTimeMillis() - 7 * 86400_000L -> out.add(f)
+            }
+        }
+        // Tunedrift APKs downloaded by hand in the phone's Download folder (when Android lets the app see them).
+        val pub = try { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) } catch (e: Exception) { null }
+        for (f in pub?.listFiles().orEmpty()) {
+            val n = f.name.lowercase()
+            if (n.endsWith(".apk") && (n.startsWith("tunedrift") || n.startsWith("musicflow")) && f.canWrite() && stale(f)) out.add(f)
+        }
+        return out
+    }
+
+    /** Size of the old update files, in bytes. */
+    fun oldSize(ctx: Context): Long = oldFiles(ctx).sumOf { it.length() }
+
+    /** Deletes them; returns the bytes freed. */
+    fun cleanOld(ctx: Context): Long = oldFiles(ctx).sumOf { f -> val n = f.length(); if (f.delete()) n else 0L }
 
     // Security: only install Tunedrift itself, newer, signed with the same key.
     fun verify(ctx: Context, apk: File) {

@@ -152,7 +152,8 @@ fun ListScreen(m: AppModel, r: Route) {
                     })
                 }
                 // Send the playlist to an account: Spotify or YouTube (a new private playlist with the songs found there).
-                if (pid != null && pl != null && com.musicflow.play.online.Online.supported && songs.isNotEmpty()) IconBtn(Ic.send, { sendOpen = !sendOpen }, on = sendOpen)
+                // Send it: to a friend (QR code, Wi-Fi), or to an account (Spotify, YouTube).
+                if (pid != null && pl != null && songs.isNotEmpty()) IconBtn(Ic.send, { sendOpen = !sendOpen }, on = sendOpen)
                 // The playlist's cover: a picture, a link, or a playlist's cover found on Spotify, YouTube, Deezer.
                 if (pid != null) IconBtn(Ic.album, { m.playlistCover = pid })
                 val rules = smart
@@ -208,8 +209,9 @@ fun ListScreen(m: AppModel, r: Route) {
         if (sendOpen && playlist != null) item {
             val name = title
             val list = songs
-            Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.musicflow.play.ui.Chip("Send to Spotify", false, {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.musicflow.play.ui.Chip("Send to a friend", false, { sendOpen = false; m.sendSongs = name to list.filter { it.path.isNotEmpty() } }, icon = Ic.send)
+                if (com.musicflow.play.online.Online.supported) com.musicflow.play.ui.Chip("Send to Spotify", false, {
                     sendOpen = false
                     m.say("Sending “$name” to Spotify…")
                     m.scope.launch {
@@ -219,7 +221,7 @@ fun ListScreen(m: AppModel, r: Route) {
                         } catch (e: Exception) { m.say(e.message ?: "It could not be sent to Spotify.") }
                     }
                 }, icon = Ic.send)
-                com.musicflow.play.ui.Chip("Send to YouTube", false, {
+                if (com.musicflow.play.online.Online.supported) com.musicflow.play.ui.Chip("Send to YouTube", false, {
                     sendOpen = false
                     m.say("Sending “$name” to YouTube… (each song is looked for)")
                     m.scope.launch {
@@ -291,6 +293,7 @@ private fun sourceName(source: String) = when {
     source.startsWith("apple:") -> "Apple Music playlist"
     source.startsWith("soundcloud:") -> "SoundCloud playlist"
     source.startsWith("radio:") -> "Radio"
+    source.startsWith("mix:") -> "Mix"
     else -> "Playlist"
 }
 

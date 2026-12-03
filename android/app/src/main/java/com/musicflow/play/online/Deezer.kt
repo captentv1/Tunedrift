@@ -149,6 +149,26 @@ object Deezer {
         }
     }
 
+    /** A mix of a genre (Deezer's "radios": Rap mix, Raï, Lo-fi, Workout…), about 40 songs that change over time. */
+    data class Mix(val id: Long, val title: String, val cover: String, val genre: String)
+
+    /** Every mix, grouped by genre in Deezer's order. */
+    suspend fun mixes(): List<Pair<String, List<Mix>>> = withContext(Dispatchers.IO) {
+        val a = get("/radio/genres").optJSONArray("data")
+        (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.mapNotNull { g ->
+            val name = g.optString("title")
+            val r = g.optJSONArray("radios") ?: return@mapNotNull null
+            val list = (0 until r.length()).map { r.getJSONObject(it) }.map {
+                Mix(it.optLong("id"), it.optString("title"), it.optString("picture_xl").ifEmpty { it.optString("picture_big") }, name)
+            }.filter { it.id > 0 && it.title.isNotBlank() }
+            if (list.isEmpty()) null else name to list
+        }
+    }
+
+    suspend fun mixTracks(id: Long): List<Track> = withContext(Dispatchers.IO) {
+        tracks(get("/radio/$id/tracks?limit=50").optJSONArray("data"))
+    }
+
     /** A radio of an artist: songs of the artist and of artists alike (about 50). */
     suspend fun radio(artistId: Long): List<Track> = withContext(Dispatchers.IO) {
         val out = LinkedHashMap<Long, Track>()

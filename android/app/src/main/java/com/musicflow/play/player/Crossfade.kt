@@ -136,6 +136,9 @@ class Crossfade(
 /**
  * "Resume when headphones are connected" (Settings → Playback): wired headphones, a USB or Bluetooth headset
  * that connects starts the music again, if a queue is there and it is paused.
+ * "A playlist for each device": a Bluetooth speaker, headset or car that has a playlist starts that playlist when it
+ * connects (even with the option above off). Every Bluetooth device that connects is remembered by its name, so the
+ * settings can list it.
  */
 class HeadsetResume(ctx: Context, private val main: ExoPlayer) {
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -147,11 +150,25 @@ class HeadsetResume(ctx: Context, private val main: ExoPlayer) {
         add(AudioDeviceInfo.TYPE_WIRED_HEADSET); add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
         add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP); add(AudioDeviceInfo.TYPE_USB_HEADSET)
         if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+        if (Build.VERSION.SDK_INT >= 33) add(AudioDeviceInfo.TYPE_BLE_SPEAKER)
     }
+
+    private fun isBluetooth(d: AudioDeviceInfo) = d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+        (Build.VERSION.SDK_INT >= 31 && d.type == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
+        (Build.VERSION.SDK_INT >= 33 && d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
 
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
-            if (!armed || !Td.prefs.resumeOnHeadset.value) return
+            val bt = added.filter { it.isSink && isBluetooth(it) }.map { it.productName?.toString().orEmpty().trim() }.filter { it.isNotEmpty() }.distinct()
+            if (bt.isNotEmpty()) {
+                val seen = Td.prefs.seenDevices.value
+                if (!seen.containsAll(bt)) Td.prefs.seenDevices.value = (seen + bt).toList().takeLast(30).toSet()
+            }
+            if (!armed) return
+            // This device has its own playlist: it starts (the speaker of the car, the headset of the gym…).
+            val list = bt.firstNotNullOfOrNull { playlistFor(it) }
+            if (list != null) { handler.postDelayed({ startPlaylist(list) }, 900); return }
+            if (!Td.prefs.resumeOnHeadset.value) return
             if (added.none { it.isSink && it.type in types }) return
             if (main.mediaItemCount == 0 || main.playWhenReady) return
             // Bluetooth needs a moment before the sound really goes to the headset.
@@ -164,6 +181,21 @@ class HeadsetResume(ctx: Context, private val main: ExoPlayer) {
         }
     }
 
+    private fun playlistFor(device: String): com.musicflow.play.data.Playlist? {
+        val id = devicePlaylist(device) ?: return null
+        return Td.repo.playlists.value.firstOrNull { it.id == id }?.takeIf { it.entries.isNotEmpty() }
+    }
+
+    private fun startPlaylist(p: com.musicflow.play.data.Playlist) {
+        val songs = p.entries.map { it.song }
+        // Already playing a song of this playlist: it goes on, it is not started again.
+        if (main.playWhenReady && songs.any { it.uri == main.currentMediaItem?.mediaId }) return
+        val first = if (main.shuffleModeEnabled) songs.indices.random() else 0
+        main.setMediaItems(songs.map { Items.of(it) }, first, 0L)
+        main.prepare()
+        main.play()
+    }
+
     fun start() {
         am.registerAudioDeviceCallback(callback, handler)
         handler.postDelayed({ armed = true }, 1500)
@@ -173,5 +205,71 @@ class HeadsetResume(ctx: Context, private val main: ExoPlayer) {
         armed = false
         handler.removeCallbacksAndMessages(null)
         try { am.unregisterAudioDeviceCallback(callback) } catch (e: Exception) { }
+    }
+
+    companion object {
+        /** The playlist chosen for this Bluetooth device, or null. */
+        fun devicePlaylist(device: String): Long? = Td.prefs.devicePlaylists.value
+            .firstOrNull { it.substringBefore('\t') == device }?.substringAfter('\t')?.toLongOrNull()
+
+        fun setDevicePlaylist(device: String, id: Long?) {
+            val rest = Td.prefs.devicePlaylists.value.filterNot { it.substringBefore('\t') == device }.toSet()
+            Td.prefs.devicePlaylists.value = if (id == null) rest else rest + "$device\t$id"
+        }
+    }
+}
+
+/**
+ * "Turn the phone over to pause" (Settings → Playback): face down on a table, the music pauses; turned back up, it
+ * plays again (only if it was this that paused it). The motion sensor is only listened to while the music plays.
+ */
+class FlipPause(ctx: Context, private val main: ExoPlayer) {
+    private val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+    private val sensor = sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+    private val handler = Handler(Looper.getMainLooper())
+    private var listening = false
+    private var downSince = 0L
+    private var pausedByFlip = false
+
+    private val events = object : android.hardware.SensorEventListener {
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, accuracy: Int) {}
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val z = e.values[2]; val x = e.values[0]; val y = e.values[1]
+            val faceDown = z < -8.5f && kotlin.math.abs(x) < 2.5f && kotlin.math.abs(y) < 2.5f
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (faceDown) {
+                if (downSince == 0L) downSince = now
+                // Held face down for a second (not a phone moving in a pocket).
+                if (!pausedByFlip && main.isPlaying && now - downSince > 1000) { pausedByFlip = true; main.pause() }
+            } else {
+                downSince = 0L
+                if (pausedByFlip && z > 3f) {
+                    pausedByFlip = false
+                    if (!main.playWhenReady) main.play()
+                    update()
+                }
+            }
+        }
+    }
+
+    private val playerEvents = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) { update() }
+    }
+
+    fun start() { main.addListener(playerEvents); update() }
+
+    /** Listens while the music plays (or while it is paused by a flip), and only when the option is on. */
+    fun update() {
+        val want = sensor != null && Td.prefs.flipToPause.value && (main.isPlaying || pausedByFlip)
+        if (want == listening) return
+        listening = want
+        if (want) sm.registerListener(events, sensor, android.hardware.SensorManager.SENSOR_DELAY_NORMAL, handler)
+        else { sm.unregisterListener(events); downSince = 0L }
+    }
+
+    fun stop() {
+        main.removeListener(playerEvents)
+        if (listening) sm.unregisterListener(events)
+        listening = false
     }
 }

@@ -50,6 +50,28 @@ class WorkService : Service() {
             try { ctx.stopService(Intent(ctx, WorkService::class.java)) } catch (e: Exception) { }
         }
 
+        /** Downloads finished: "3 songs downloaded", with a "Listen" button that plays them. */
+        fun done(ctx: Context, titles: List<String>, uris: List<String>) {
+            if (uris.isEmpty()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(DONE_CHANNEL, "Downloads finished", NotificationManager.IMPORTANCE_DEFAULT))
+            fun open(play: Boolean) = PendingIntent.getActivity(ctx, if (play) 22 else 21,
+                Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, if (play) "play-downloaded" else "download")
+                    .putExtra(MainActivity.EXTRA_URIS, uris.takeLast(200).toTypedArray()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(ctx, DONE_CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(if (uris.size == 1) "Downloaded: ${titles.firstOrNull().orEmpty()}" else "${uris.size} songs downloaded")
+                .setContentText(titles.take(4).joinToString(" · "))
+                .setContentIntent(open(false))
+                .addAction(0, "Listen", open(true))
+                .setAutoCancel(true)
+                .build()
+            try { ctx.getSystemService(NotificationManager::class.java).notify(DONE_ID, n) } catch (e: Exception) { }
+        }
+        private const val DONE_CHANNEL = "downloads_done"
+        private const val DONE_ID = 2003
+
         private fun build(ctx: Context, text: String, percent: Int): Notification {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(CHANNEL_ID, "Downloads and imports", NotificationManager.IMPORTANCE_LOW)

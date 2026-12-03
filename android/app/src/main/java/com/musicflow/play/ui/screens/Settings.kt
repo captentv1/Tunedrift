@@ -299,8 +299,48 @@ private fun PlaybackSection() {
         ToggleRow("Headphone button", "1 press: play or pause · 2 presses: next song · 3 presses: previous song.", clicks, Ic.headphones) { p.headsetClicks.value = it }
         ToggleRow("Skip silences", "Jumps over real silences only (quiet intros are kept).", skip, Ic.bolt) { p.skipSilence.value = it }
         ToggleRow("Tap the cover", "One tap: next song · two taps: the lyrics. (Swipes always work.)", taps, Ic.album) { p.coverTaps.value = it }
+        val smart by p.smartShuffle.state.collectAsStateWithLifecycle()
+        ToggleRow("Smart shuffle", "Songs heard lately and the ones you often skip come later, and never two songs of the same artist in a row.", smart, Ic.shuffle) { p.smartShuffle.value = it }
+        val flip by p.flipToPause.state.collectAsStateWithLifecycle()
+        ToggleRow("Turn the phone over to pause", "Face down on a table: pause. Turned back up: the music plays again.", flip, Ic.pause) { p.flipToPause.value = it }
         val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
         if (problem.isNotEmpty()) SettingRow("Last playback problem", problem, Ic.info)
+    }
+    Panel(title = "Low battery") {
+        val low by p.batteryPause.state.collectAsStateWithLifecycle()
+        Txt("The music pauses when the battery falls this low (not charging), to keep enough to call.", Type.t2, look.muted, maxLines = 2)
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (v in listOf(3, 5, 10, 15)) Chip("$v %", low == v, { p.batteryPause.value = v })
+            Chip("Off", low == 0, { p.batteryPause.value = 0 })
+        }
+    }
+    Panel(title = "A playlist for each device") { DevicePlaylists() }
+}
+
+/** Settings → Playback: each Bluetooth speaker, headset or car can start its own playlist when it connects. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DevicePlaylists() {
+    val look = LocalTd.current
+    val p = Td.prefs
+    val seen by p.seenDevices.state.collectAsStateWithLifecycle()
+    val chosen by p.devicePlaylists.state.collectAsStateWithLifecycle()
+    val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf<String?>(null) }
+    Txt("When this device connects, its playlist starts by itself (your car, the speaker of the living room, the headset of the gym).", Type.t2, look.muted, maxLines = 3)
+    if (seen.isEmpty()) {
+        Txt("Connect a Bluetooth device once while Tunedrift is open: it shows here.", Type.t2, look.muted, Modifier.padding(top = 8.dp), maxLines = 2)
+        return
+    }
+    for (d in seen.sorted()) {
+        val id = remember(chosen, d) { com.musicflow.play.player.HeadsetResume.devicePlaylist(d) }
+        val name = lists.firstOrNull { it.id == id }?.name
+        SettingRow(d, name ?: "No playlist", Ic.headphones, onClick = { open = if (open == d) null else d })
+        if (open == d) FlowRow(Modifier.padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("None", id == null, { com.musicflow.play.player.HeadsetResume.setDevicePlaylist(d, null); open = null })
+            for (l in lists) Chip(l.name, id == l.id, { com.musicflow.play.player.HeadsetResume.setDevicePlaylist(d, l.id); open = null })
+        }
     }
 }
 
@@ -978,6 +1018,7 @@ private fun DjSection(m: AppModel) {
 private fun StorageSection(m: AppModel) {
     val look = LocalTd.current
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     var lyricsSize by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) { lyricsSize = File(ctx.filesDir, "lyrics").listFiles()?.sumOf { it.length() } ?: 0L }
@@ -989,8 +1030,26 @@ private fun StorageSection(m: AppModel) {
             } }, kind = BtnKind.Ghost)
         })
         SettingRow("Covers in memory", "Loaded again when needed", Ic.album, trailing = { Btn("Clear", { com.musicflow.play.media.Artwork.clear(); m.say("Done") }, kind = BtnKind.Ghost) })
+        if (!Td.isPlay) {
+            // APKs of old versions of Tunedrift, kept after their install (they are also deleted by themselves).
+            var old by remember { mutableStateOf(-1L) }
+            LaunchedEffect(Unit) { old = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.UpdateManager.oldSize(ctx) } }
+            SettingRow("Old versions of the app", if (old < 0) "…" else if (old == 0L) "Nothing to delete" else "%.1f MB of old update files (APK)".format(old / 1e6), Ic.download, trailing = {
+                if (old > 0) Btn("Delete", {
+                    scope.launch {
+                        val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.musicflow.play.UpdateManager.cleanOld(ctx) }
+                        old = 0; m.say("%.1f MB freed".format(freed / 1e6))
+                    }
+                }, kind = BtnKind.Ghost)
+            })
+        }
     }
     Panel(title = "Backup") {
+        val saved = remember { com.musicflow.play.data.Backup.autoSavedAt(ctx) }
+        SettingRow("Automatic backup",
+            (if (saved > 0) "Saved " + java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(saved)) + ". " else "Saved by itself once a day. ") +
+                "Copied by Android to your Google account, back by itself on a new phone.", Ic.refresh)
+        Spacer(Modifier.height(6.dp))
         Txt("Playlists, favorites, play counts and settings in one file, to keep or to move to another phone.", Type.t2, look.muted, maxLines = 3)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1007,7 +1066,6 @@ private fun AboutSection(m: AppModel) {
     val look = LocalTd.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var update by remember { mutableStateOf("") }
     var news by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { news = try { ctx.assets.open("CHANGELOG.md").bufferedReader().readText().substringAfter("\n## ").substringBefore("\n## ").let { "## $it" } } catch (e: Exception) { "" } }
     Panel {
@@ -1019,10 +1077,17 @@ private fun AboutSection(m: AppModel) {
             val auto by Td.prefs.autoUpdates.state.collectAsStateWithLifecycle()
             ToggleRow("Look for updates by itself", "Once a day; a new version is downloaded, then offered.", auto, Ic.refresh) { Td.prefs.autoUpdates.value = it }
             Spacer(Modifier.height(12.dp))
-            Btn(if (update.isEmpty()) "Check for updates" else update, {
-                update = "Checking…"
-                scope.launch { update = Updates.check(ctx) }
-            }, icon = Ic.refresh)
+            // The download goes on when the screen or the app is left; the percent shows here and in the notification.
+            val status by Updates.status.collectAsStateWithLifecycle()
+            val pct by com.musicflow.play.UpdateManager.percent.collectAsStateWithLifecycle()
+            val label = when {
+                pct != null && pct!! >= 0 -> "Downloading the update: $pct %"
+                pct != null -> "Downloading the update…"
+                status.isNotEmpty() -> status
+                else -> "Check for updates"
+            }
+            Btn(label, { Updates.checkInBackground(ctx) }, icon = Ic.refresh, enabled = pct == null && status != "Checking…")
+            if (pct != null && pct!! >= 0) com.musicflow.play.ui.Slide(pct!! / 100f, {}, Modifier.padding(top = 8.dp))
         }
     }
     if (news.isNotEmpty()) Panel(title = "What's new") { Txt(news.lines().drop(1).joinToString("\n").trim(), Type.t2, look.ink, maxLines = 60) }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -254,6 +255,30 @@ object Online {
     }
 
 
+    private val repairing = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * A song downloaded by Tunedrift that can't be played (cut, broken file): it is downloaded again by itself, and
+     * the new file takes its place in the playlists. Files that Tunedrift did not download are never touched.
+     */
+    fun repair(song: com.musicflow.play.data.Song) {
+        if (!supported || song.path.isEmpty() || Remote.isRemote(song.uri)) return
+        val folder = Td.prefs.dlFolder.value.trim('/')
+        if (folder.isEmpty() || !song.path.contains("/$folder/")) return
+        if (!repairing.add(song.uri)) return
+        scope.launch {
+            val f = File(song.path)
+            try { Td.app.contentResolver.delete(android.net.Uri.parse(song.uri), null, null) } catch (e: Exception) { }
+            if (f.exists()) try { f.delete() } catch (e: Exception) { }
+            // Android did not let it go (not made by this install): left as it is.
+            if (f.exists()) return@launch
+            Td.repo.scanNow()
+            // Gone from the library first, else the download would take the broken file for the song.
+            kotlinx.coroutines.withTimeoutOrNull(30_000) { Td.repo.library.first { it.byUri[song.uri] == null } }
+            download(listOf(OnlineSong("fix:" + song.uri, song.title, song.artist, song.album, (song.durationMs / 1000).toInt(), ref = song.uri)))
+        }
+    }
+
     /** Pause for every download: nothing new starts and the songs downloading stop where they are. */
     private val _paused = MutableStateFlow(false)
     val paused: StateFlow<Boolean> get() = _paused
@@ -303,6 +328,8 @@ object Online {
         synchronized(this) { if (working) return; working = true }
         worker = scope.launch {
             val ctx = Td.app
+            // The songs already done before this round: the notification at the end tells only the new ones.
+            val before = _queue.value.filter { it.state == "done" }.map { it.key }.toSet()
             // At most "at once" songs download together; the others wait as "queued" (not all shown as starting).
             val gate = Semaphore(Td.prefs.dlParallel.value.coerceIn(1, 4))
             val running = mutableListOf<kotlinx.coroutines.Job>()
@@ -349,6 +376,9 @@ object Online {
                 progressNote(ctx)
             }
             Td.repo.scanNow()
+            // "3 songs downloaded" with a Listen button (not for the ones that were already on the phone).
+            val fresh = _queue.value.filter { it.state == "done" && it.key !in before && it.uri.isNotEmpty() && it.msg != "Already on the phone" }
+            WorkService.done(ctx, fresh.map { it.song.title }, fresh.map { it.uri })
             // Each imported playlist that just finished: written as a .m3u8 file too (its songs keep their places).
             for (id in _queue.value.mapNotNull { it.playlistId }.distinct()) writeM3u(ctx, id)
         }

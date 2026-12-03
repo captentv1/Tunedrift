@@ -141,6 +141,7 @@ fun Overlays(m: AppModel) {
             MenuItem(Ic.playnext, "Play next") { Td.player.playNext(listOf(live)); m.say("Plays next"); close() }
             MenuItem(Ic.queue, "Add to queue") { Td.player.addToQueue(listOf(live)); m.say("Added to the queue"); close() }
             MenuItem(Ic.plus, "Add to a playlist") { close(); m.addTo = listOf(live) }
+            MenuItem(Ic.timer, "Listen later") { Td.repo.listenLater(listOf(live.uri)); m.say("In “Listen later”"); close() }
             val ctxMenu = m.menuContext
             if (ctxMenu?.playlistId != null) MenuItem(Ic.close, "Remove from this playlist") { Td.repo.removeFromPlaylist(ctxMenu.playlistId, live.uri); close() }
             if (ctxMenu?.queueIndex != null) MenuItem(Ic.close, "Remove from the queue") { Td.player.removeAt(ctxMenu.queueIndex); close() }
@@ -183,6 +184,7 @@ fun Overlays(m: AppModel) {
                     Td.repo.scanNow()
                 }
             }
+            if (live.path.isNotEmpty()) MenuItem(Ic.send, "Send to a friend (QR code)") { close(); m.sendSongs = live.title to listOf(live) }
             MenuItem(Ic.up, "Share") {
                 close()
                 try {
@@ -723,15 +725,19 @@ private fun ColumnScope.AlbumFixer(songs: List<Song>, m: AppModel) {
 }
 
 /** Makes the radio of a song or an artist, keeps it in the playlists and plays it. */
-fun startRadio(m: AppModel, title: String, artist: String, ofArtist: Boolean) {
-    m.say("Making the radio of “${if (ofArtist) artist else title}”…")
+fun startRadio(m: AppModel, title: String, artist: String, ofArtist: Boolean) =
+    startMix(m, "Making the radio of “${if (ofArtist) artist else title}”…", "The radio could not be made.") { com.musicflow.play.online.Importer.radio(title, artist, ofArtist) }
+
+/** A radio or a mix (Explore → Mixes): kept as a playlist that follows its source, played at once, then shown. */
+fun startMix(m: AppModel, saying: String, failed: String, make: suspend () -> com.musicflow.play.online.ImportPreview) {
+    m.say(saying)
     m.scope.launch {
         try {
-            val p = com.musicflow.play.online.Importer.radio(title, artist, ofArtist)
+            val p = make()
             val (id, _) = com.musicflow.play.online.Importer.start(p, p.name, false)
             kotlinx.coroutines.delay(400)
             Td.repo.playlists.value.firstOrNull { it.id == id }?.let { Td.player.play(it.entries.map { e -> e.song }) }
             m.go(Route.Playlist(id))
-        } catch (e: Exception) { m.say(e.message ?: "The radio could not be made.") }
+        } catch (e: Exception) { m.say(e.message ?: failed) }
     }
 }
