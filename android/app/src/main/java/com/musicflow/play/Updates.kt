@@ -28,6 +28,7 @@ object Updates {
 
     /** The latest release on GitHub: its version and the address of its Tunedrift.apk ("" when it has none). */
     suspend fun latest(): Pair<String, String> = withContext(Dispatchers.IO) {
+        com.musicflow.play.online.Online.guard()
         val c = URL(LATEST).openConnection() as HttpURLConnection
         c.connectTimeout = 10000; c.readTimeout = 15000
         c.setRequestProperty("Accept", "application/vnd.github+json")
@@ -57,6 +58,7 @@ object Updates {
     /** Returns a short sentence for the settings ("Up to date", "Downloading 2.1.1.0…"). */
     suspend fun check(ctx: Context, install: Boolean = true, quiet: Boolean = false): String = withContext(Dispatchers.IO) {
         if (Td.isPlay) return@withContext "Updates come from Google Play"
+        if (Td.prefs.offline.value) return@withContext "Offline mode is on"
         try {
             val c = URL(LATEST).openConnection() as HttpURLConnection
             c.connectTimeout = 10000; c.readTimeout = 15000

@@ -208,6 +208,12 @@ class Prefs(ctx: Context) {
     val seenDevices = Pref("seen_devices", emptySet<String>())
     /** Phone turned face down on a table: pause; turned back up: play again. */
     val flipToPause = Pref("flip_pause", false)
+    /** Long tracks (over 10 min: podcasts, mixes, audiobooks) start again where they stopped. */
+    val resumeLong = Pref("resume_long", true)
+    /** Strict offline: nothing goes on the internet (no streaming, covers, lyrics, updates). */
+    val offline = Pref("offline", false)
+    /** Downloads in folders: "" (all together), "artist" or "artist/album". */
+    val dlFolders = Pref("dl_folders", "")
     /** A notification when an artist you follow releases a song or an album. */
     val releaseAlerts = Pref("release_alerts", true)
     /** The music pauses when the battery falls to this percent (not charging), to keep enough to call; 0: off. */

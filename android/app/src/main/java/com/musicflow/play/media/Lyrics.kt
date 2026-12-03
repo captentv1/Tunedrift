@@ -227,6 +227,7 @@ object LyricsStore {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     fun get(url: String): String? {
+        if (com.musicflow.play.Td.prefs.offline.value) return null
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 12000
         c.setRequestProperty("User-Agent", "Tunedrift (https://github.com/captentv1/Tunedrift)")

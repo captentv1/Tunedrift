@@ -268,7 +268,7 @@ fun ImportScreen(m: AppModel) {
                         Column(Modifier.weight(1f)) {
                             Txt(p.name, Type.t1)
                             Txt(listOf(plural(p.entries.size, "song"), "${p.songs.size} on the phone",
-                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.lastError(p.id).let { err -> if (err.isNotEmpty()) "last sync failed" else "" }
+                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.lastError(p.id).let { err -> if (com.musicflow.play.online.Dynamic.sourceGone(p.id)) "source gone, kept" else if (err.isNotEmpty()) "last sync failed" else "" }
                                     .ifEmpty { com.musicflow.play.online.Dynamic.syncedAt(p.id).let { if (it > 0) "synced " + agoText(it) else "" } })
                                 .filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
                         }
@@ -281,7 +281,7 @@ fun ImportScreen(m: AppModel) {
                             }
                         }, size = 36.dp, plain = true, on = p.id in syncing)
                         IconBtn(Ic.close, {
-                            m.confirm = com.musicflow.play.ui.Confirm("Forget “${p.name}”?", "The playlist goes; the downloaded songs stay on the phone.", "Forget", true) { Td.repo.deletePlaylist(p.id) }
+                            m.confirm = com.musicflow.play.ui.Confirm("Forget “${p.name}”?", "The playlist goes; the downloaded songs stay on the phone.", "Forget", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” forgotten", u) } }
                         }, size = 36.dp, plain = true)
                     }
                 }

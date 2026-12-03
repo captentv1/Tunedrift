@@ -133,9 +133,21 @@ class AppModel(val scope: CoroutineScope) {
     }
 
     fun say(text: String) {
-        toast = text
+        toast = text; undo = null
         toastJob?.cancel()
         toastJob = scope.launch { delay(2600); toast = null }
+    }
+
+    /** What the "Undo" button of the message does (after a deletion), or null. */
+    var undo by mutableStateOf<(() -> Unit)?>(null)
+
+    /** A message with an "Undo" button, for 6 seconds. */
+    fun sayUndo(text: String, action: () -> Unit) {
+        scope.launch {
+            toast = text; undo = action
+            toastJob?.cancel()
+            toastJob = scope.launch { delay(6000); toast = null; undo = null }
+        }
     }
 
     fun menu(song: Song, ctx: MenuContext? = null) { menuSong = song; menuContext = ctx }

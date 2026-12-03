@@ -77,7 +77,18 @@ object Online {
     val supported: Boolean get() = !Td.isPlay
 
     val http: OkHttpClient by lazy {
-        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true)
+            // Offline mode: nothing leaves for the internet (the computer of the Wi-Fi still answers).
+            .addInterceptor { chain -> guard(chain.request().url.host); chain.proceed(chain.request()) }
+            .build()
+    }
+
+    /** Throws when the strict offline mode is on and [host] is on the internet (not the Wi-Fi at home). */
+    fun guard(host: String = "") {
+        if (!Td.prefs.offline.value) return
+        val local = host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("127.") || host == "localhost" ||
+            Regex("""^172\.(1[6-9]|2\d|3[01])\.""").containsMatchIn(host) || host.endsWith(".local")
+        if (!local) throw java.io.IOException("Offline mode is on (Settings → Playback).")
     }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
@@ -626,9 +637,10 @@ object Online {
             } catch (e: Throwable) { }
             val name = (if (numbered) "%02d ".format(item.position + 1) else "") + fileName(title, artist) + ".$ext"
             update(item.key) { it.copy(msg = "Saving") }
-            val uri = save(ctx, out, name, mime, sub)
+            val folder = sub.ifEmpty { byArtist(if (p.dlAlbumInfo.value) dz?.albumArtist.orEmpty().ifEmpty { artist } else artist, album) }
+            val uri = save(ctx, out, name, mime, folder)
             out.delete(); tmp.delete()
-            if (lyrics != null && p.dlLrcFile.value) writeText(ctx, sub, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
+            if (lyrics != null && p.dlLrcFile.value) writeText(ctx, folder, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
             placed(item, uri)
             update(item.key) { it.copy(state = "done", pct = 100, msg = note, uri = uri) }
             Td.repo.scanNow()
@@ -723,6 +735,15 @@ object Online {
         if (playlistId == null || !Td.prefs.dlSubfolders.value) return ""
         val name = try { Td.db.playlists().playlist(playlistId)?.name } catch (e: Exception) { null } ?: return ""
         return safe(name).trim('.', ' ')
+    }
+
+    /** Settings → Downloads → folders: Artist, or Artist/Album (songs not of a playlist's own folder). */
+    private fun byArtist(artist: String, album: String): String {
+        val mode = Td.prefs.dlFolders.value
+        if (mode.isEmpty()) return ""
+        val a = safe(Library.splitArtists(artist).firstOrNull() ?: artist).trim('.', ' ').ifEmpty { "Unknown artist" }
+        val b = safe(album).trim('.', ' ')
+        return if (mode == "artist/album" && b.isNotEmpty()) "$a/$b" else a
     }
 
     private fun folderOf(sub: String): String {

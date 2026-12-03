@@ -248,12 +248,12 @@ object Dynamic {
             val p = Importer.refetch(row.source)
             if (p.tracks.isEmpty()) throw Exception("The source showed no song: the playlist is kept as it is.")
             val r = lock.withLock { apply(id, p) }
-            Td.prefs.sp.edit().remove("dyn_err:$id").apply()
+            Td.prefs.sp.edit().remove("dyn_err:$id").remove("dyn_gone:$id").apply()
             if (autoDownload(id) && r.added > 0) downloadMissing(id)
             fillCovers(id)
             r
         } catch (e: Exception) {
-            Td.prefs.sp.edit().putString("dyn_err:$id", e.message ?: "The sync did not work.").apply()
+            Td.prefs.sp.edit().putString("dyn_err:$id", e.message ?: "The sync did not work.").putBoolean("dyn_gone:$id", looksGone(e)).apply()
             throw e
         } finally { syncing.value = syncing.value - id }
     }
@@ -280,6 +280,16 @@ object Dynamic {
     private fun triedAt(id: Long): Long = Td.prefs.sp.getLong("dyn_tried:$id", 0L)
     /** Why the last sync of this playlist did not work ("" when it worked). */
     fun lastError(id: Long): String = Td.prefs.sp.getString("dyn_err:$id", "").orEmpty()
+
+    /** The source is gone (deleted, made private, empty): the playlist is kept as it is and no longer synced by itself. */
+    fun sourceGone(id: Long): Boolean = Td.prefs.sp.getBoolean("dyn_gone:$id", false)
+
+    private fun looksGone(e: Exception): Boolean {
+        val m = (e.message ?: "").lowercase()
+        // No connection is not "gone": the source is tried again later.
+        if (e is java.io.IOException || "connection" in m || "timeout" in m || "unable to resolve" in m) return false
+        return listOf("404", "410", "not found", "no longer", "private", "deleted", "unavailable", "does not exist", "showed no song").any { it in m }
+    }
     /** What the last "sync all" did, for the Import page. */
     val lastSummary = MutableStateFlow(Td.prefs.sp.getString("dyn_summary", "").orEmpty())
 
@@ -313,7 +323,7 @@ object Dynamic {
             if (row.source.startsWith("spotify:account:") && !SpotifyAccount.connected()) continue
             val now = System.currentTimeMillis()
             // Not synced lately, and (a failed one) not tried in the last hour.
-            if (!force && (now - syncedAt(row.id) < every || now - triedAt(row.id) < 3600_000L)) continue
+            if (!force && (now - syncedAt(row.id) < every || now - triedAt(row.id) < 3600_000L || sourceGone(row.id))) continue
             Td.prefs.sp.edit().putLong("dyn_tried:${row.id}", now).apply()
             try {
                 val r = sync(row.id)
@@ -321,7 +331,7 @@ object Dynamic {
                 Td.prefs.sp.edit().remove("dyn_err:${row.id}").apply()
             } catch (e: Exception) {
                 failed++
-                Td.prefs.sp.edit().putString("dyn_err:${row.id}", e.message ?: "The sync did not work.").apply()
+                Td.prefs.sp.edit().putString("dyn_err:${row.id}", e.message ?: "The sync did not work.").putBoolean("dyn_gone:${row.id}", looksGone(e)).apply()
             }
         }
         if (done == 0 && failed == 0) return if (force) "No imported playlist to sync" else ""

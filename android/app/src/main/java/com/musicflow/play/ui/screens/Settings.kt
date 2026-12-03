@@ -301,6 +301,10 @@ private fun PlaybackSection() {
         ToggleRow("Tap the cover", "One tap: next song · two taps: the lyrics. (Swipes always work.)", taps, Ic.album) { p.coverTaps.value = it }
         val smart by p.smartShuffle.state.collectAsStateWithLifecycle()
         ToggleRow("Smart shuffle", "Songs heard lately and the ones you often skip come later, and never two songs of the same artist in a row.", smart, Ic.shuffle) { p.smartShuffle.value = it }
+        val offline by p.offline.state.collectAsStateWithLifecycle()
+        ToggleRow("Offline mode", "Nothing goes on the internet: no streaming, no covers or lyrics from the web, no updates. Only the music on the phone.", offline, Ic.storage) { p.offline.value = it }
+        val resume by p.resumeLong.state.collectAsStateWithLifecycle()
+        ToggleRow("Resume long tracks", "Podcasts, mixes and songs over 10 minutes start again where you stopped.", resume, Ic.play) { p.resumeLong.value = it }
         val flip by p.flipToPause.state.collectAsStateWithLifecycle()
         ToggleRow("Turn the phone over to pause", "Face down on a table: pause. Turned back up: the music plays again.", flip, Ic.pause) { p.flipToPause.value = it }
         val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
@@ -791,6 +795,11 @@ private fun DownloadsSection(m: AppModel) {
         }
         Spacer(Modifier.height(6.dp))
         ToggleRow("One folder per playlist", "Each imported playlist goes into its own folder inside this one.", subs, Ic.folder) { p.dlSubfolders.value = it }
+        val byArtist by p.dlFolders.state.collectAsStateWithLifecycle()
+        Txt("Other downloads in folders", Type.t1, modifier = Modifier.padding(top = 10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            for ((v, n) in listOf("" to "All together", "artist" to "Artist", "artist/album" to "Artist / Album")) Chip(n, byArtist == v, { p.dlFolders.value = v })
+        }
         ToggleRow("Number in the playlist's order", "Songs of an imported playlist get its order as track numbers (01, 02…) and its name as album: they play in order in any app.", numbered, Ic.list) { p.dlNumberTracks.value = it }
         ToggleRow("Playlist file (.m3u8)", "An imported playlist is also written as a file: Samsung Music and other players see it.", m3u, Ic.list) { p.dlM3u.value = it }
         ToggleRow("Skip songs already on the phone", "They are only added to the playlist, never downloaded twice. Off: downloaded again.", skip, Ic.check) { p.dlSkipExisting.value = it }
@@ -798,6 +807,9 @@ private fun DownloadsSection(m: AppModel) {
 
     Panel(title = "Speed and data") {
         ToggleRow("Wi-Fi only", "Downloads wait for Wi-Fi: no mobile data used.", wifi, Ic.download) { p.dlWifiOnly.value = it }
+        // Mobile data used by Tunedrift, this month and the last one.
+        val used = remember { com.musicflow.play.online.DataUse.thisMonth() to com.musicflow.play.online.DataUse.lastMonth() }
+        SettingRow("Mobile data used", "This month: ${com.musicflow.play.online.DataUse.mb(used.first)} · last month: ${com.musicflow.play.online.DataUse.mb(used.second)}", Ic.chart)
         val daily by p.dailyDownload.state.collectAsStateWithLifecycle()
         ToggleRow("Download the Discover mix", "Each morning on Wi-Fi, the songs of “Daily mix · Discover” download, ready without a connection.", daily, Ic.wave) { p.dailyDownload.value = it }
         val keep by p.keepStreamed.state.collectAsStateWithLifecycle()

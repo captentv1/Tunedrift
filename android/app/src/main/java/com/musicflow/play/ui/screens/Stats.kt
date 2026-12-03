@@ -254,14 +254,7 @@ fun DuplicatesScreen(m: AppModel) {
     }
 }
 
-private fun deleteSongs(m: AppModel, ctx: android.content.Context, songs: List<Song>) {
-    val sender = Tags.deleteRequest(ctx, songs.map { it.uri })
-    if (sender != null) m.askSystem(sender) { Td.repo.scanNow() }
-    else {
-        for (s in songs) try { ctx.contentResolver.delete(Uri.parse(s.uri), null, null); java.io.File(s.path).delete() } catch (e: Exception) { }
-        Td.repo.scanNow()
-    }
-}
+private fun deleteSongs(m: AppModel, ctx: android.content.Context, songs: List<Song>) = com.musicflow.play.ui.deleteFiles(m, ctx, songs)
 
 /** What the library misses, counted song by song. */
 private data class Health(
