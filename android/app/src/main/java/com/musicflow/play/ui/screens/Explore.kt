@@ -157,6 +157,11 @@ fun ExploreScreen(m: AppModel) {
     var lists by remember { mutableStateOf<List<Deezer.WebList>>(emptyList()) }
     LaunchedEffect(genre) { lists = try { WebCache.get("lists:$genre") { Deezer.chartPlaylists(genre) } } catch (e: Exception) { emptyList() } }
     LaunchedEffect(Unit) { genres = try { WebCache.get("genres") { Deezer.genres() } } catch (e: Exception) { emptyList() } }
+    // Mixes: ready-made mixes for each genre (Deezer), and a mix of each artist you follow or play the most
+    // (Spotify's own mix when the account is connected, otherwise Deezer's).
+    var mixesOn by remember { mutableStateOf(false) }
+    var mixes by remember { mutableStateOf<List<Pair<String, List<Deezer.Mix>>>>(emptyList()) }
+    LaunchedEffect(Unit) { if (Online.supported) mixes = try { WebCache.get("mixes") { Deezer.mixes() } } catch (e: Exception) { emptyList() } }
     LaunchedEffect(genre) {
         chart = null; error = ""
         chart = try { WebCache.get("chart:$genre") { Deezer.chart(genre) } } catch (e: Exception) { error = e.message ?: "No connection."; null }
@@ -202,17 +207,65 @@ fun ExploreScreen(m: AppModel) {
         return w.isEmpty() || texts.any { com.musicflow.play.data.Library.fold(it).contains(w) }
     }
     val genreName = genres.firstOrNull { it.id == genre }?.name ?: "all music"
+    // Your mixes: one per artist you follow or play the most.
+    val mine = remember(followedSet, lib.songs.size) {
+        (followed.map { it.name to it.picture } +
+            lib.artists.sortedByDescending { a -> a.songs.sumOf { it.playCount } }.take(8).map { it.name to "" })
+            .distinctBy { it.first.lowercase() }.take(10)
+    }
+    val spotify = remember { com.musicflow.play.online.SpotifyAccount.connected() }
+    fun openMix(x: Deezer.Mix) = com.musicflow.play.ui.startMix(m, "Opening “${x.title}”…", "This mix could not be opened.") {
+        com.musicflow.play.online.Importer.mix(x.id, x.title, x.cover)
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item { Head("Explore", "Popular now", "Songs, artists and albums everyone listens to, new releases of the artists you follow, and what to discover") }
         if (genres.isNotEmpty()) item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
-                item { Chip("All", genre == 0L, { genre = 0L }, icon = Ic.chart) }
-                items(genres.distinctBy { it.id }, key = { it.id }) { g -> Chip(g.name, genre == g.id, { genre = g.id }) }
+                if (Online.supported) item { Chip("Mixes", mixesOn, { mixesOn = !mixesOn }, icon = Ic.wave) }
+                item { Chip("All", genre == 0L && !mixesOn, { genre = 0L; mixesOn = false }, icon = Ic.chart) }
+                items(genres.distinctBy { it.id }, key = { it.id }) { g -> Chip(g.name, genre == g.id && !mixesOn, { genre = g.id; mixesOn = false }) }
             }
         }
         item {
             com.musicflow.play.ui.Field(q, { q = it }, "Search in $genreName", icon = Ic.search)
             Spacer(Modifier.height(6.dp))
+        }
+        if (mixesOn) {
+            if (mine.isNotEmpty()) {
+                item { Section("Made for you") }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(mine, key = { "my:" + it.first }) { (name, pic) ->
+                            Card("$name Mix", if (spotify) "Spotify mix" else "Mix", if (pic.isEmpty()) lib.artists.firstOrNull { it.name == name }?.songs?.firstOrNull() else null,
+                                { com.musicflow.play.ui.startRadio(m, "", name, true) }, null, icon = Ic.wave, width = 140.dp, url = pic)
+                        }
+                    }
+                }
+            }
+            val shown = mixes.filter { (g, list) -> q.isBlank() || g.contains(q.trim(), true) || list.any { it.title.contains(q.trim(), true) } }
+            for ((n, pair) in shown.withIndex()) {
+                val (g, list) = pair
+                item(key = "mixg:$n") { Section(g) }
+                item(key = "mixr:$n") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(list, key = { "mx:" + it.id }) { x -> Card(x.title, "Mix · $g", null, { openMix(x) }, null, icon = Ic.wave, width = 140.dp, url = x.cover) }
+                    }
+                }
+            }
+            if (shown.isEmpty() && mine.isEmpty()) item { Txt(if (mixes.isEmpty()) "Loading…" else "No mix for “${q.trim()}”.", Type.body, look.muted, Modifier.padding(vertical = 20.dp)) }
+        } else {
+        // A few mixes on the main page: the ones of the genre chosen, or yours and some of every genre.
+        if (q.isBlank() && Online.supported && mixes.isNotEmpty()) {
+            val some = if (genre != 0L) mixes.filter { (g, _) -> g.equals(genreName, true) || g.contains(genreName, true) || genreName.contains(g, true) }.flatMap { it.second }
+                else mixes.map { it.second.first() }.take(10)
+            if (some.isNotEmpty()) {
+                item { Section("Mixes", more = { mixesOn = true }) }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(some.distinctBy { it.id }, key = { "ms:" + it.id }) { x -> Card(x.title, "Mix · ${x.genre}", null, { openMix(x) }, null, icon = Ic.wave, width = 130.dp, url = x.cover) }
+                    }
+                }
+            }
         }
         if (q.isBlank() && followed.isNotEmpty()) {
             item { Section("Artists you follow") }
@@ -220,6 +273,13 @@ fun ExploreScreen(m: AppModel) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(followed.distinctBy { it.id }, key = { it.id }) { a -> Card(a.name, "Followed", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 110.dp, url = a.picture) }
                 }
+            }
+            // Their new releases, even with the app closed (looked for twice a day).
+            item {
+                val alerts by Td.prefs.releaseAlerts.state.collectAsStateWithLifecycle()
+                val auto by Td.prefs.releaseDownload.state.collectAsStateWithLifecycle()
+                com.musicflow.play.ui.ToggleRow("Tell me about their new releases", "A notification for each new song or album; its songs go in the “New releases” playlist.", alerts, Ic.bolt) { Td.prefs.releaseAlerts.value = it }
+                if (Online.supported) com.musicflow.play.ui.ToggleRow("Download them by itself", "The new songs download the next time you open Tunedrift.", auto, Ic.download) { Td.prefs.releaseDownload.value = it }
             }
         }
         if (q.isBlank() && fresh.isNotEmpty()) {
@@ -275,6 +335,7 @@ fun ExploreScreen(m: AppModel) {
                 }
             }
         }
+        }
         item { Spacer(Modifier.height(10.dp)) }
     }
 }
@@ -312,6 +373,10 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0) {
                 t.preview.isNotEmpty() -> Preview.toggle(t.preview)
                 else -> m.say("No preview for this song.")
             }
+        }, onLong = {
+            // A long press keeps it in "Listen later" (the song of the phone, or the song to play from the internet).
+            Td.repo.listenLater(listOf(owned?.uri ?: com.musicflow.play.online.RemoteTrack(t.title, t.artist, t.album, t.durationSec, t.cover, t.toOnline().id).uri))
+            m.say("“${t.title}” is in “Listen later”")
         }).padding(vertical = 6.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

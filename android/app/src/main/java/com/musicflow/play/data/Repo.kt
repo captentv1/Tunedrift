@@ -49,6 +49,11 @@ data class ScanState(val running: Boolean = false, val found: Int = 0, val error
 
 /** The library: songs from the phone (MediaStore), the person's favorites, plays and playlists (Room). */
 class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
+    companion object {
+        /** The source of the "Listen later" playlist. */
+        const val LATER = "later"
+    }
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val scanLock = Mutex()
     /** One change of a playlist's order at a time (quick taps on the arrows). */
@@ -154,6 +159,19 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
     fun recordPlay(uri: String) = scope.launch {
         PlayLog.add(uri)
         editMeta(uri) { it.copy(playCount = it.playCount + 1, lastPlayedMs = System.currentTimeMillis()) }
+        // Heard: it leaves "Listen later".
+        db.playlists().bySource(LATER)?.let { l ->
+            val now = db.playlists().items(l.id).map { it.uri }
+            if (uri in now) db.playlists().setItems(l.id, now - uri)
+        }
+    }
+
+    // ---- Listen later: a playlist like the others, filled from any song menu or from Explore ----
+
+    fun listenLater(uris: List<String>) = scope.launch {
+        val id = db.playlists().bySource(LATER)?.id ?: createPlaylist("Listen later", source = LATER)
+        val now = db.playlists().items(id).map { it.uri }
+        db.playlists().setItems(id, now + uris.filter { it !in now })
     }
 
     fun recordSkip(uri: String) = scope.launch { editMeta(uri) { it.copy(skipCount = it.skipCount + 1) } }

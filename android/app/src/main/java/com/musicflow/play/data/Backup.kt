@@ -36,6 +36,49 @@ object Backup {
         return o.toString(1)
     }
 
+    // ---- Automatic backup ----
+    // The same file, written by itself in the app's folder (at most every 6 hours, when the app is left). Android
+    // copies that folder and the settings to the person's Google account (Google Drive backup, see
+    // res/xml/backup_rules.xml), and puts them back when Tunedrift is installed again or on a new phone: the first
+    // start then restores the playlists, favorites and play counts from it, matched by title and artist.
+
+    private fun autoFile(ctx: android.content.Context) = java.io.File(java.io.File(ctx.filesDir, "backup").apply { mkdirs() }, "auto-backup.json")
+    /** Kept on this phone only (not in the Google backup): the restore is tried once per install. */
+    private fun device(ctx: android.content.Context) = ctx.getSharedPreferences("td_device", android.content.Context.MODE_PRIVATE)
+
+    /** When the automatic backup was last written (0: never). */
+    fun autoSavedAt(ctx: android.content.Context): Long = autoFile(ctx).let { if (it.exists()) it.lastModified() else 0L }
+
+    /** Writes the automatic backup if the last one is older than [minAgeMs]. */
+    suspend fun autoSave(ctx: android.content.Context, minAgeMs: Long = 6 * 3600_000L) {
+        val f = autoFile(ctx)
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < minAgeMs) return
+        if (!Td.repo.loaded.value || Td.repo.library.value.songs.isEmpty()) return
+        val text = export()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val tmp = java.io.File(f.parentFile, "auto-backup.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+        try { android.app.backup.BackupManager(ctx).dataChanged() } catch (e: Exception) { }
+    }
+
+    /**
+     * First start after an install: if Android brought back an automatic backup and the app has no playlists and
+     * no stats yet, it is restored. Returns what came back, or null.
+     */
+    suspend fun autoRestore(ctx: android.content.Context): String? {
+        val dev = device(ctx)
+        if (dev.getBoolean("auto_restore_done", false)) return null
+        val f = autoFile(ctx)
+        val empty = Td.db.playlists().all().isEmpty() && Td.db.tracks().allMeta().isEmpty()
+        if (!f.exists() || !empty) { dev.edit().putBoolean("auto_restore_done", true).apply(); return null }
+        // Wait for the songs of the phone, so the playlists find them.
+        if (Td.repo.library.value.songs.isEmpty()) return null
+        dev.edit().putBoolean("auto_restore_done", true).apply()
+        return try { import(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.readText() }) } catch (e: Exception) { null }
+    }
+
     /** Returns a short sentence of what came back. */
     suspend fun import(text: String): String {
         val o = JSONObject(text)

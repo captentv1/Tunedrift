@@ -22,7 +22,9 @@
     <application
         android:name=".App"
         android:appCategory="audio"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -54,12 +56,33 @@
                 <data android:scheme="file" />
                 <data android:mimeType="audio/*" />
             </intent-filter>
+            <!-- Songs sent by a friend's Tunedrift (the page of its QR code): tunedrift://receive?l=… -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tunedrift" android:host="receive" />
+            </intent-filter>
             <!-- Voice assistant: "play … on Tunedrift". -->
             <intent-filter>
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- "Share" → "Download with Tunedrift" from YouTube, Spotify, Deezer…: a song downloads, a playlist opens in
+             the import. (The Google Play version removes it.) -->
+        <activity-alias
+            android:name=".ShareToDownload"
+            android:targetActivity=".MainActivity"
+            android:label="@string/share_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- DJ mode: its own full screen, landscape. -->
         <activity

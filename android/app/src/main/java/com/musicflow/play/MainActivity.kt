@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.musicflow.play.data.Backup
 import com.musicflow.play.dj.DjActivity
+import com.musicflow.play.online.Online
 import com.musicflow.play.ui.AppModel
 import com.musicflow.play.ui.AppUi
 import com.musicflow.play.ui.Route
@@ -36,6 +37,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ROUTE = "route"
+        const val EXTRA_ALBUM = "album"
+        const val EXTRA_URIS = "uris"
     }
 
     private lateinit var m: AppModel
@@ -149,6 +152,31 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(i: Intent?) {
         i ?: return
+        // The shortcuts of the app's icon (see Shortcuts): play at once, the player opens.
+        i.getStringExtra(EXTRA_ROUTE)?.takeIf { it.startsWith("play-") }?.let { r ->
+            lifecycleScope.launch {
+                Td.repo.loaded.first { it }
+                kotlinx.coroutines.withTimeoutOrNull(15_000) { Td.repo.library.first { it.songs.isNotEmpty() } }
+                val lib = Td.repo.library.value
+                when {
+                    r == "play-shuffle" -> Td.player.play(lib.songs, 0, shuffle = true)
+                    r == "play-downloaded" -> {
+                        // Just downloaded: wait for them to be in the library.
+                        val uris = i.getStringArrayExtra(EXTRA_URIS).orEmpty().toList()
+                        val songs = kotlinx.coroutines.withTimeoutOrNull(10_000) { Td.repo.library.first { l -> uris.any { l.byUri.containsKey(it) } } }
+                            ?.let { l -> uris.mapNotNull { l.byUri[it] } }.orEmpty()
+                        if (songs.isNotEmpty()) Td.player.play(songs, 0) else m.say("These songs are not in the library yet")
+                    }
+                    r == "play-favorites" -> Td.player.play(lib.favorites.ifEmpty { lib.songs }, 0, shuffle = lib.favorites.isEmpty())
+                    r.startsWith("play-playlist:") -> {
+                        val id = r.substringAfter(':').toLongOrNull()
+                        val p = kotlinx.coroutines.withTimeoutOrNull(5_000) { Td.repo.playlists.first { l -> l.any { it.id == id } } }?.firstOrNull { it.id == id }
+                        if (p != null) Td.player.play(if (Online.supported) p.entries.map { it.song } else p.songs, 0) else m.say("This playlist is no longer there")
+                    }
+                }
+                m.nowOpen = true
+            }
+        }
         when (i.getStringExtra(EXTRA_ROUTE) ?: i.getStringExtra(PlayerWidget.EXTRA_ACTION)) {
             "now" -> { m.nowOpen = true; m.nowPane = "cover" }
             "queue" -> { m.nowOpen = true; m.nowPane = "queue" }
@@ -173,6 +201,31 @@ class MainActivity : ComponentActivity() {
         if (i.getBooleanExtra(UpdateManager.EXTRA_INSTALLER, false)) {
             UpdateManager.clearNotification(this)
             Updates.installApk(this)
+        }
+        // A new release of a followed artist (notification): its album in Explore.
+        i.getLongExtra(EXTRA_ALBUM, 0L).takeIf { it > 0 }?.let { m.tab(Route.Explore); m.go(Route.WebAlbum(it)) }
+        i.removeExtra(EXTRA_ALBUM)
+        // Songs sent by a friend: tunedrift://receive?l=<the friend's link> (the page of the QR code).
+        if (i.action == Intent.ACTION_VIEW && i.data?.scheme == "tunedrift") {
+            val l = i.data?.getQueryParameter("l").orEmpty()
+            if (!Online.supported) m.say("Receiving is in the GitHub version: use the download links of the page.")
+            else if (l.isNotEmpty()) { m.tab(Route.Import); m.sharedLink = "friend:$l" }
+            i.data = null
+        }
+        // A link shared to Tunedrift ("Share" → Tunedrift) from YouTube, Spotify, Deezer…: one song downloads at once,
+        // a playlist or an album opens in the import preview.
+        if (i.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true) {
+            val text = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            i.action = null
+            if (!Online.supported) m.say("Downloads are only in the GitHub version of Tunedrift.")
+            else if (text.isNotBlank()) {
+                m.tab(Route.Import)
+                lifecycleScope.launch {
+                    val song = try { com.musicflow.play.online.Importer.single(text) } catch (e: Exception) { null }
+                    if (song != null) { Online.download(listOf(song)); m.say("Downloading “${song.title}”") }
+                    else m.sharedLink = text
+                }
+            }
         }
         // Opened from a file manager ("Open with Tunedrift"): play that file.
         if (i.action == Intent.ACTION_VIEW && i.data != null) playUri(i.data!!)
@@ -212,6 +265,18 @@ class MainActivity : ComponentActivity() {
         Td.repo.scanNow()
         Td.repo.watchMediaStore()
         Td.player.connect()
+        // New releases of the followed artists: looked for in the background; the ones waiting download now.
+        com.musicflow.play.online.Releases.schedule(applicationContext)
+        lifecycleScope.launch { try { com.musicflow.play.online.Releases.downloadWaiting() } catch (e: Exception) { } }
+        // The shortcuts of the app's icon follow the playlists.
+        lifecycleScope.launch { Td.repo.playlists.collect { Shortcuts.update(applicationContext, it) } }
+        // Automatic backup: restored by itself after a new install (Android brings it back from the Google account),
+        // then written again once a day at least.
+        lifecycleScope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(90_000) { Td.repo.library.first { it.songs.isNotEmpty() } } ?: return@launch
+            Backup.autoRestore(this@MainActivity)?.let { m.say("Your backup is back: $it") }
+            Backup.autoSave(this@MainActivity, 20 * 3600_000L)
+        }
         if (!Td.isPlay && !BuildConfig.CI_TEST && Td.prefs.autoUpdates.value) lifecycleScope.launch {
             // Once a day at most (can be turned off in Settings → About): a newer version is downloaded quietly, then offered.
             val last = Td.prefs.sp.getLong("updateCheckedAt", 0L)
@@ -220,6 +285,12 @@ class MainActivity : ComponentActivity() {
                 try { Updates.check(this@MainActivity, quiet = true) } catch (e: Exception) { }
             }
         }
+    }
+
+    /** The app is left: the automatic backup is written if the last one is older than 6 hours. */
+    override fun onStop() {
+        super.onStop()
+        if (started) Td.repo.scope.launch { try { Backup.autoSave(applicationContext) } catch (e: Exception) { } }
     }
 
     override fun onResume() {

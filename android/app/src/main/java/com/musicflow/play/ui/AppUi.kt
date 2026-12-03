@@ -113,6 +113,7 @@ fun AppUi(m: AppModel) {
         AnimatedVisibility(m.carMode, enter = fadeIn(), exit = fadeOut()) { com.musicflow.play.ui.screens.CarMode(m) }
         Sheet(m.soundOpen, { m.soundOpen = false }) { SoundSheet(m) }
         Overlays(m)
+        SendSheet(m)
     }
     BackHandler(m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
     // A song the player could not read: said once, with the reason (it is also in Settings → Playback).

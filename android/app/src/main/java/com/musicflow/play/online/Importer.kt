@@ -139,6 +139,59 @@ object Importer {
         }
     }
 
+    /**
+     * A link to one song, shared to Tunedrift from YouTube, YouTube Music, Spotify or Deezer ("Share" → Tunedrift):
+     * the song to download. Null for a playlist, an album or anything else (those open in the import preview).
+     */
+    suspend fun single(text: String): OnlineSong? = withContext(Dispatchers.IO) {
+        var link = Regex("""https?://\S+""").find(text)?.value ?: return@withContext null
+        if ("deezer.page.link" in link || "link.deezer" in link)
+            link = Online.http.newCall(okhttp3.Request.Builder().url(link).build()).execute().use { it.request.url.toString() }
+        when {
+            "youtu" in link && ("v=" in link || "youtu.be/" in link || "/shorts/" in link) -> {
+                Online.ready()
+                val info = org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(ServiceList.YouTube, link)
+                val s = OnlineSong(info.url, info.name, (info.uploaderName ?: "").removeSuffix(" - Topic"),
+                    durationSec = info.duration.toInt().coerceAtLeast(0),
+                    cover = info.thumbnails.maxByOrNull { it.height }?.url.orEmpty(), url = info.url)
+                // "Artist - Title (Official Video)" on plain YouTube: the names are fixed again when it downloads.
+                if (" - " in s.title && (s.artist.isEmpty() || s.artist.endsWith("VEVO", true)))
+                    s.copy(artist = s.title.substringBefore(" - ").trim(), title = s.title.substringAfter(" - ").trim())
+                else s
+            }
+            "spotify" in link && Regex("""track[/:]([A-Za-z0-9]{10,})""").containsMatchIn(link) -> {
+                val id = Regex("""track[/:]([A-Za-z0-9]{10,})""").find(link)!!.groupValues[1]
+                val html = get("https://open.spotify.com/embed/track/$id")
+                val json = Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)
+                    ?: return@withContext null
+                val e = JSONObject(json).getJSONObject("props").getJSONObject("pageProps").getJSONObject("state").getJSONObject("data").getJSONObject("entity")
+                val artists = e.optJSONArray("artists")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.ifEmpty { null } } }.orEmpty()
+                val cover = e.optJSONObject("coverArt")?.optJSONArray("sources")?.let { a ->
+                    (0 until a.length()).mapNotNull { a.optJSONObject(it) }.maxByOrNull { it.optInt("width") }?.optString("url")
+                }.orEmpty()
+                val title = e.optString("name").ifEmpty { e.optString("title") }
+                if (title.isBlank()) null
+                else OnlineSong("sp:spotify:track:$id", title, artists.joinToString(", ").ifEmpty { e.optString("subtitle") },
+                    durationSec = (e.optLong("duration", 0) / 1000).toInt(), cover = cover)
+            }
+            "deezer" in link && Regex("""track/(\d+)""").containsMatchIn(link) -> {
+                val id = Regex("""track/(\d+)""").find(link)!!.groupValues[1]
+                val t = JSONObject(get("https://api.deezer.com/track/$id"))
+                if (t.has("error")) null
+                else OnlineSong("dz:$id", t.optString("title"), t.optJSONObject("artist")?.optString("name").orEmpty(),
+                    t.optJSONObject("album")?.optString("title").orEmpty(), t.optInt("duration"), t.optJSONObject("album")?.optString("cover_xl").orEmpty())
+            }
+            else -> null
+        }
+    }
+
+    /** A mix of a genre (Explore → Mixes): a playlist that follows the mix, new songs come in by themselves. */
+    suspend fun mix(id: Long, title: String, cover: String): ImportPreview {
+        val tracks = Deezer.mixTracks(id).map { it.toOnline() }
+        if (tracks.isEmpty()) throw Exception("This mix is empty for now.")
+        return ImportPreview(title.ifBlank { "Mix" }, "mix:deezer:$id", tracks, cover)
+    }
+
     /** The source of an imported playlist read again (to sync it). */
     suspend fun refetch(source: String): ImportPreview {
         val parts = source.split(':')
@@ -149,6 +202,7 @@ object Importer {
             source.startsWith("youtube:") -> withContext(Dispatchers.IO) { youtube("https://www.youtube.com/playlist?list=" + source.removePrefix("youtube:")) }
             source.startsWith("apple:") -> withContext(Dispatchers.IO) { apple(source.removePrefix("apple:")) }
             source.startsWith("soundcloud:") -> withContext(Dispatchers.IO) { soundcloud(source.removePrefix("soundcloud:")) }
+            source.startsWith("mix:deezer:") -> mix(parts.getOrElse(2) { "0" }.toLongOrNull() ?: 0L, "", "")
             source.startsWith("radio:deezer:") -> deezerRadio(parts.getOrElse(2) { "0" }.toLongOrNull() ?: 0L, "", "")
             else -> throw Exception("This playlist can't be synced.")
         }.let { p -> if (source.startsWith("spotify:account:")) p else p.copy(source = source) }

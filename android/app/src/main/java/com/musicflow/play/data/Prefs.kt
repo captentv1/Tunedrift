@@ -196,4 +196,20 @@ class Prefs(ctx: Context) {
     val lastPosition = Pref("last_position", 0L)
     val shuffle = Pref("shuffle", false)
     val repeat = Pref("repeat", 0)
+
+    // 2.10: playback that adapts, sharing, automatic backup
+    /** Shuffle avoids the songs heard lately and the ones often skipped, and two songs of one artist in a row. */
+    val smartShuffle = Pref("smart_shuffle", true)
+    /** A playlist for a Bluetooth device: "device name\tplaylist id" (it starts when the device connects). */
+    val devicePlaylists = Pref("device_playlists", emptySet<String>())
+    /** Bluetooth speakers, headsets and cars seen connecting (their names), to give each one a playlist. */
+    val seenDevices = Pref("seen_devices", emptySet<String>())
+    /** Phone turned face down on a table: pause; turned back up: play again. */
+    val flipToPause = Pref("flip_pause", false)
+    /** A notification when an artist you follow releases a song or an album. */
+    val releaseAlerts = Pref("release_alerts", true)
+    /** The music pauses when the battery falls to this percent (not charging), to keep enough to call; 0: off. */
+    val batteryPause = Pref("battery_pause", 5)
+    /** The new releases of the followed artists are also downloaded by themselves. */
+    val releaseDownload = Pref("release_download", false)
 }

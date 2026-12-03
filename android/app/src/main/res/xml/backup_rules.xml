@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: what Android copies to the Google account. Only the settings and the automatic backup
+     (playlists, favorites, play counts as one file): the database holds this phone's file ids, useless elsewhere. -->
+<full-backup-content>
+    <include domain="sharedpref" path="tunedrift.xml" />
+    <include domain="file" path="backup/" />
+</full-backup-content>

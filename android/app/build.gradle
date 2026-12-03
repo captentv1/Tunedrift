@@ -134,6 +134,10 @@ dependencies {
     implementation 'androidx.media:media:1.7.0'
     implementation 'androidx.documentfile:documentfile:1.0.1'
     implementation 'androidx.webkit:webkit:1.12.1'
+    // New releases of the followed artists, looked for in the background twice a day.
+    implementation 'androidx.work:work-runtime-ktx:2.10.0'
+    // QR code of "Send to a friend".
+    implementation 'com.google.zxing:core:3.5.3'
 
     def composeBom = platform("androidx.compose:compose-bom:${rootProject.ext.compose_bom_version}")
     implementation composeBom

@@ -149,6 +149,26 @@ fun ImportScreen(m: AppModel) {
         }
     }
 
+    // A playlist or album link shared to Tunedrift from another app: its preview opens.
+    androidx.compose.runtime.LaunchedEffect(m.sharedLink) {
+        val l = m.sharedLink ?: return@LaunchedEffect
+        m.sharedLink = null
+        if (l.startsWith("friend:")) {
+            // Songs sent by a friend's Tunedrift (QR code): copied as they are over the Wi-Fi.
+            busy = true; error = null
+            try {
+                val p = PcLink.preview(l.removePrefix("friend:"), "shared")
+                if (p.tracks.size == 1) { Online.download(p.tracks); m.say("Receiving “${p.tracks[0].title}”") }
+                else { preview = p; name = p.name }
+            } catch (e: Exception) { error = e.message ?: "The friend's phone did not answer. Same Wi-Fi?" }
+            busy = false
+        } else { input = l; load() }
+    }
+    // A supported link just copied (Spotify, Deezer, YouTube…): offered in one tap.
+    val clip = remember { try { (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+        .primaryClip?.getItemAt(0)?.text?.toString().orEmpty() } catch (e: Exception) { "" } }
+    val clipLink = remember(clip) { Regex("""https?://\S*(spotify|deezer|youtu|music\.apple|soundcloud)\S*""").find(clip)?.value }
+
     // The account's playlists show at once (kept from last time) and are read again in the background.
     androidx.compose.runtime.LaunchedEffect(Unit) { if (spConnected && spLists != null) spRead() }
 
@@ -171,6 +191,8 @@ fun ImportScreen(m: AppModel) {
                     Btn(if (busy) "Reading…" else "Read the list", { load() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !busy && input.isNotBlank())
                     Btn("Open a file", { try { pickFile.launch(arrayOf("*/*")) } catch (e: Exception) { error = "No file picker on this phone." } }, icon = Ic.folder)
                 }
+                if (clipLink != null && input.isBlank() && preview == null && !busy) Chip("Paste the link you copied", false, { input = clipLink; load() },
+                    Modifier.padding(top = 10.dp), icon = Ic.download)
                 if (error != null) Txt(error!!, Type.t2, look.p.err, Modifier.padding(top = 10.dp), maxLines = 3)
                 // A YouTube channel: its playlists, to pick one.
                 chLists?.let { lists ->
