@@ -859,6 +859,8 @@ private fun ShrinkPanel(m: AppModel) {
         }
         val rate by Td.prefs.dlSampleRate.state.collectAsStateWithLifecycle()
         val est = remember(list, format, rate) { com.musicflow.play.online.Estimate.of(list, format, rate) }
+        val autoDelete by Td.prefs.shrinkDeleteOriginal.state.collectAsStateWithLifecycle()
+        ToggleRow("Delete the original after converting", "Only once the new file is checked: it plays and has the same length. Favorites, playlists and plays move to it.", autoDelete, Ic.trash) { Td.prefs.shrinkDeleteOriginal.value = it }
         if (list.isEmpty()) Txt("No song to convert: they are all in this format already, or none matches.", Type.t2, look.muted, maxLines = 2)
         else EstimateCard(est, list.size, format)
         Spacer(Modifier.height(8.dp))
@@ -871,12 +873,13 @@ private fun ShrinkPanel(m: AppModel) {
             Btn("Convert ${plural(list.size, "song")}", {
                 m.confirm = Confirm("Convert ${plural(list.size, "song")} to ${format.label}?",
                     "${com.musicflow.play.online.Estimate.size(est.bytesNow)} → about ${com.musicflow.play.online.Estimate.size(est.bytesAfter)}, " +
-                    "${com.musicflow.play.online.Estimate.timeRange(est.secondsMin, est.secondsMax)}. ${est.worst.label}. The originals are kept until you delete them.", "Convert", false) { com.musicflow.play.online.Shrink.start(ctx, list, format) }
+                    "${com.musicflow.play.online.Estimate.timeRange(est.secondsMin, est.secondsMax)}. ${est.worst.label}. " +
+                    (if (autoDelete) "Each original is deleted once its new file is checked." else "The originals are kept until you delete them."), "Convert", false) { com.musicflow.play.online.Shrink.start(ctx, list, format) }
             }, icon = Ic.refresh, kind = BtnKind.Primary, enabled = list.isNotEmpty())
         }
         if (st.total > 0 && !st.running) {
             Spacer(Modifier.height(8.dp))
-            Txt("${st.done - st.failed} converted" + (if (st.failed > 0) ", ${st.failed} failed" else "") + " · %.0f MB saved".format(java.util.Locale.US, st.savedBytes / 1e6), Type.t2, look.muted, maxLines = 2)
+            Txt("${st.done - st.failed} converted" + (if (st.failed > 0) ", ${st.failed} failed" else "") + (if (st.deleted > 0) ", ${plural(st.deleted, "original")} deleted" else "") + " · %.0f MB saved".format(java.util.Locale.US, st.savedBytes / 1e6), Type.t2, look.muted, maxLines = 2)
         }
         if (st.originals.isNotEmpty() && !st.running) {
             Spacer(Modifier.height(6.dp))

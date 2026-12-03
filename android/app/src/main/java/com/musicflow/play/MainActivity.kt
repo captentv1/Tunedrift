@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.musicflow.play.data.Backup
 import com.musicflow.play.dj.DjActivity
 import com.musicflow.play.online.Online
@@ -113,6 +114,17 @@ class MainActivity : ComponentActivity() {
         m.askSystem = { sender, then ->
             afterSystem = then
             try { systemAsk.launch(IntentSenderRequest.Builder(sender).build()) } catch (e: Exception) { afterSystem = null }
+        }
+        // Songs converted on the phone: the originals Android must allow to delete, asked once for all of them.
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                com.musicflow.play.online.Shrink.state.collect { st ->
+                    if (!st.askDelete || st.running) return@collect
+                    com.musicflow.play.online.Shrink.askedDelete()
+                    val sender = com.musicflow.play.media.Tags.deleteRequest(this@MainActivity, st.originals) ?: return@collect
+                    m.askSystem(sender) { com.musicflow.play.online.Shrink.forgetOriginals(); Td.repo.scanNow(); m.say("Originals deleted") }
+                }
+            }
         }
         m.openDj = { song, deck ->
             startActivity(Intent(this, DjActivity::class.java).apply {

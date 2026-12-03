@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.14.0.1 — 2026-12-03 (Android)
+
+- **Convertir les morceaux du téléphone** (Réglages → Downloads) : l'original est maintenant effacé tout seul dès que
+  le nouveau fichier est prêt. Avant d'effacer, l'appli vérifie que le nouveau fichier existe, se lit et a la même
+  durée ; sinon l'original est gardé. Favoris, étoiles, écoutes, playlists et paroles passent sur le nouveau fichier.
+- Android demande une seule fois l'accord pour tous les originaux à effacer.
+- Interrupteur « Delete the original after converting » (activé par défaut) pour garder les originaux si on préfère.
+
 ## 2.14.0.0 — 2026-12-03 (Android)
 
 **Find and keep your music**
