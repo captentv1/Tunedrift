@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.14.2.0 — 2026-12-03 (Android)
+
+**Explore → Mixes → Decades**
+
+- **A new "Decades" row** at the top of Mixes: the 30s, 40s, 50s, 60s, 70s, 80s, 90s, 2000s, 2010s and 2020s.
+- **Each decade has its styles**: Hits, Hip-hop / Rap, Pop, Rock, R&B / Soul, Disco / Funk, Electro / Dance,
+  Raï / Arabic, Reggae, Jazz / Blues, Swing, Rock'n'roll, French songs, Latino, Party, Slows / Ballads and Non-stop
+  mixes (only the ones of that time).
+- **Combine styles** ("80s + Funk + Disco"), choose a **country or language** (French, English, Arabic, Maghreb,
+  Spanish / Latin, Italian, African), the **order** (popular, recent, most songs) and the **sources** (Deezer,
+  YouTube, and Spotify when your account is connected).
+- **Play all** and **Shuffle** play the songs of the best playlists found (each song once). A playlist opens with
+  its songs: play, shuffle, add to your library (it follows its source) or download all. A long non-stop mix plays
+  at once, or downloads as one file.
+- Clear labels: source (DZ, YT, SP), number of songs or length, who made it; the playlists that name the decade
+  come first.
+- **Kept a day on the phone**: a decade opens at once the next time (↻ to search again).
+- **Android Auto**: Mixes → Decades → a style → the playlists and mixes, played with a tap. By voice: "Ok Google,
+  play the 80s on Tunedrift", "play 90s rap on Tunedrift".
+
 ## 2.14.1.0 — 2026-12-03 (Android)
 
 **Android Auto (cable or wireless)**

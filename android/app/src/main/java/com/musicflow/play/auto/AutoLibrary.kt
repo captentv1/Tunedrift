@@ -110,6 +110,19 @@ object AutoLibrary {
             }
             parent == "mixes" -> mixes(ctx, lib)
             parent.startsWith("dzg:") -> genreMixes(ctx, AutoArt.unb64(parent.removePrefix("dzg:")))
+            // A decade: its styles. A style: the playlists and long mixes found for it (played at once).
+            parent.startsWith("era:") -> {
+                val d = com.musicflow.play.online.Eras.decade(parent.removePrefix("era:").toIntOrNull() ?: 0) ?: return emptyList()
+                com.musicflow.play.online.Eras.kindsOf(d).map { k -> folder("erak:${d.year}:${k.id}", if (k.id == "hits") "${d.label} hits" else k.label, d.title, AutoArt.icon(ctx, R.drawable.ic_auto_mixes), play = GRID) }
+            }
+            parent.startsWith("erak:") -> {
+                if (!online(ctx)) return listOf(offline())
+                val parts = parent.split(':')
+                val d = com.musicflow.play.online.Eras.decade(parts.getOrNull(1)?.toIntOrNull() ?: 0) ?: return emptyList()
+                val k = com.musicflow.play.online.Eras.kind(parts.getOrNull(2).orEmpty())
+                val found = try { com.musicflow.play.online.Eras.find(d, listOfNotNull(k?.takeIf { it.id != "hits" })) } catch (e: Exception) { emptyList() }
+                found.take(40).map { f -> action("eraf:" + AutoArt.b64(f.json().toString()), f.title, if (f.mix) "Mix · ${f.line}" else f.line, AutoArt.web(f.cover)) }
+            }
             else -> {
                 val songs = songsOf(parent) ?: return emptyList()
                 actions(parent, songs.size, ctx) + songs.take(MAX).map { songItem(it, parent) }
@@ -124,6 +137,8 @@ object AutoLibrary {
             if (songs.size >= 3) add(action("mix:${m.kind}", m.name, m.sub, songs.firstOrNull()?.let { AutoArt.song(it.uri) }, "Your mixes"))
         }
         if (!Online.supported) return@buildList
+        for (d in com.musicflow.play.online.Eras.DECADES.reversed())
+            add(folder("era:${d.year}", d.title, "${com.musicflow.play.online.Eras.kindsOf(d).size} styles", AutoArt.icon(ctx, R.drawable.ic_auto_mixes), group = "Decades", browse = GRID))
         if (!online(ctx)) { add(offline()); return@buildList }
         val genres = try { Cache.get("dz:mixes", 6 * 3600_000L) { Deezer.mixes() } } catch (e: Exception) { emptyList() }
         for ((g, list) in genres) add(folder("dzg:" + AutoArt.b64(g), g, "${list.size} mixes", AutoArt.web(list.first().cover), group = "Mixes by genre", play = GRID))
@@ -155,6 +170,7 @@ object AutoLibrary {
                 Cache.get("dz:mix:$mixId", 30 * 60_000L) { Deezer.mixTracks(mixId) }.map { t -> owned(lib, t.title, t.artist) ?: RemoteTrack(t.title, t.artist, t.album, t.durationSec, t.cover, "dz:${t.id}").asSong() }
             }
             id.startsWith("q:") -> lib.search(id.removePrefix("q:")).take(100)
+            id.startsWith("eraf:") -> com.musicflow.play.online.Eras.songs(com.musicflow.play.online.Eras.Found.of(org.json.JSONObject(AutoArt.unb64(id.removePrefix("eraf:")))))
             id.startsWith("web:") -> webSongs(lib, id.removePrefix("web:"))
             else -> null
         }
@@ -167,7 +183,7 @@ object AutoLibrary {
 
     /** Whether this id is one of Auto's (a list, an action, a song in its list), not a plain song. */
     fun isAutoId(id: String) = id.startsWith("c$SEP") || id.startsWith("all$SEP") || id.startsWith("shuf$SEP") || id.startsWith("act:") ||
-        id.startsWith("mix:") || id.startsWith("dzmix:") || id.startsWith("pl:") || id.startsWith("al:") || id.startsWith("ar:") ||
+        id.startsWith("mix:") || id.startsWith("dzmix:") || id.startsWith("eraf:") || id.startsWith("pl:") || id.startsWith("al:") || id.startsWith("ar:") ||
         id.startsWith("gen:") || id in setOf("favorites", "played", "top", "recent", "songs", "downloaded")
 
     /** The songs to play for what was tapped in Auto. Null: not one of Auto's ids. */
@@ -187,7 +203,7 @@ object AutoLibrary {
             id.startsWith("all$SEP") -> songsOf(id.substringAfter(SEP))?.takeIf { it.isNotEmpty() }?.let { Pick(items(it), 0, 0L, false) }
             id.startsWith("shuf$SEP") -> songsOf(id.substringAfter(SEP))?.takeIf { it.isNotEmpty() }?.let { l -> Pick(items(l), l.take(MAX).indices.random(), 0L, true) }
             // A whole list played at once (a mix, or a list asked by voice).
-            else -> songsOf(id)?.takeIf { it.isNotEmpty() }?.let { Pick(items(it), 0, 0L, if (id.startsWith("mix:") || id.startsWith("dzmix:")) false else null) }
+            else -> songsOf(id)?.takeIf { it.isNotEmpty() }?.let { Pick(items(it), 0, 0L, if (id.startsWith("mix:") || id.startsWith("dzmix:") || id.startsWith("eraf:")) false else null) }
         }
     }
 
@@ -270,6 +286,13 @@ object AutoLibrary {
         of(playlist(q, true))?.let { return it }
         of(artist(q, true), true)?.let { return it }
         of(album(q, true))?.let { return it }
+        // A decade ("play the 80s", "années 90 funk"): the songs of its first playlists.
+        if (Online.supported) com.musicflow.play.online.Eras.spoken(q)?.let { (d, k) ->
+            try {
+                val found = com.musicflow.play.online.Eras.find(d, listOfNotNull(k))
+                of(com.musicflow.play.online.Eras.playAll(found), true)?.let { return it }
+            } catch (e: Exception) { }
+        }
         // A song: the one found first, then the others found, then more of the same artist.
         val words = if (titleX.isNotEmpty()) "$titleX $artistX".trim() else q
         val found = lib.search(words).ifEmpty { if (titleX.isNotEmpty()) lib.search(titleX) else emptyList() }.take(50)
