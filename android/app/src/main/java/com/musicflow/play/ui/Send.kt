@@ -88,3 +88,46 @@ fun SendSheet(m: AppModel) {
         }
     }
 }
+
+/** Cast to a TV or a speaker (Google Cast): the devices of the Wi-Fi, then the controls while it plays there. */
+@Composable
+fun CastSheet(m: AppModel) {
+    val look = LocalTd.current
+    val cast = com.musicflow.play.player.Cast
+    Dialog(m.castOpen, { m.castOpen = false }) {
+        DisposableEffect(Unit) { cast.discover(true); onDispose { cast.discover(false) } }
+        val device by cast.device.collectAsStateWithLifecycle()
+        val devices by cast.devices.collectAsStateWithLifecycle()
+        val playing by cast.playing.collectAsStateWithLifecycle()
+        val title by cast.title.collectAsStateWithLifecycle()
+        val error by cast.error.collectAsStateWithLifecycle()
+        Txt("Play on a TV", Type.h2)
+        Spacer(Modifier.height(10.dp))
+        val d = device
+        if (d != null) {
+            Txt("Playing on $d", Type.t1, look.accent)
+            if (title.isNotEmpty()) Txt(title, Type.t2, look.muted, maxLines = 2)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(Ic.prev, { cast.previous() })
+                IconBtn(if (playing) Ic.pause else Ic.play, { cast.toggle() })
+                IconBtn(Ic.next, { cast.next() })
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Btn("Stop casting", { cast.stop() }, kind = BtnKind.Primary)
+            }
+        } else {
+            if (devices.isEmpty()) Txt("Looking for a Chromecast or a TV with Google Cast on this Wi-Fi…", Type.t2, look.muted, maxLines = 3)
+            devices.forEach { dev ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).press({ cast.connect(dev) }).padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Ico(Ic.cast, look.accent, 22.dp)
+                    Txt(dev.name, Type.t1)
+                }
+            }
+            Txt("The songs play on the TV from the song playing now. The phone stays the remote.", Type.t2, look.muted, Modifier.padding(top = 8.dp), maxLines = 3)
+        }
+        error?.let { Txt(it, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3) }
+    }
+}

@@ -214,6 +214,11 @@ object FriendLink {
         return "http://$ip:${ss.localPort}/?t=$token"
     }
 
+    /** The address of a song served now (for Cast), or null. */
+    fun urlOf(uri: String): String? = songs.firstOrNull { it.song.uri == uri }?.let { base()?.let { b -> "$b/api/audio/${it.id}?t=$token" } }
+    fun coverOf(uri: String): String? = songs.firstOrNull { it.song.uri == uri }?.let { base()?.let { b -> "$b/api/cover/${it.id}?t=$token" } }
+    private fun base(): String? { val ss = server ?: return null; val ip = localIp() ?: return null; return "http://$ip:${ss.localPort}" }
+
     @Synchronized
     fun stop() {
         try { server?.close() } catch (e: Exception) { }

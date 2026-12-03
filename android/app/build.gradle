@@ -150,6 +150,9 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer:${rootProject.ext.media3_version}"
     implementation "androidx.media3:media3-session:${rootProject.ext.media3_version}"
     implementation "androidx.media3:media3-common:${rootProject.ext.media3_version}"
+    // Chromecast and Google Cast TVs (hidden on phones without Google Play services).
+    implementation "androidx.media3:media3-cast:${rootProject.ext.media3_version}"
+    implementation 'androidx.mediarouter:mediarouter:1.7.0'
 
     implementation "androidx.room:room-runtime:${rootProject.ext.room_version}"
     implementation "androidx.room:room-ktx:${rootProject.ext.room_version}"

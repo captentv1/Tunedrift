@@ -90,6 +90,8 @@ class AppModel(val scope: CoroutineScope) {
     var sendSongs by mutableStateOf<Pair<String, List<Song>>?>(null)
     /** Party mode: the same window as "send to a friend", the friends add songs to the queue. */
     var party by mutableStateOf(false)
+    /** The Cast window (Chromecast, TV). */
+    var castOpen by mutableStateOf(false)
     fun openParty() { party = true; sendSongs = "Party" to com.musicflow.play.Td.repo.library.value.songs }
 
     fun go(r: Route) {
@@ -106,6 +108,7 @@ class AppModel(val scope: CoroutineScope) {
         when {
             prompt != null -> prompt = null
             sendSongs != null -> { sendSongs = null; party = false }
+            castOpen -> castOpen = false
             confirm != null -> confirm = null
             menuSong != null -> menuSong = null
             smartEdit != null -> smartEdit = null

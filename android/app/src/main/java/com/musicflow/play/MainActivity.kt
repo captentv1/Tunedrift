@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.musicflow.play.player.Cast.init(this)
         m = AppModel(lifecycleScope)
         com.musicflow.play.online.SpotifyAccount.host = { findViewById(android.R.id.content) }
         // Imported playlists (Spotify, Deezer, YouTube) follow their source: synced again when they are old.
