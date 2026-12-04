@@ -64,6 +64,10 @@ object Convert {
         val tags: Map<String, String>,
         /** The downloaded file is already Opus (then "Opus original" only changes its container). */
         val sourceIsOpus: Boolean,
+        /** The source lost sound when it was compressed (dull highs): they are brought back while converting. */
+        val repair: Boolean = false,
+        /** The source is saturated (peaks cut flat, it crackles): the cut peaks are rebuilt. */
+        val declip: Boolean = false,
     ) {
         /** The sound is encoded again (filters can then apply). */
         val reencode: Boolean get() = format.converted || (format.id == "opus" && !sourceIsOpus)
@@ -91,6 +95,19 @@ object Convert {
     /** Silences cut at the start and the end (a quiet intro is kept: only near-digital silence is cut). */
     private const val TRIM = "silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.2," +
         "areverse,silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.6,areverse"
+    /** Saturated songs: the peaks the source cut flat are rebuilt (FFmpeg's declipper). */
+    private const val DECLIP = "adeclip"
+    /**
+     * Songs that lost their highs when compressed (YouTube, small MP3s): the missing brightness (cymbals, voices'
+     * air) is rebuilt from the sound itself, above 7.5 kHz, gently, so it sounds clearer without hiss.
+     */
+    private const val EXCITE = "aexciter=amount=1:drive=6:blend=0:freq=7500:ceil=16000"
+    /** Never over the maximum after a repair. */
+    private const val SAFE = "alimiter=limit=0.97:level=0"
+
+    /** A lossy song that lost sound: compressed at 192 kbps or less (MP3, AAC, Opus, Ogg, WebM). */
+    fun damaged(ext: String, kbps: Long): Boolean = ext.lowercase() in setOf("mp3", "m4a", "aac", "opus", "ogg", "webm", "wma") && kbps in 1..192
+
     /** Every song at about the same loudness (-14 LUFS, like the streaming apps), never clipping. */
     private const val LOUD = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
@@ -104,8 +121,12 @@ object Convert {
         args += listOf("-y", "-hide_banner", "-loglevel", "error", "-i", src.absolutePath, "-vn", "-map_metadata", "-1")
         if (o.reencode) {
             val filters = buildList {
+                if (o.declip) add(DECLIP)
+                if (o.repair) add(EXCITE)
                 if (o.trimSilence) add(TRIM)
                 if (o.sameLoudness) add(LOUD)
+                // After a repair, the louder peaks never go over the maximum (no new crackle).
+                if ((o.repair || o.declip) && !o.sameLoudness) add(SAFE)
             }
             if (filters.isNotEmpty()) args += listOf("-af", filters.joinToString(","))
         }
@@ -118,6 +139,8 @@ object Convert {
             val session = FFmpegKit.executeWithArguments(args.toTypedArray())
             val ok = ReturnCode.isSuccess(session.returnCode) && dst.isFile && dst.length() > 1024
             if (!ok) dst.delete()
+            // A repair this phone's FFmpeg can't do: converted again without it, never lost.
+            if (!ok && (o.repair || o.declip)) return run(src, dst, Options(o.format, o.sampleRate, o.trimSilence, o.sameLoudness, o.tags, o.sourceIsOpus))
             ok
         } catch (e: Throwable) {
             // The native library could not load (a phone FFmpeg does not support): no more tries this session.
