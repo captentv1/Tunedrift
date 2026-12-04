@@ -8,6 +8,8 @@
   est toujours séparé, car chacun existe seul. « feat. », « ft. », « x » et « vs » séparent toujours.
 - Un « / » collé à un mot court (AC/DC, K/DA) fait toujours partie du nom.
 - Les morceaux déjà mal rangés reviennent tout seuls sous le bon artiste.
+- **Boutons du widget juste après l'ouverture** : « Shuffle » et « Play » attendent que la bibliothèque soit lue au lieu
+  de ne rien faire (Android pouvait alors fermer l'appli).
 
 ## 2.14.5.0 — 2026-12-04 (Android)
 
