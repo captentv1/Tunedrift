@@ -138,6 +138,23 @@ fun Overlays(m: AppModel) {
         Spacer(Modifier.height(6.dp))
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             fun close() { m.menuSong = null }
+            // A song that plays from the internet: everything that does not change a file works; what changes the
+            // file is grey, and offers to download it first.
+            val web = com.musicflow.play.online.Remote.parse(live.uri)
+            fun download() {
+                web ?: return
+                com.musicflow.play.online.Online.download(listOf(web.toOnline()), m.menuContext?.playlistId)
+                m.say("Downloading “${live.title}”")
+            }
+            val fileInk = if (web != null) look.muted else look.ink
+            fun onFile(act: () -> Unit): () -> Unit = if (web == null) act else ({
+                close()
+                m.confirm = Confirm("Download it first?", "“${live.title}” plays from the internet. To change it, it must be on the phone. Download it now?", "Download", false) { download() }
+            })
+            if (web != null) {
+                Txt("Online · not downloaded", Type.t2, look.muted, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                if (com.musicflow.play.online.Online.supported) MenuItem(Ic.download, "Download") { download(); close() }
+            }
             MenuItem(Ic.playnext, "Play next") { Td.player.playNext(listOf(live)); m.say("Plays next"); close() }
             MenuItem(Ic.queue, "Add to queue") { Td.player.addToQueue(listOf(live)); m.say("Added to the queue"); close() }
             MenuItem(Ic.plus, "Add to a playlist") { close(); m.addTo = listOf(live) }
@@ -149,8 +166,8 @@ fun Overlays(m: AppModel) {
             val names = com.musicflow.play.data.Library.splitArtists(live.artist).take(3)
             if (names.size < 2) MenuItem(Ic.person, "Go to the artist") { close(); m.go(Route.Artist(live.mainArtist.lowercase())) }
             else for (n in names) MenuItem(Ic.person, "Go to $n") { close(); m.go(Route.Artist(n.lowercase())) }
-            if (live.album.isNotBlank()) MenuItem(Ic.album, "Go to the album") { close(); m.go(Route.Album(live.albumKey)) }
-            MenuItem(Ic.folder, "Open the folder") { close(); m.go(Route.Folder(live.folder)) }
+            if (live.album.isNotBlank() && web == null) MenuItem(Ic.album, "Go to the album") { close(); m.go(Route.Album(live.albumKey)) }
+            MenuItem(Ic.folder, "Open the folder", fileInk, onFile { close(); m.go(Route.Folder(live.folder)) })
             // A radio: about 50 songs like this one (Spotify's own radio with the account, otherwise Deezer's), as a
             // playlist that plays from the internet.
             if (com.musicflow.play.online.Online.supported) {
@@ -161,23 +178,23 @@ fun Overlays(m: AppModel) {
                 close(); com.musicflow.play.player.AbLoop.startEditing(live.uri); m.nowOpen = true
                 m.say("Tap A at the start and B at the end")
             }
-            if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Load in the DJ mode") { close(); m.openDj(live, 0) }
-            MenuItem(Ic.edit, "Edit song info, cover and lyrics") { close(); m.editSong = live }
-            if (live.album.isNotBlank()) MenuItem(Ic.search, "Fix the album online") { close(); m.fixAlbum = Td.repo.library.value.album(live.albumKey)?.songs ?: listOf(live) }
+            if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Load in the DJ mode", fileInk, onFile { close(); m.openDj(live, 0) })
+            MenuItem(Ic.edit, "Edit song info, cover and lyrics", fileInk, onFile { close(); m.editSong = live })
+            if (live.album.isNotBlank()) MenuItem(Ic.search, "Fix the album online", fileInk, onFile { close(); m.fixAlbum = Td.repo.library.value.album(live.albumKey)?.songs ?: listOf(live) })
             if (live.uri == Td.player.state.value.uri) {
                 MenuItem(Ic.mic, if (Td.player.karaoke.value) "Karaoke off" else "Karaoke (lower the voice)") { close(); Td.player.setKaraoke(!Td.player.karaoke.value) }
                 MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
             }
             MenuItem(Ic.info, "Song details") { close(); m.infoSong = live }
-            MenuItem(Ic.bolt, "Set as ringtone") { close(); m.ringSong = live }
-            MenuItem(Ic.close, "Hide this song") {
+            MenuItem(Ic.bolt, "Set as ringtone", fileInk, onFile { close(); m.ringSong = live })
+            MenuItem(Ic.close, "Hide this song", fileInk, onFile {
                 close()
                 m.confirm = Confirm("Hide this song?", "“${live.title}” is no longer shown in the app. The file stays on the phone. Show it again in Settings → Library → Hidden.", "Hide", false) {
                     Td.prefs.hiddenSongs.value = Td.prefs.hiddenSongs.value + live.path
                     Td.repo.scanNow()
                     m.sayUndo("“${live.title}” hidden") { Td.prefs.hiddenSongs.value = Td.prefs.hiddenSongs.value - live.path; Td.repo.scanNow() }
                 }
-            }
+            })
             if (live.folder.isNotBlank()) MenuItem(Ic.folder, "Hide this folder") {
                 close()
                 m.confirm = Confirm("Hide the folder?", "Every song in “${live.folder.trimEnd('/')}” and its subfolders is no longer shown (voice notes, recordings…). The files stay on the phone. Show it again in Settings → Library → Hidden.", "Hide", false) {
@@ -186,15 +203,15 @@ fun Overlays(m: AppModel) {
                     m.sayUndo("Folder hidden") { Td.prefs.hiddenFolders.value = Td.prefs.hiddenFolders.value - live.folder; Td.repo.scanNow() }
                 }
             }
-            if (live.path.isNotEmpty()) MenuItem(Ic.send, "Send to a friend (QR code)") { close(); m.sendSongs = live.title to listOf(live) }
-            MenuItem(Ic.up, "Share") {
+            if (live.path.isNotEmpty() || web != null) MenuItem(Ic.send, "Send to a friend (QR code)", fileInk, onFile { close(); m.sendSongs = live.title to listOf(live) })
+            MenuItem(Ic.up, "Share", fileInk, onFile {
                 close()
                 try {
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(live.mime.ifEmpty { "audio/*" })
                         .putExtra(Intent.EXTRA_STREAM, Uri.parse(live.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), live.title))
                 } catch (e: Exception) { m.say("No app to share with") }
-            }
-            MenuItem(Ic.trash, "Delete the file", look.p.err) {
+            })
+            if (web == null) MenuItem(Ic.trash, "Delete the file", look.p.err) {
                 close()
                 m.confirm = Confirm("Delete this song?", "“${live.title}” is deleted from the phone.", "Delete", true) {
                     deleteFiles(m, ctx, listOf(live))

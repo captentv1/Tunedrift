@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.14.6.0 — 2026-12-04 (Android)
+
+- **Le menu ⋮ marche pour les morceaux en ligne** (pas encore téléchargés) : dans le lecteur, la file d'attente, les
+  playlists et la recherche. Tu peux les mettre en playlist, dans la file, à lire ensuite, « Écouter plus tard »,
+  en favori, les noter, faire la boucle A-B, le karaoké, le mode voiture, la radio…
+- Le menu affiche « Online · not downloaded » et un bouton **Download** en haut.
+- Ce qui change le fichier (modifier les infos, DJ, sonnerie, partager, envoyer…) est en gris : en le touchant,
+  l'appli propose de télécharger le morceau d'abord.
+- **Playlists** : elles gardent les morceaux non téléchargés. Un bouton **« Download the rest »** apparaît quand
+  certains ne sont pas encore sur le téléphone ; une fois téléchargés, ils prennent leur place dans la playlist.
+- Appui long sur un résultat de recherche en ligne : ouvre maintenant le menu.
+- Rien ne change dans tes favoris et playlists existants.
+
 ## 2.14.5.1 — 2026-12-04 (Android)
 
 - **Les noms de groupes ne sont plus coupés** (AC/DC devenait « AC » et « DC »). L'appli apprend de ta bibliothèque :

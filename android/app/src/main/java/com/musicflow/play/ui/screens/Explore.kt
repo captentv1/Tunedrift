@@ -383,9 +383,8 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0) {
                 else -> m.say("No preview for this song.")
             }
         }, onLong = {
-            // A long press keeps it in "Listen later" (the song of the phone, or the song to play from the internet).
-            Td.repo.listenLater(listOf(owned?.uri ?: com.musicflow.play.online.RemoteTrack(t.title, t.artist, t.album, t.durationSec, t.cover, t.toOnline().id).uri))
-            m.say("“${t.title}” is in “Listen later”")
+            // A long press opens the song menu (the song of the phone, or the song that plays from the internet).
+            m.menu(owned ?: com.musicflow.play.online.RemoteTrack(t.title, t.artist, t.album, t.durationSec, t.cover, t.toOnline().id).asSong())
         }).padding(vertical = 6.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -554,7 +553,7 @@ fun WebPlaylistScreen(m: AppModel, r: Route.WebPlaylist) {
         if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this playlist. $error") }
         items(songs.indices.toList(), key = { "s:$it" }) { i ->
             val s = songs[i]
-            com.musicflow.play.ui.SongRow(s, s.uri == ps.uri, ps.playing, { if (Online.supported) { Preview.stop(); Td.player.play(songs, i) } }, {})
+            com.musicflow.play.ui.SongRow(s, s.uri == ps.uri, ps.playing, { if (Online.supported) { Preview.stop(); Td.player.play(songs, i) } }, { m.menu(s) })
         }
         item { Spacer(Modifier.height(10.dp)) }
     }
