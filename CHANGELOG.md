@@ -2,9 +2,12 @@
 
 ## 2.14.5.1 — 2026-12-04 (Android)
 
-- **AC/DC n'est plus coupé en deux** (« AC » et « DC ») : un « / » collé à un nom court fait partie du nom. Les groupes
-  connus avec « & » ou une virgule (Earth, Wind & Fire, Simon & Garfunkel, Mumford & Sons, Bigflo & Oli…) restent
-  aussi entiers. Les morceaux déjà mal rangés reviennent tout seuls sous le bon artiste.
+- **Les noms de groupes ne sont plus coupés** (AC/DC devenait « AC » et « DC »). L'appli apprend de ta bibliothèque :
+  un nom avec « & », « , » ou « / » reste entier s'il est l'artiste d'un album, ou s'il revient sur plusieurs morceaux
+  sans qu'aucune de ses parties soit un artiste seul (Earth, Wind & Fire, Simon & Garfunkel…). « Drake & Rihanna »
+  est toujours séparé, car chacun existe seul. « feat. », « ft. », « x » et « vs » séparent toujours.
+- Un « / » collé à un mot court (AC/DC, K/DA) fait toujours partie du nom.
+- Les morceaux déjà mal rangés reviennent tout seuls sous le bon artiste.
 
 ## 2.14.5.0 — 2026-12-04 (Android)
 
