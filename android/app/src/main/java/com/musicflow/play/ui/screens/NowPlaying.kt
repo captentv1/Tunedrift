@@ -151,7 +151,7 @@ fun NowPlaying(m: AppModel) {
                 }
                 IconBtn(Ic.expand, { m.lyricsFull = true })
                 IconBtn(Ic.eq, { m.soundOpen = true })
-                IconBtn(Ic.more, { song?.let { m.menu(it) } })
+                IconBtn(Ic.more, { (song ?: com.musicflow.play.online.Remote.parse(ps.uri)?.asSong())?.let { m.menu(it) } })
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val landscape = maxWidth > maxHeight && maxWidth > 600.dp
@@ -694,8 +694,7 @@ private fun QueuePane(m: AppModel) {
             itemsIndexed(upcoming, key = { i, q -> "$q-$i" }) { i, qi ->
                 val qu = ps.queue.getOrNull(qi) ?: ""
                 val s = lib.byUri[qu] ?: com.musicflow.play.online.Remote.parse(qu)?.asSong() ?: return@itemsIndexed
-                val web = com.musicflow.play.online.Remote.isRemote(s.uri)
-                SongRow(s, false, false, { Td.player.jumpTo(qi) }, { if (!web) m.menu(s, MenuContext(queueIndex = qi)) }, trailing = {
+                SongRow(s, false, false, { Td.player.jumpTo(qi) }, { m.menu(s, MenuContext(queueIndex = qi)) }, trailing = {
                     Row {
                         if (!ps.shuffle && i > 0) IconBtn(Ic.up, { Td.player.move(qi, qi - 1) }, plain = true, size = 32.dp, tint = look.muted)
                         IconBtn(Ic.close, { Td.player.removeAt(qi) }, plain = true, size = 32.dp, tint = look.muted)

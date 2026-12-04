@@ -206,6 +206,17 @@ fun ListScreen(m: AppModel, r: Route) {
         playlist?.let { pl ->
             if (pl.dynamic && com.musicflow.play.online.Online.supported) item { DynamicBar(m, pl, pl.id in syncing) }
         }
+        // Some songs of the playlist still play from the internet: download all of them at once.
+        if (playlistId != null && com.musicflow.play.online.Online.supported) {
+            val busy = dl.filter { it.state == "queued" || it.state == "working" }.mapNotNull { com.musicflow.play.online.Remote.parse(it.song.ref)?.key ?: it.song.ref.takeIf { r -> r.isNotEmpty() } }.toSet()
+            val rest = songs.mapNotNull { com.musicflow.play.online.Remote.parse(it.uri) }.distinctBy { it.key }.filter { it.key !in busy && it.uri !in busy }
+            if (rest.isNotEmpty()) item(key = "rest") {
+                com.musicflow.play.ui.Btn("Download the rest (${rest.size})", {
+                    com.musicflow.play.online.Online.download(rest.map { it.toOnline() }, playlistId)
+                    m.say("Downloading ${plural(rest.size, "song")}. They take their place in the playlist when they are done.")
+                }, icon = Ic.download, modifier = Modifier.padding(bottom = 12.dp))
+            }
+        }
         if (sendOpen && playlist != null) item {
             val name = title
             val list = songs
@@ -248,10 +259,7 @@ fun ListScreen(m: AppModel, r: Route) {
             } else {
                 // Not on the phone: plays from the internet; its download, and taking it out of the playlist.
                 val d = dl.lastOrNull { it.song.ref.isNotEmpty() && (it.song.ref == s.uri || com.musicflow.play.online.Remote.parse(it.song.ref)?.key == web.key) }
-                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, {
-                    val pid = playlistId ?: return@SongRow
-                    m.confirm = Confirm("Remove “${s.title}”?", "From this playlist. A sync puts it back if it is still in the source.", "Remove", true) { Td.repo.removeFromPlaylist(pid, s.uri) { u -> m.sayUndo("Removed from the playlist", u) } }
-                }, sub = listOf(s.artist, when (d?.state) {
+                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) }, sub = listOf(s.artist, when (d?.state) {
                     "queued" -> "Waiting to download"
                     "working" -> "Downloading ${d.pct}%"
                     "error" -> "Download failed"
