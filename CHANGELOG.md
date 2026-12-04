@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.14.5.1 — 2026-12-04 (Android)
+
+- **Les noms de groupes ne sont plus coupés** (AC/DC devenait « AC » et « DC »). L'appli apprend de ta bibliothèque :
+  un nom avec « & », « , » ou « / » reste entier s'il est l'artiste d'un album, ou s'il revient sur plusieurs morceaux
+  sans qu'aucune de ses parties soit un artiste seul (Earth, Wind & Fire, Simon & Garfunkel…). « Drake & Rihanna »
+  est toujours séparé, car chacun existe seul. « feat. », « ft. », « x » et « vs » séparent toujours.
+- Un « / » collé à un mot court (AC/DC, K/DA) fait toujours partie du nom.
+- Les morceaux déjà mal rangés reviennent tout seuls sous le bon artiste.
+- **Boutons du widget juste après l'ouverture** : « Shuffle » et « Play » attendent que la bibliothèque soit lue au lieu
+  de ne rien faire (Android pouvait alors fermer l'appli).
+
 ## 2.14.5.0 — 2026-12-04 (Android)
 
 - **Son abîmé amélioré** : quand un morceau est converti (téléchargement ou écran Convertir), l'appli refait les

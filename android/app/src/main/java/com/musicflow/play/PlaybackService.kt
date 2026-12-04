@@ -39,6 +39,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -806,6 +807,16 @@ class PlaybackService : MediaLibraryService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_COMMAND) {
             val cmd = intent.getStringExtra(EXTRA_COMMAND).orEmpty()
+            // Right after the app starts, the library may not be read yet: the command waits for it (a few seconds)
+            // instead of doing nothing (nothing played, and Android then closed the app for not showing its notification).
+            if (cmd in setOf("play", "shuffleall", "favorites", "mixtop", "mixnew") && player.mediaItemCount == 0 && Td.repo.library.value.songs.isEmpty()) {
+                scope.launch {
+                    kotlinx.coroutines.withTimeoutOrNull(8_000) { Td.repo.library.first { it.songs.isNotEmpty() } }
+                    runCommand(cmd)
+                    session?.let { try { onUpdateNotification(it, true) } catch (e: Exception) { } }
+                }
+                return START_NOT_STICKY
+            }
             runCommand(cmd)
             // Started as a foreground service by the widget: the notification must show at once.
             session?.let { try { onUpdateNotification(it, true) } catch (e: Exception) { } }

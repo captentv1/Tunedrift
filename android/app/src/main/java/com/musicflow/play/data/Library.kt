@@ -24,6 +24,7 @@ class Mix(val kind: String, val name: String, val sub: String, val songs: (Libra
 
 /** Everything the screens show, computed once per change of the songs (in the background). */
 class Library(val songs: List<Song>) {
+    init { learn(songs) }
     val byId: Map<Long, Song> = songs.associateBy { it.id }
     val byUri: Map<String, Song> = songs.associateBy { it.uri }
     /** Built only when a search is made (it took time at every change of the library, even a favorite). */
@@ -184,10 +185,84 @@ class Library(val songs: List<Song>) {
             Mix("played", "Played lately", "The last songs heard") { it.recentlyPlayed },
         )
         fun mix(kind: String): Mix? = MIXES.firstOrNull { it.kind == kind }
-        private val SPLIT = Regex("""\s*(?:;|/|,|\s&\s|\sfeat\.?\s|\sft\.?\s|\sfeaturing\s|\sx\s|\svs\.?\s)\s*""", RegexOption.IGNORE_CASE)
         private val MARKS = Regex("\\p{Mn}+")
 
-        fun splitArtists(a: String): List<String> = a.split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() && !it.equals("<unknown>", true) }
+        /**
+         * Names that hold a separator but are one artist (AC/DC, Earth, Wind & Fire…): never cut. A "/" without
+         * spaces around it is also kept when one side is very short (AC/DC, K/DA): only "A / B" or "Long/Long" is two artists.
+         */
+        private val WHOLE = listOf("AC/DC", "K/DA", "Earth, Wind & Fire", "Simon & Garfunkel", "Hall & Oates",
+            "Crosby, Stills, Nash & Young", "Crosby, Stills & Nash", "Emerson, Lake & Palmer", "Tyler, The Creator",
+            "Peter, Paul and Mary", "Blood, Sweat & Tears", "Sly & the Family Stone", "Kool & the Gang", "Iron & Wine", "Mumford & Sons",
+            "Marina & the Diamonds", "Echo & the Bunnymen", "Bob Marley & The Wailers", "Tom Petty & the Heartbreakers", "Brooks & Dunn",
+            "Sam & Dave", "Ike & Tina Turner", "Chase & Status", "Above & Beyond", "Years & Years", "Hootie & the Blowfish",
+            "DJ Jazzy Jeff & The Fresh Prince", "Bigflo & Oli", "Lil Nas X")
+            .map { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+        private val MARK = Regex("\u0001(\\d+)\u0001")
+        private val SLASH = Regex("""(?<=\S)/(?=\S)""")
+
+        /** Separators that always mean "with": feat., ft., featuring, x, vs, ";". */
+        private val STRONG = Regex("""\s*(?:;|\sfeat\.?\s|\sft\.?\s|\sfeaturing\s|\sx\s|\svs\.?\s)\s*""", RegexOption.IGNORE_CASE)
+        /** Separators that are sometimes part of a band's name: ",", "&", "/". */
+        private val WEAK = Regex("""\s*(?:/|,|\s&\s)\s*""")
+
+        /** Artists the library shows alone (no separator), and names with a separator the library uses as one name. */
+        @Volatile private var alone: Set<String> = emptySet()
+        @Volatile private var wholes: Set<String> = emptySet()
+        private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
+        private fun key(n: String) = fold(n).replace(NON_WORD, " ").trim()
+
+        /**
+         * Learned from the library itself, so any band works without a list: a name with "&", "," or "/" is one
+         * artist when it is an album's artist, or when it is on several songs and none of its parts is ever an
+         * artist alone (Earth, Wind & Fire; Simon & Garfunkel). "Drake & Rihanna" is cut: both are artists alone.
+         */
+        fun learn(songs: List<Song>) {
+            val al = HashSet<String>()
+            val seen = HashMap<String, Int>()
+            val albumNames = HashSet<String>()
+            for (s in songs) {
+                for (chunk in s.artist.split(STRONG)) {
+                    val c = chunk.trim(); if (c.isEmpty()) continue
+                    if (WEAK.containsMatchIn(c)) seen.merge(key(c), 1, Int::plus) else al += key(c)
+                }
+                val aa = s.albumArtist.trim()
+                if (aa.isNotEmpty()) { if (WEAK.containsMatchIn(aa)) albumNames += key(aa) else al += key(aa) }
+            }
+            val wh = HashSet(albumNames).apply { for ((k, n) in seen) if (n >= 2) add(k) }
+            // A repeated name stays whole only if none of its parts is an artist alone.
+            val keep = HashSet<String>()
+            for (s in songs) for (chunk in s.artist.split(STRONG)) {
+                val c = chunk.trim(); val k = key(c)
+                if (k !in wh || k in keep) continue
+                if (k in albumNames || c.split(WEAK).none { key(it) in al }) keep += k
+            }
+            alone = al; wholes = keep
+        }
+
+        fun splitArtists(a: String): List<String> {
+            if (a.none { it == '/' || it == ',' || it == ';' || it == '&' } && !a.contains(' ')) return listOfNotNull(a.trim().takeIf { it.isNotEmpty() && !it.equals("<unknown>", true) })
+            val out = ArrayList<String>()
+            for (chunk in a.split(STRONG)) {
+                val c = chunk.trim()
+                if (c.isEmpty()) continue
+                // One name: a known band, a name the library uses whole, or "AC/DC"-like (a "/" next to a short word).
+                if (!WEAK.containsMatchIn(c) || WHOLE.any { it.matches(c) } || key(c) in wholes) { out += c; continue }
+                var t = c
+                val kept = ArrayList<String>()
+                for (w in WHOLE) {
+                    val m = w.find(t) ?: continue
+                    kept += m.value; t = t.replaceRange(m.range, "\u0001${kept.size - 1}\u0001")
+                }
+                t = SLASH.replace(t) { m ->
+                    val left = t.substring(0, m.range.first).takeLastWhile { !it.isWhitespace() && it != ',' && it != ';' }
+                    val right = t.substring(m.range.last + 1).takeWhile { !it.isWhitespace() && it != ',' && it != ';' && it != '/' }
+                    if (left.length <= 3 || right.length <= 3) "\u0002" else "/"
+                }
+                for (part in t.split(WEAK)) out += MARK.replace(part) { kept[it.groupValues[1].toInt()] }.replace('\u0002', '/').trim()
+            }
+            return out.filter { it.isNotEmpty() && !it.equals("<unknown>", true) }
+        }
 
         private val ARABIC = mapOf(
             'ا' to "a", 'أ' to "a", 'إ' to "i", 'آ' to "a", 'ب' to "b", 'ت' to "t", 'ث' to "t", 'ج' to "j", 'ح' to "h", 'خ' to "h",
