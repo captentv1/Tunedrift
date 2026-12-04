@@ -187,7 +187,39 @@ class Library(val songs: List<Song>) {
         private val SPLIT = Regex("""\s*(?:;|/|,|\s&\s|\sfeat\.?\s|\sft\.?\s|\sfeaturing\s|\sx\s|\svs\.?\s)\s*""", RegexOption.IGNORE_CASE)
         private val MARKS = Regex("\\p{Mn}+")
 
-        fun splitArtists(a: String): List<String> = a.split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() && !it.equals("<unknown>", true) }
+        /**
+         * Names that hold a separator but are one artist (AC/DC, Earth, Wind & Fire…): never cut. A "/" without
+         * spaces around it is also kept when one side is very short (AC/DC, K/DA): only "A / B" or "Long/Long" is two artists.
+         */
+        private val WHOLE = listOf("AC/DC", "K/DA", "Earth, Wind & Fire", "Simon & Garfunkel", "Hall & Oates",
+            "Crosby, Stills, Nash & Young", "Crosby, Stills & Nash", "Emerson, Lake & Palmer", "Tyler, The Creator",
+            "Peter, Paul and Mary", "Blood, Sweat & Tears", "Sly & the Family Stone", "Kool & the Gang", "Iron & Wine", "Mumford & Sons",
+            "Marina & the Diamonds", "Echo & the Bunnymen", "Bob Marley & The Wailers", "Tom Petty & the Heartbreakers", "Brooks & Dunn",
+            "Sam & Dave", "Ike & Tina Turner", "Chase & Status", "Above & Beyond", "Years & Years", "Hootie & the Blowfish",
+            "DJ Jazzy Jeff & The Fresh Prince", "Bigflo & Oli", "Lil Nas X")
+            .map { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+        private val MARK = Regex("\u0001(\\d+)\u0001")
+        private val SLASH = Regex("""(?<=\S)/(?=\S)""")
+
+        fun splitArtists(a: String): List<String> {
+            if (a.none { it == '/' || it == ',' || it == ';' || it == '&' } && !a.contains(' ')) return listOfNotNull(a.trim().takeIf { it.isNotEmpty() && !it.equals("<unknown>", true) })
+            var t = a
+            // Kept whole: replaced by a mark while cutting, then put back.
+            val kept = ArrayList<String>()
+            for (w in WHOLE) {
+                val m = w.find(t) ?: continue
+                kept += m.value; t = t.replaceRange(m.range, "\u0001${kept.size - 1}\u0001")
+            }
+            // "AC/DC"-like: a "/" with no spaces, a side of 3 letters or less, is part of the name.
+            t = SLASH.replace(t) { m ->
+                val left = t.substring(0, m.range.first).takeLastWhile { !it.isWhitespace() && it != ',' && it != ';' }
+                val right = t.substring(m.range.last + 1).takeWhile { !it.isWhitespace() && it != ',' && it != ';' && it != '/' }
+                if (left.length <= 3 || right.length <= 3) "\u0002" else "/"
+            }
+            return t.split(SPLIT).map { part ->
+                MARK.replace(part) { kept[it.groupValues[1].toInt()] }.replace('\u0002', '/').trim()
+            }.filter { it.isNotEmpty() && !it.equals("<unknown>", true) }
+        }
 
         private val ARABIC = mapOf(
             'ا' to "a", 'أ' to "a", 'إ' to "i", 'آ' to "a", 'ب' to "b", 'ت' to "t", 'ث' to "t", 'ج' to "j", 'ح' to "h", 'خ' to "h",

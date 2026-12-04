@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.5.1 — 2026-12-04 (Android)
+
+- **AC/DC n'est plus coupé en deux** (« AC » et « DC ») : un « / » collé à un nom court fait partie du nom. Les groupes
+  connus avec « & » ou une virgule (Earth, Wind & Fire, Simon & Garfunkel, Mumford & Sons, Bigflo & Oli…) restent
+  aussi entiers. Les morceaux déjà mal rangés reviennent tout seuls sous le bon artiste.
+
 ## 2.14.5.0 — 2026-12-04 (Android)
 
 - **Son abîmé amélioré** : quand un morceau est converti (téléchargement ou écran Convertir), l'appli refait les
