@@ -1,5 +1,6 @@
 package com.musicflow.play.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musicflow.play.Td
@@ -79,6 +81,8 @@ fun RadioScreen(m: AppModel) {
     val countryPref by Td.prefs.radioCountry.state.collectAsStateWithLifecycle()
     val country = if (countryPref == "auto") phoneCountry() else countryPref
     val ps by Td.player.state.collectAsStateWithLifecycle()
+    val deadSet by Td.prefs.radioDead.state.collectAsStateWithLifecycle()
+    val dead = remember(deadSet) { Radios.dead(deadSet) }
 
     var countries by remember { mutableStateOf<List<Radios.Country>>(emptyList()) }
     LaunchedEffect(Unit) { countries = try { WebCache.get("radio:countries") { Radios.countries() } } catch (e: Exception) { emptyList() } }
@@ -161,8 +165,9 @@ fun RadioScreen(m: AppModel) {
                     if (country.isNotEmpty()) Btn("Search the whole world", { Td.prefs.radioCountry.value = "" }, icon = Ic.search)
                 }
             }
-            else -> items(l, key = { "s:" + it.id + it.url }) { s ->
-                RadioRow(s, ps.uri == s.url, ps.uri == s.url && ps.playing, Radios.isFavorite(s, favs), { playRadio(m, s) }) {
+            // The radios that could not be played lately go last, greyed.
+            else -> items(l.sortedBy { Radios.isDead(it, dead) }, key = { "s:" + it.id + it.url }) { s ->
+                RadioRow(s, ps.uri == s.url, ps.uri == s.url && ps.playing, Radios.isFavorite(s, favs), Radios.isDead(s, dead), { playRadio(m, s) }) {
                     m.say(if (Radios.toggleFavorite(s)) "Added to your radios" else "Removed from your radios")
                 }
             }
@@ -181,7 +186,9 @@ private fun styleName(tag: String) = when (tag) {
 private fun CountryRow(name: String, sub: String, on: Boolean, onClick: () -> Unit) {
     val look = LocalTd.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).press(onClick, scaleTo = .98f).padding(horizontal = 6.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (look.dark) look.p.menu.copy(alpha = .78f) else androidx.compose.ui.graphics.Color.White.copy(alpha = .82f))
+            .press(onClick, scaleTo = .98f).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
@@ -193,10 +200,14 @@ private fun CountryRow(name: String, sub: String, on: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun RadioRow(s: Radios.Station, current: Boolean, playing: Boolean, fav: Boolean, onPlay: () -> Unit, onFav: () -> Unit) {
+private fun RadioRow(s: Radios.Station, current: Boolean, playing: Boolean, fav: Boolean, dead: Boolean, onPlay: () -> Unit, onFav: () -> Unit) {
     val look = LocalTd.current
+    // Each line on its own plate: the moving shapes of the background stay behind it and the text stays easy to read.
+    val plate = if (look.dark) look.p.menu.copy(alpha = .78f) else androidx.compose.ui.graphics.Color.White.copy(alpha = .82f)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).press(onPlay, scaleTo = .98f).padding(vertical = 7.dp),
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(plate)
+            .graphicsLayer { alpha = if (dead && !current) .5f else 1f }
+            .press(onPlay, scaleTo = .98f).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Art(null, 52.dp, shape = RoundedCornerShape(12.dp), icon = Ic.radio, url = s.favicon)
@@ -205,7 +216,7 @@ private fun RadioRow(s: Radios.Station, current: Boolean, playing: Boolean, fav:
                 if (current) EqBars(playing, look.accent)
                 Txt(s.name, Type.t1, if (current) look.accent else look.ink)
             }
-            Txt(s.line, Type.t2, look.muted, Modifier.padding(top = 2.dp))
+            Txt(if (dead && !current) "Not available right now · tap to try again" else s.line, Type.t2, look.muted, Modifier.padding(top = 2.dp))
         }
         IconBtn(if (fav) Ic.heartFilled else Ic.heart, onFav, plain = true, size = 38.dp, tint = if (fav) look.p.fav else look.muted)
         Box(Modifier.size(38.dp).clip(CircleShape).press({ if (current) Td.player.toggle() else onPlay() }), contentAlignment = Alignment.Center) {

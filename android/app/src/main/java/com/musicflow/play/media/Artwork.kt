@@ -87,6 +87,9 @@ object Artwork {
         if (song == null && uri != null && (uri.startsWith("content:") || uri.startsWith("file:"))) load(ctx, uri, "", size)?.let { return it }
         md.artworkData?.let { b -> withContext(Dispatchers.IO) { decodeBytes(b, size) }?.let { return it } }
         val art = md.artworkUri?.toString().orEmpty()
+        // A radio of iRadio: only its own logo (a cover looked for by the station's name would be some other one).
+        if (md.extras?.getBoolean(com.musicflow.play.online.Radios.EXTRA_RADIO) == true)
+            return (if (art.startsWith("http")) art else uri?.let { streamCovers[it] }.orEmpty()).takeIf { it.isNotEmpty() }?.let { loadUrl(it, size) }
         val web = if (art.startsWith("http")) art else uri?.let { streamCovers[it] ?: com.musicflow.play.online.Remote.parse(it)?.cover }.orEmpty()
         return forStream(ctx, web, md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(), md.albumTitle?.toString().orEmpty(), size)
     }

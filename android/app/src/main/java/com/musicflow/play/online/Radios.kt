@@ -25,6 +25,8 @@ object Radios {
         val bitrate: Int = 0,
         val hls: Boolean = false,
         val homepage: String = "",
+        /** Other addresses of the same radio (its other entries in the directory), tried when this one fails. */
+        val alts: List<String> = emptyList(),
     ) {
         /** "France · jazz, smooth · 128 kbps" */
         val line: String get() = listOf(
@@ -35,12 +37,13 @@ object Radios {
 
         fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("url", url).put("favicon", favicon)
             .put("country", country).put("cc", countryCode).put("tags", tags).put("codec", codec).put("bitrate", bitrate)
-            .put("hls", hls).put("home", homepage)
+            .put("hls", hls).put("home", homepage).put("alts", JSONArray(alts))
 
         companion object {
             fun of(o: JSONObject) = Station(
                 o.optString("id"), o.optString("name"), o.optString("url"), o.optString("favicon"), o.optString("country"),
                 o.optString("cc"), o.optString("tags"), o.optString("codec"), o.optInt("bitrate"), o.optBoolean("hls"), o.optString("home"),
+                o.optJSONArray("alts")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.startsWith("http") } }.orEmpty(),
             )
         }
     }
@@ -50,6 +53,8 @@ object Radios {
     /** Extras of the player's item: it is a live radio (no new address to ask, no lyrics, not kept in the queue). */
     const val EXTRA_RADIO = "td_radio"
     const val EXTRA_HLS = "td_hls"
+    const val EXTRA_ALTS = "td_radio_alts"
+    const val EXTRA_ID = "td_radio_id"
 
     /** Styles offered as chips (the directory's own tags). */
     val STYLES = listOf(
@@ -92,19 +97,32 @@ object Radios {
         throw java.io.IOException("The radio directory can't be reached now. Check the internet connection.", last)
     }
 
+    /** An address the player can open itself (not a .pls / .m3u / .asx list of addresses). */
+    private fun playable(u: String) = u.startsWith("http") && !Regex("""\.(pls|m3u|asx|xspf)$""", RegexOption.IGNORE_CASE).containsMatchIn(u.substringBefore('?'))
+
     private fun stations(text: String): List<Station> {
         val a = JSONArray(text)
-        return (0 until a.length()).mapNotNull { i ->
+        val all = (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
-            val url = o.optString("url_resolved").ifBlank { o.optString("url") }
+            val url = o.optString("url_resolved").ifBlank { o.optString("url") }.trim()
             if (url.isBlank() || o.optInt("lastcheckok", 1) == 0) return@mapNotNull null
+            val raw = o.optString("url").trim()
             Station(
                 o.optString("stationuuid"), o.optString("name").trim().ifEmpty { "Radio" }, url.trim(),
                 o.optString("favicon").trim().takeIf { it.startsWith("http") }.orEmpty(),
                 o.optString("country"), o.optString("countrycode").uppercase(), o.optString("tags"),
                 o.optString("codec"), o.optInt("bitrate"), o.optInt("hls") == 1, o.optString("homepage"),
+                listOf(raw).filter { it != url && playable(it) },
             )
-        }.distinctBy { it.name.lowercase() + "|" + it.countryCode }
+        }
+        // The same radio is often listed several times with other addresses: one line, the others kept as spares.
+        return all.groupBy { it.name.lowercase() + "|" + it.countryCode }.values.map { same ->
+            val first = same.first()
+            first.copy(
+                favicon = first.favicon.ifEmpty { same.firstOrNull { it.favicon.isNotEmpty() }?.favicon.orEmpty() },
+                alts = (first.alts + same.drop(1).flatMap { listOf(it.url) + it.alts }).filter { it != first.url }.distinct().take(4),
+            )
+        }
     }
 
     /**
@@ -167,6 +185,32 @@ object Radios {
 
     fun played(s: Station) {
         Td.prefs.radioRecent.value = write((listOf(s) + recent().filterNot { same(it, s) }).take(15))
+    }
+
+    // ---- Radios that could not be played: shown as unavailable for 3 days (or until one plays again) ----
+
+    private const val DEAD_MS = 3 * 24 * 3600_000L
+    private fun keyOf(id: String, url: String) = id.ifEmpty { url }
+
+    /** The radios unavailable now (their id, or address when they have none). */
+    fun dead(set: Set<String> = Td.prefs.radioDead.value): Set<String> {
+        val now = System.currentTimeMillis()
+        return set.mapNotNull { l -> l.split('\t').takeIf { it.size == 2 && now - (it[1].toLongOrNull() ?: 0L) < DEAD_MS }?.get(0) }.toSet()
+    }
+
+    fun isDead(s: Station, dead: Set<String>) = keyOf(s.id, s.url) in dead
+
+    fun markDead(id: String, url: String) {
+        val k = keyOf(id, url)
+        if (k.isEmpty()) return
+        val now = System.currentTimeMillis()
+        Td.prefs.radioDead.value = Td.prefs.radioDead.value.filterNot { it.startsWith("$k\t") || now - (it.substringAfter('\t').toLongOrNull() ?: 0L) > DEAD_MS }.toSet() + "$k\t$now"
+    }
+
+    fun markAlive(id: String, url: String) {
+        val k = keyOf(id, url)
+        val set = Td.prefs.radioDead.value
+        if (set.any { it.startsWith("$k\t") }) Td.prefs.radioDead.value = set.filterNot { it.startsWith("$k\t") }.toSet()
     }
 
     /** A favorite or a recent radio by its id (for Android Auto). */

@@ -131,31 +131,33 @@ fun NowPlaying(m: AppModel) {
     // A song played from the internet has lyrics too: found by its title, artist and length.
     val lySong = song ?: remember(ps.uri) { streamSong(ps.uri) }
     val lyrics = rememberLyrics(lySong)
+    // A live radio (iRadio): no lyrics, no "Up next", no time bar, no shuffle or repeat (a radio never ends).
+    val radio = song == null && com.musicflow.play.player.Items.isRadio(Td.player.currentItem()?.takeIf { it.mediaId == ps.uri })
 
     Box(Modifier.fillMaxSize().background(look.p.bg).pointerInput(Unit) { detectTapGestures { } }) {
         Backdrop(pulse, tint = tint)
         if (cover != null && coverBg && !look.lite && android.os.Build.VERSION.SDK_INT >= 31) {
             Image(cover, null, Modifier.fillMaxSize().graphicsLayer { alpha = if (look.dark) .45f else .35f }.blur(70.dp), contentScale = ContentScale.Crop)
         }
-        if (m.lyricsFull) { FullLyrics(m, lySong, lyrics); return@Box }
+        if (m.lyricsFull && !radio) { FullLyrics(m, lySong, lyrics); return@Box }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconBtn(Ic.down, { m.nowOpen = false })
                 Kicker("Now playing", Modifier.weight(1f).padding(start = 8.dp))
                 val muted by Td.player.muted.collectAsStateWithLifecycle()
                 IconBtn(if (muted) Ic.mute else Ic.vol, { Td.player.setMuted(!muted); m.say(if (muted) "Sound on" else "Muted") }, on = muted)
-                if (com.musicflow.play.online.Online.supported) IconBtn(Ic.video, { m.videoOpen = true })
+                if (com.musicflow.play.online.Online.supported && !radio) IconBtn(Ic.video, { m.videoOpen = true })
                 if (com.musicflow.play.player.Cast.supported) {
                     val casting by com.musicflow.play.player.Cast.device.collectAsStateWithLifecycle()
                     IconBtn(Ic.cast, { m.castOpen = true }, on = casting != null)
                 }
-                IconBtn(Ic.expand, { m.lyricsFull = true })
+                if (!radio) IconBtn(Ic.expand, { m.lyricsFull = true })
                 IconBtn(Ic.eq, { m.soundOpen = true })
-                IconBtn(Ic.more, { (song ?: com.musicflow.play.online.Remote.parse(ps.uri)?.asSong())?.let { m.menu(it) } })
+                if (!radio) IconBtn(Ic.more, { (song ?: com.musicflow.play.online.Remote.parse(ps.uri)?.asSong())?.let { m.menu(it) } })
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val landscape = maxWidth > maxHeight && maxWidth > 600.dp
-                if (landscape) {
+                if (landscape && !radio) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Column(Modifier.weight(.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                             CoverArt(m, song, ps.playing, Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally), ps.uri)
@@ -170,15 +172,15 @@ fun NowPlaying(m: AppModel) {
                 } else {
                     Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            AnimatedContent(m.nowPane, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "pane") { pane ->
-                                if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(m, song, ps.playing, Modifier.widthIn(max = 420.dp), ps.uri) }
+                            AnimatedContent(if (radio) "cover" else m.nowPane, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "pane") { pane ->
+                                if (pane == "cover") Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CoverArt(m, song, ps.playing, Modifier.widthIn(max = 420.dp), ps.uri, radio) }
                                 else Pane(m, lySong, lyrics, pane)
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        Controls(m, song, ps)
+                        Controls(m, song, ps, radio)
                         Spacer(Modifier.height(10.dp))
-                        PaneTabs(m)
+                        if (!radio) PaneTabs(m)
                         Spacer(Modifier.height(10.dp))
                     }
                 }
@@ -206,7 +208,7 @@ fun KeepScreenOn(on: Boolean) {
  * Settings → Playback).
  */
 @Composable
-private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modifier, stream: String = "") {
+private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modifier, stream: String = "", radio: Boolean = false) {
     val look = LocalTd.current
     val pulse = rememberPulse()
     var drag by remember { mutableStateOf(Offset.Zero) }
@@ -218,15 +220,15 @@ private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modif
             .graphicsLayer { val s = scale * (1f + pulse.kick * .015f); scaleX = s; scaleY = s }
             .offset { IntOffset(drag.x.roundToInt(), drag.y.coerceAtLeast(0f).roundToInt()) }
             .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = .5f), spotColor = Color.Black.copy(alpha = .55f))
-            .pointerInput(song?.uri) {
+            .pointerInput(song?.uri, radio) {
                 var total = Offset.Zero
                 detectDragGestures(onDragStart = { total = Offset.Zero }, onDragEnd = {
                     val ax = kotlin.math.abs(total.x); val ay = kotlin.math.abs(total.y)
                     when {
-                        ax >= ay && total.x < -120 -> Td.player.next()
-                        ax >= ay && total.x > 120 -> Td.player.previous()
+                        ax >= ay && total.x < -120 && !radio -> Td.player.next()
+                        ax >= ay && total.x > 120 && !radio -> Td.player.previous()
                         ay > ax && total.y > 140 -> m.nowOpen = false
-                        ay > ax && total.y < -140 -> m.nowPane = "lyrics"
+                        ay > ax && total.y < -140 && !radio -> m.nowPane = "lyrics"
                     }
                     drag = Offset.Zero
                 }, onDragCancel = { drag = Offset.Zero }) { ch, d ->
@@ -234,17 +236,17 @@ private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modif
                     drag = if (kotlin.math.abs(total.x) >= kotlin.math.abs(total.y)) Offset(total.x * .6f, 0f) else Offset(0f, total.y * .5f)
                 }
             }
-            .pointerInput(taps) {
-                if (taps) detectTapGestures(onDoubleTap = { m.nowPane = "lyrics" }, onTap = { Td.player.next() })
+            .pointerInput(taps, radio) {
+                if (taps && !radio) detectTapGestures(onDoubleTap = { m.nowPane = "lyrics" }, onTap = { Td.player.next() })
             }
     ) {
-        Art(song, 420.dp, Modifier.fillMaxSize(), shape, stream = stream)
+        Art(song, 420.dp, Modifier.fillMaxSize(), shape, icon = if (radio) Ic.radio else Ic.note, stream = stream)
         if (look.glassy) Box(Modifier.fillMaxSize().clip(shape).glass(look, shape, fill = Color.Transparent))
     }
 }
 
 @Composable
-private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.PlayerState) {
+private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.PlayerState, radio: Boolean = false) {
     val look = LocalTd.current
     var pos by remember { mutableLongStateOf(0L) }
     var seeking by remember { mutableStateOf<Float?>(null) }
@@ -266,7 +268,31 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
                 }
             }
             if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, tint = if (song.favorite) look.p.fav else look.ink)
+            // A radio: the heart keeps it in "Your radios".
+            if (radio) {
+                val favText by Td.prefs.radioFavorites.state.collectAsStateWithLifecycle()
+                val station = remember(ps.uri) { com.musicflow.play.online.Radios.known(ps.uri) }
+                val fav = remember(favText, station) { station != null && com.musicflow.play.online.Radios.isFavorite(station) }
+                if (station != null) IconBtn(if (fav) Ic.heartFilled else Ic.heart, {
+                    m.say(if (com.musicflow.play.online.Radios.toggleFavorite(station)) "Added to your radios" else "Removed from your radios")
+                }, plain = true, tint = if (fav) look.p.fav else look.ink)
+            }
         }
+        if (radio) {
+            // A radio never ends: a "Live" mark and the play button only.
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(if (ps.playing) Color(0xFFE5484D) else look.muted))
+                Txt(if (ps.buffering) "Connecting…" else "Live", Type.t2.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), look.muted)
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(72.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
+                    contentAlignment = Alignment.Center,
+                ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 32.dp) }
+            }
+        } else {
         Spacer(Modifier.height(14.dp))
         val v = seeking ?: if (dur > 0) pos.toFloat() / dur else 0f
         Slide(v, { seeking = it }, onEnd = { Td.player.seekTo((it * dur).toLong()); pos = (it * dur).toLong(); seeking = null })
@@ -290,6 +316,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
                 IconBtn(Ic.repeat, { Td.player.cycleRepeat() }, plain = true, tint = if (ps.repeat != Player.REPEAT_MODE_OFF) look.accent else look.muted)
                 if (ps.repeat == Player.REPEAT_MODE_ONE) Txt("1", Type.kicker.copy(fontSize = 9.sp), look.accent, Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp))
             }
+        }
         }
     }
 }

@@ -215,6 +215,8 @@ class Prefs(ctx: Context) {
     val radioRecent = Pref("radio_recent", "")
     /** The country chosen in iRadio ("" all the world, "auto" the phone's country the first time). */
     val radioCountry = Pref("radio_country", "auto")
+    /** Radios that could not be played: "id\ttime" (shown as unavailable for a few days). */
+    val radioDead = Pref("radio_dead", emptySet<String>())
 
     // State
     val lastQueue = Pref("last_queue", "")
