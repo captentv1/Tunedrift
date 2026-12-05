@@ -238,6 +238,7 @@ class MainActivity : ComponentActivity() {
             "queue" -> { m.nowOpen = true; m.nowPane = "queue" }
             "lyrics" -> { m.nowOpen = true; m.nowPane = "lyrics" }
             "download", "import" -> if (!Td.isPlay) m.tab(Route.Import)
+            "spotify-login" -> if (Online.supported) { m.tab(Route.Import); m.spotifyLogin = true }
             "settings" -> m.go(Route.Settings())
             "settings-playback" -> m.go(Route.Settings("playback"))
             "settings-sound" -> m.go(Route.Settings("sound"))
