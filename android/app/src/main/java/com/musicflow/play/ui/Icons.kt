@@ -70,5 +70,6 @@ object Ic {
     val record by lazy { icon("record", "M12 6a6 6 0 1 1 0 12 6 6 0 0 1 0-12z") }
     val cue by lazy { icon("cue", "M5 4h3v16H5zm5 0 10 8-10 8z") }
     val minus by lazy { icon("minus", "M5 11h14v2H5z") }
+    val radio by lazy { icon("radio", "M3.6 8.1 17.6 2.6l.7 1.9L9 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9c0-.4.2-.7.6-.9zM8 12.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zm5-.5v2h5v-2zm0 3.5v2h5v-2z") }
     val hand by lazy { icon("hand", "M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z") }
 }

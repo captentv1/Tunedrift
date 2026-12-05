@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.15.0.0 — 2026-12-05 (Android)
+
+- **Nouvel onglet iRadio**, à côté d'Explore : plus de 50 000 radios gratuites du monde entier, en direct (musique,
+  infos, sport). Gratuit, sans compte : l'appli utilise l'annuaire ouvert Radio Browser.
+- Recherche par nom, ville ou style ; choix du **pays** (ton pays au début, ou le monde entier) et du **style**
+  (pop, jazz, news, arabic…). Les radios les plus écoutées passent en premier.
+- **Tes radios** : le cœur à côté d'une radio la garde en favori ; les dernières écoutées sont aussi gardées.
+- La radio passe par le lecteur habituel : notification, écran verrouillé, et **Android Auto** (Accueil → « Your
+  radios »). Le titre du morceau diffusé s'affiche quand la radio l'envoie.
+- Si la connexion coupe, l'appli reconnecte la radio deux fois avant de s'arrêter.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.14.6.0 — 2026-12-04 (Android)
 
 - **Le menu ⋮ marche pour les morceaux en ligne** (pas encore téléchargés) : dans le lecteur, la file d'attente, les

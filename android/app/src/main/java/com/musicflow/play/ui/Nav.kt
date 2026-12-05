@@ -31,6 +31,8 @@ sealed interface Route {
     data object Health : Route
     /** Online (Deezer catalog): popular now, genres, followed artists, discoveries. */
     data object Explore : Route
+    /** iRadio: the free radios of the whole world (Radio Browser). */
+    data object Radio : Route
     data class WebArtist(val id: Long, val name: String = "") : Route
     data class WebAlbum(val id: Long) : Route
     /** A popular playlist found online (Deezer): listen, add to the library (synced), download. */

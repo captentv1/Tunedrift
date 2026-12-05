@@ -136,6 +136,7 @@ private fun Page(m: AppModel, r: Route) {
         Route.Duplicates -> com.musicflow.play.ui.screens.DuplicatesScreen(m)
         Route.Health -> com.musicflow.play.ui.screens.HealthScreen(m)
         Route.Explore -> com.musicflow.play.ui.screens.ExploreScreen(m)
+        Route.Radio -> com.musicflow.play.ui.screens.RadioScreen(m)
         is Route.WebArtist -> com.musicflow.play.ui.screens.WebArtistScreen(m, r)
         is Route.WebAlbum -> com.musicflow.play.ui.screens.WebAlbumScreen(m, r)
         is Route.WebPlaylist -> com.musicflow.play.ui.screens.WebPlaylistScreen(m, r)
@@ -180,6 +181,7 @@ private fun tabs(): List<Tab> = buildList {
     add(Tab(Route.Library, "Library", Ic.library))
     add(Tab(Route.Playlists, "Playlists", Ic.list))
     add(Tab(Route.Explore, "Explore", Ic.wave))
+    add(Tab(Route.Radio, "iRadio", Ic.radio))
     if (!Td.isPlay) add(Tab(Route.Import, "Import", Ic.download)) else add(Tab(Route.Search, "Search", Ic.search))
 }
 

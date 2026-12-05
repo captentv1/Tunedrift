@@ -35,6 +35,38 @@ object Items {
         )
         .build()
 
+    /** A live radio (iRadio). Its address is also in the request, so it reaches the player service whole. */
+    fun radio(s: com.musicflow.play.online.Radios.Station): MediaItem {
+        val uri = Uri.parse(s.url)
+        val hls = s.hls || s.url.substringBefore('?').endsWith(".m3u8", true)
+        return MediaItem.Builder()
+            .setMediaId(s.url)
+            .setUri(uri)
+            .apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(s.name)
+                    .setArtist(listOf("iRadio", s.country).filter { it.isNotBlank() }.joinToString(" · "))
+                    .setStation(s.name)
+                    .setIsPlayable(true)
+                    .setIsBrowsable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
+                    .setArtworkUri(s.favicon.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) })
+                    .setExtras(Bundle().apply {
+                        putString(EXTRA_URI, s.url)
+                        putBoolean(com.musicflow.play.online.Radios.EXTRA_RADIO, true)
+                        putBoolean(com.musicflow.play.online.Radios.EXTRA_HLS, hls)
+                        putString("td_radio_id", s.id)
+                    })
+                    .build()
+            )
+            .build()
+    }
+
+    /** True for a live radio of iRadio. */
+    fun isRadio(item: MediaItem?): Boolean = item?.mediaMetadata?.extras?.getBoolean(com.musicflow.play.online.Radios.EXTRA_RADIO) == true
+
     fun folder(id: String, title: String, subtitle: String = "", type: Int = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED): MediaItem =
         MediaItem.Builder().setMediaId(id).setMediaMetadata(
             MediaMetadata.Builder().setTitle(title).setSubtitle(subtitle.ifEmpty { null })
