@@ -199,20 +199,28 @@ fun SearchScreen(m: AppModel) {
                 if (onlineError.isNotEmpty()) Txt(onlineError, Type.body, look.p.err, maxLines = 3)
             }
             online?.let { res ->
-                items(res, key = { "o:" + it.id }) { o -> OnlineRow(o, m) }
+                items(res, key = { "o:" + it.id }) { o -> OnlineRow(o, m, res) }
             }
         }
     }
 }
 
 @Composable
-fun OnlineRow(o: OnlineSong, m: AppModel) {
+fun OnlineRow(o: OnlineSong, m: AppModel, list: List<OnlineSong> = emptyList()) {
     val look = LocalTd.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val dl by Online.queue.collectAsStateWithLifecycle()
     val item = dl.lastOrNull { it.song.id == o.id }
-    // A tap plays the whole song from the internet, without downloading it.
-    Row(Modifier.fillMaxWidth().press({ Stream.play(m, o.title, o.artist, o.album, o.durationSec, o.cover, o.url) }).padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val asSong = { x: OnlineSong -> com.musicflow.play.online.RemoteTrack.of(x).asSong() }
+    // A tap plays the whole song from the internet, without downloading it, and the next results after it (the
+    // queue, each one looked for before its turn).
+    Row(Modifier.fillMaxWidth().press({
+        val all = list.distinctBy { it.id }
+        if (all.size > 1) {
+            m.say("Loading “${o.title}”…")
+            Td.player.play(all.map(asSong), all.indexOfFirst { it.id == o.id }.coerceAtLeast(0))
+        } else Stream.play(m, o.title, o.artist, o.album, o.durationSec, o.cover, o.url)
+    }, onLong = { m.menu(asSong(o)) }).padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Art(null, 48.dp, url = o.cover)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -233,5 +241,7 @@ fun OnlineRow(o: OnlineSong, m: AppModel) {
             "done" -> com.musicflow.play.ui.Ico(Ic.check, look.accent)
             else -> Txt(if (item.state == "working") "${item.pct}%" else "Waiting", Type.t2, look.accent)
         }
+        // The song menu (⋮): playlist, queue, lyrics, favorite…
+        IconBtn(Ic.more, { m.menu(asSong(o)) }, size = 38.dp)
     }
 }

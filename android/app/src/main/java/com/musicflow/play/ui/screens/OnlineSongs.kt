@@ -104,7 +104,7 @@ fun AlbumOnline(m: AppModel, title: String, artist: String) {
         } else {
             Txt(listOf(a.title, a.artist, a.year, plural(a.tracks.size, "song")).filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted, Modifier.padding(bottom = 8.dp, start = 4.dp))
             OnlineActions(m, a.tracks, lib.songs, a)
-            a.tracks.distinctBy { it.id }.forEach { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo) }
+            a.tracks.distinctBy { it.id }.forEach { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo, list = a.tracks) }
         }
     }
 }
@@ -183,7 +183,7 @@ fun ArtistOnline(m: AppModel, name: String, id: Long = 0L, open: Boolean = false
         if (showTop && t.isNotEmpty()) {
             Section("Popular songs online")
             OnlineActions(m, t, lib.songs)
-            t.distinctBy { it.id }.forEachIndexed { i, x -> WebTrackRow(m, x, lib.songs, rank = i + 1) }
+            t.distinctBy { it.id }.forEachIndexed { i, x -> WebTrackRow(m, x, lib.songs, rank = i + 1, list = t) }
         }
         if (albums.isNotEmpty()) {
             Section("Every album and single")
@@ -217,7 +217,7 @@ fun ArtistOnline(m: AppModel, name: String, id: Long = 0L, open: Boolean = false
                         if (full == null) Txt("Loading…", Type.t2, look.muted, Modifier.padding(8.dp))
                         else {
                             OnlineActions(m, full.tracks, lib.songs, full)
-                            full.tracks.distinctBy { it.id }.forEach { x -> WebTrackRow(m, x, lib.songs, rank = x.trackNo) }
+                            full.tracks.distinctBy { it.id }.forEach { x -> WebTrackRow(m, x, lib.songs, rank = x.trackNo, list = full.tracks) }
                         }
                     }
                 }
