@@ -297,9 +297,11 @@ fun ImportScreen(m: AppModel) {
                 if (!spConnected) {
                     Txt("Sign in once to import your own playlists and Liked Songs, private ones included.", Type.t2, look.muted, maxLines = 3)
                     Spacer(Modifier.height(10.dp))
-                    Btn(if (spWaiting) "Waiting for Spotify…" else "Connect Spotify", {
-                        // Spotify's page in the phone's browser (Chrome), which always shows it; the app gets the
-                        // answer by itself. The page inside the app stays as the other way.
+                    Btn("Connect Spotify", { spJob?.cancel(); spWaiting = false; login = true }, icon = Ic.person, kind = BtnKind.Primary)
+                    Spacer(Modifier.height(8.dp))
+                    // The other way: Spotify's page in the phone's browser (Chrome), which the app gets the answer from by
+                    // itself. Useful when the page inside the app refuses (Google sign-in, for example).
+                    Btn(if (spWaiting) "Waiting for Spotify…" else "Sign in with Chrome instead", {
                         spWaiting = true; spError = null
                         spJob = scope.launch {
                             val err = try { SpotifyAccount.browserLogin(ctx) } catch (e: Exception) { e.message ?: "Spotify did not answer" }
@@ -307,7 +309,7 @@ fun ImportScreen(m: AppModel) {
                             if (err == null) { spConnected = true; SpotifyAccount.signedIn(); m.say("Spotify is connected"); spRead() }
                             else if (err != "Sign-in cancelled.") spError = err
                         }
-                    }, icon = Ic.person, kind = BtnKind.Primary, enabled = !spWaiting)
+                    }, icon = Ic.refresh, enabled = !spWaiting)
                     if (spWaiting) {
                         Spacer(Modifier.height(8.dp))
                         Txt("Sign in on Spotify's page in your browser. Tunedrift comes back by itself.", Type.t2, look.muted, maxLines = 3)
@@ -315,8 +317,6 @@ fun ImportScreen(m: AppModel) {
                         Btn("Cancel", { spJob?.cancel(); spWaiting = false }, icon = Ic.close)
                     }
                     if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
-                    Spacer(Modifier.height(8.dp))
-                    Btn("Sign in inside the app instead", { spJob?.cancel(); spWaiting = false; login = true }, icon = Ic.refresh)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Btn(if (spBusy) "Reading…" else if (spLists == null) "Show my playlists" else "Refresh", { spRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !spBusy)
