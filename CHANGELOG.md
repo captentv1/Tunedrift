@@ -10,6 +10,8 @@
 - La radio passe par le lecteur habituel : notification, écran verrouillé, et **Android Auto** (Accueil → « Your
   radios »). Le titre du morceau diffusé s'affiche quand la radio l'envoie.
 - Si la connexion coupe, l'appli reconnecte la radio deux fois avant de s'arrêter.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.14.7.0 — 2026-12-05 (Android)
 
 - **Explorer : la suite se met dans la file d'attente**, comme dans tes téléchargements. Quand tu lances un morceau
