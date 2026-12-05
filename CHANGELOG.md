@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.15.1.0 — 2026-12-05 (Android)
+## 2.15.2.0 — 2026-12-05 (Android)
 
 - **Lecteur en mode radio** : pendant une radio, les onglets Lyrics et Up next, la barre de temps, les boutons
   aléatoire, répéter, précédent, suivant, vidéo et plein écran sont cachés (une radio ne finit jamais). Il reste une
@@ -11,6 +11,12 @@
   liste pendant 3 jours (on peut toujours la toucher pour réessayer).
 - **Logo de la radio** dans le mini-lecteur et le lecteur ; sans logo, une icône de radio au lieu d'une note.
 - **Liste iRadio plus lisible** : chaque radio est sur un fond, les formes décoratives restent derrière.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
+## 2.15.1.0 — 2026-12-05 (Android)
+
+- **Explorer → page d'un artiste : nouveau bouton « Play the albums »**. Il lance tous ses albums l'un après l'autre
+  (du plus récent au plus ancien), dans la file d'attente. Les morceaux déjà sur le téléphone jouent depuis le téléphone.
 - Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
 
 ## 2.15.0.0 — 2026-12-05 (Android)
