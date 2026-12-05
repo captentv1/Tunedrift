@@ -297,7 +297,7 @@ fun ExploreScreen(m: AppModel) {
         }
         if (q.isBlank() && discover.isNotEmpty()) {
             item { Section("Discover") }
-            items(discover, key = { "d:" + it.id }) { t -> WebTrackRow(m, t, lib.songs) }
+            items(discover, key = { "d:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, list = discover) }
         }
         val c = chart
         when {
@@ -333,13 +333,13 @@ fun ExploreScreen(m: AppModel) {
                 val songs = c.first.distinctBy { it.id }.filter { hit(it.title, it.artist, it.album) }
                 if (songs.isNotEmpty()) {
                     item { Section("Popular songs") }
-                    items(songs, key = { "c:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = songs.indexOf(t) + 1) }
+                    items(songs, key = { "c:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = songs.indexOf(t) + 1, list = songs) }
                 }
                 if (q.isNotBlank()) {
                     val more = found.filter { f -> songs.none { it.id == f.id } }.distinctBy { it.id }
                     if (more.isNotEmpty()) {
                         item { Section("Found online") }
-                        items(more, key = { "f:" + it.id }) { t -> WebTrackRow(m, t, lib.songs) }
+                        items(more, key = { "f:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, list = more) }
                     } else if (songs.isEmpty() && artists.isEmpty() && albums.isEmpty() && shownLists.isEmpty()) item { Empty(Ic.search, "Nothing for “${q.trim()}” here.") }
                 }
             }
@@ -365,7 +365,7 @@ internal fun typeName(t: String) = when (t) { "single" -> "Single"; "ep" -> "EP"
  * version can download it.
  */
 @Composable
-fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0) {
+fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0, list: List<Deezer.Track> = emptyList()) {
     val look = LocalTd.current
     val owned = remember(t.id, lib.size) { inLibrary(lib, t) }
     val previewing by Preview.playing.collectAsStateWithLifecycle()
@@ -376,16 +376,16 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).press({
             when {
+                // The songs after this one go in the queue, as in the library: the ones on the phone play from the
+                // phone, the others from the internet (each one is looked for before its turn).
+                (owned != null || Online.supported) && list.size > 1 -> { Preview.stop(); playWebList(m, list, t, lib) }
                 owned != null -> { Preview.stop(); Td.player.play(listOf(owned)) }
                 // The whole song, streamed (GitHub version); the Play version plays the 30-second preview.
                 Online.supported -> { Preview.stop(); Stream.play(m, t.title, t.artist, t.album, t.durationSec, t.cover) }
                 t.preview.isNotEmpty() -> Preview.toggle(t.preview)
                 else -> m.say("No preview for this song.")
             }
-        }, onLong = {
-            // A long press opens the song menu (the song of the phone, or the song that plays from the internet).
-            m.menu(owned ?: com.musicflow.play.online.RemoteTrack(t.title, t.artist, t.album, t.durationSec, t.cover, t.toOnline().id).asSong())
-        }).padding(vertical = 6.dp, horizontal = 8.dp),
+        }, onLong = { menuOf(m, t, owned) }).padding(vertical = 6.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (rank > 0) Txt("$rank", Type.t2, look.muted, Modifier.padding(end = 2.dp))
@@ -409,7 +409,27 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0) {
             item != null && item.state !in listOf("error", "stopped") -> Txt(if (item.state == "working") "${item.pct}%" else "Waiting", Type.t2, look.accent)
             t.preview.isNotEmpty() -> Ico(Ic.play, look.muted)
         }
+        // The song menu (⋮): playlist, queue, lyrics, favorite… as for the songs of the phone.
+        IconBtn(Ic.more, { menuOf(m, t, owned) }, size = 38.dp)
     }
+}
+
+/** The song menu: the song of the phone, or the song that plays from the internet. */
+private fun menuOf(m: AppModel, t: Deezer.Track, owned: Song?) =
+    m.menu(owned ?: com.musicflow.play.online.RemoteTrack(t.title, t.artist, t.album, t.durationSec, t.cover, t.toOnline().id).asSong())
+
+/**
+ * Plays [list] from [t] on: the songs on the phone from the phone, the others from the internet (GitHub version; the
+ * Play version keeps only the ones on the phone). The next songs are looked for before their turn (PlaybackService).
+ */
+internal fun playWebList(m: AppModel, list: List<Deezer.Track>, t: Deezer.Track, lib: List<Song>) {
+    val songs = list.distinctBy { it.id }.mapNotNull { x ->
+        (inLibrary(lib, x) ?: if (Online.supported) com.musicflow.play.online.RemoteTrack.of(x.toOnline()).asSong() else null)?.let { x.id to it }
+    }
+    if (songs.isEmpty()) return
+    val at = songs.indexOfFirst { it.first == t.id }.coerceAtLeast(0)
+    if (com.musicflow.play.online.Remote.isRemote(songs[at].second.uri)) m.say("Loading “${t.title}”…")
+    Td.player.play(songs.map { it.second }, at)
 }
 
 @Composable
@@ -451,7 +471,7 @@ fun WebArtistScreen(m: AppModel, r: Route.WebArtist) {
         if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this artist. $error") }
         if (top.isNotEmpty()) {
             item { Section("Popular songs") }
-            items(top.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = top.indexOf(t) + 1) }
+            items(top.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = top.indexOf(t) + 1, list = top) }
         }
         if (albums.isNotEmpty()) {
             item { Section("Albums and singles") }
@@ -504,7 +524,7 @@ fun WebAlbumScreen(m: AppModel, r: Route.WebAlbum) {
             }
         }
         if (error.isNotEmpty()) item { Empty(Ic.wave, "Could not load this album. $error") }
-        a?.let { al -> items(al.tracks.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo) } }
+        a?.let { al -> items(al.tracks.distinctBy { it.id }, key = { "t:" + it.id }) { t -> WebTrackRow(m, t, lib.songs, rank = t.trackNo, list = al.tracks) } }
         item { Spacer(Modifier.height(10.dp)) }
     }
 }
