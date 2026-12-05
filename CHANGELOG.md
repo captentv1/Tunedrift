@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.15.1.0 — 2026-12-05 (Android)
+
+- **Explorer → page d'un artiste : nouveau bouton « Play the albums »**. Il lance tous ses albums l'un après l'autre
+  (du plus récent au plus ancien), dans la file d'attente. Les morceaux déjà sur le téléphone jouent depuis le téléphone.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.15.0.0 — 2026-12-05 (Android)
 
 - **Nouvel onglet iRadio**, à côté d'Explore : plus de 50 000 radios gratuites du monde entier, en direct (musique,

@@ -432,6 +432,25 @@ internal fun playWebList(m: AppModel, list: List<Deezer.Track>, t: Deezer.Track,
     Td.player.play(songs.map { it.second }, at)
 }
 
+/**
+ * Plays every album of an artist found online (newest first, each in its order), in the queue: the songs on the phone
+ * from the phone, the others from the internet. Singles only when the artist has no album.
+ */
+internal fun playArtistAlbums(m: AppModel, name: String, albums: List<Deezer.Album>, lib: List<Song>) {
+    val chosen = albums.distinctBy { it.id }.filter { it.type == "album" || it.type == "ep" }.ifEmpty { albums.distinctBy { it.id } }.take(20)
+    if (chosen.isEmpty()) { m.say("No album of $name found online."); return }
+    m.say("Loading the albums of $name…")
+    m.scope.launch {
+        val tracks = coroutineScope {
+            chosen.map { al -> async { try { WebCache.get("album:${al.id}") { Deezer.album(al.id) }.tracks } catch (e: Exception) { emptyList() } } }.awaitAll().flatten()
+        }
+        if (tracks.isEmpty()) { m.say("The albums of $name could not be loaded."); return@launch }
+        Preview.stop()
+        playWebList(m, tracks, tracks.first(), lib)
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun WebArtistScreen(m: AppModel, r: Route.WebArtist) {
     val look = LocalTd.current
@@ -461,8 +480,10 @@ fun WebArtistScreen(m: AppModel, r: Route.WebArtist) {
             }
         }
         if (a != null) item {
-            Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val on = remember(followedSet) { Follow.isOn(a.id) }
+                // Their albums, one after the other, in the queue.
+                if (albums.isNotEmpty() && (Online.supported || mine != null)) Btn("Play the albums", { playArtistAlbums(m, a.name, albums, lib.songs) }, icon = Ic.album, kind = BtnKind.Primary)
                 Btn(if (on) "Following" else "Follow", { Follow.toggle(a); m.say(if (on) "You no longer follow ${a.name}" else "You follow ${a.name}: their new releases show in Explore") },
                     icon = if (on) Ic.check else Ic.plus, kind = if (on) BtnKind.Normal else BtnKind.Primary)
                 if (mine != null) Btn("On your phone · ${mine.songs.size}", { m.go(Route.Artist(mine.key)) }, icon = Ic.library)
