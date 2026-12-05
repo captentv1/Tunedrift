@@ -93,6 +93,8 @@ class AppModel(val scope: CoroutineScope) {
     var importBackup: () -> Unit = {}
     /** A link shared to Tunedrift (a playlist, an album): the import screen opens its preview. */
     var sharedLink by mutableStateOf<String?>(null)
+    /** Opens Spotify's sign-in from outside the Import screen (the "spotify-login" route). */
+    var spotifyLogin by mutableStateOf(false)
     /** Songs being sent to a friend (QR code over Wi-Fi), with the name of the list. */
     var sendSongs by mutableStateOf<Pair<String, List<Song>>?>(null)
     /** Party mode: the same window as "send to a friend", the friends add songs to the queue. */

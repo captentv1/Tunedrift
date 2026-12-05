@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -28,7 +29,9 @@ import kotlin.coroutines.resume
 /**
  * Spotify with the person's own account, without any developer key (GitHub version only).
  *
- * - Sign-in: Spotify's own page in the app (SpotifyLogin in the Import screen). Its session cookie stays in the app.
+ * - Sign-in, first way: Spotify's own page in the phone's browser (Chrome), as Spotify's computer app does it
+ *   ([browserLogin]). The browser comes back to the app with a key that the app keeps; nothing is shown in the app.
+ * - Sign-in, other way: Spotify's own page in the app (SpotifyLogin in the Import screen). Its session cookie stays in the app.
  * - A hidden page of Spotify's web player then opens with that session. The web player asks Spotify's servers
  *   with an access token of the person: it is read from those requests, and the playlists and their songs are
  *   listed with it (Spotify's Web API).
@@ -53,7 +56,10 @@ object SpotifyAccount {
     @Volatile private var bearer = ""
     @Volatile private var tokenAt = 0L
 
-    fun connected(): Boolean = (CookieManager.getInstance().getCookie(WEB) ?: "").split(';').any { it.trim().startsWith("sp_dc=") }
+    fun connected(): Boolean = hasBrowserKey() || hasCookie()
+
+    /** Signed in with the page inside the app (its session cookie): the hidden web player can be used. */
+    private fun hasCookie() = (CookieManager.getInstance().getCookie(WEB) ?: "").split(';').any { it.trim().startsWith("sp_dc=") }
 
     fun signedIn() { bearer = ""; tokenAt = 0L; CookieManager.getInstance().flush() }
 
@@ -68,8 +74,140 @@ object SpotifyAccount {
         }
         cm.flush()
         bearer = ""; tokenAt = 0L
-        Td.prefs.sp.edit().remove("sp_lists_cache").apply()
+        Td.prefs.sp.edit().remove("sp_lists_cache").remove(K_REFRESH).remove(K_ACCESS).remove(K_EXPIRES).apply()
         main.launch { releaseBot() }
+    }
+
+    // ---------------------------------------------------------------- sign-in in the phone's browser
+
+    /**
+     * Spotify's computer app's public id (no secret: it is the one every Spotify computer app shows): Spotify's sign-in
+     * page then accepts to send its answer back to this phone itself (127.0.0.1), as for the computer app.
+     */
+    private const val APP_ID = "65b708073fc0480ea92a077233ca87bd"
+    private const val SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public " +
+        "user-library-read user-library-modify user-read-private user-read-email user-top-read user-follow-read user-read-recently-played"
+    private const val K_REFRESH = "sp_oauth_refresh"
+    private const val K_ACCESS = "sp_oauth_access"
+    private const val K_EXPIRES = "sp_oauth_expires"
+    private val keyLock = Mutex()
+
+    private fun hasBrowserKey() = Td.prefs.sp.getString(K_REFRESH, "").orEmpty().isNotEmpty()
+
+    private fun b64(b: ByteArray) = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+
+    private fun keep(o: JSONObject) {
+        val access = o.optString("access_token")
+        if (access.isEmpty()) throw Exception(o.optString("error_description").ifEmpty { o.optString("error").ifEmpty { "Spotify gave no key" } })
+        val e = Td.prefs.sp.edit().putString(K_ACCESS, access)
+            .putLong(K_EXPIRES, System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000L)
+        o.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { e.putString(K_REFRESH, it) }
+        e.commit()
+    }
+
+    private fun tokenCall(form: Map<String, String>): Pair<Int, JSONObject> {
+        val b = okhttp3.FormBody.Builder()
+        form.forEach { (k, v) -> b.add(k, v) }
+        val req = okhttp3.Request.Builder().url("https://accounts.spotify.com/api/token").post(b.build()).build()
+        Online.http.newCall(req).execute().use { r ->
+            val body = r.body?.string().orEmpty()
+            return r.code to (try { JSONObject(body) } catch (e: Exception) { JSONObject() })
+        }
+    }
+
+    /** The access key from the browser sign-in, renewed when it is old ("" when Spotify no longer accepts it). */
+    private suspend fun browserToken(): String = keyLock.withLock {
+        withContext(Dispatchers.IO) {
+            val sp = Td.prefs.sp
+            val access = sp.getString(K_ACCESS, "").orEmpty()
+            if (access.isNotEmpty() && System.currentTimeMillis() < sp.getLong(K_EXPIRES, 0) - 60_000) return@withContext access
+            val refresh = sp.getString(K_REFRESH, "").orEmpty()
+            if (refresh.isEmpty()) return@withContext ""
+            try {
+                val (code, o) = tokenCall(mapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to APP_ID))
+                if (code == 400 || code == 401) {  // signed out elsewhere, or the password changed: sign in again
+                    sp.edit().remove(K_REFRESH).remove(K_ACCESS).remove(K_EXPIRES).apply(); return@withContext ""
+                }
+                keep(o)
+                sp.getString(K_ACCESS, "").orEmpty()
+            } catch (e: Exception) { "" }
+        }
+    }
+
+    /**
+     * Opens Spotify's sign-in page in the phone's browser (Chrome) and waits for it to come back (10 minutes at most).
+     * Spotify's page sends its answer to this phone (http://127.0.0.1:<port>/login), where the app listens.
+     * Returns null when signed in, or what went wrong.
+     */
+    suspend fun browserLogin(ctx: android.content.Context): String? = withContext(Dispatchers.IO) {
+        val rnd = java.security.SecureRandom()
+        val verifier = b64(ByteArray(64).also { rnd.nextBytes(it) })
+        val challenge = b64(java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
+        val state = b64(ByteArray(16).also { rnd.nextBytes(it) })
+        java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 1000
+            val redirect = "http://127.0.0.1:${server.localPort}/login"
+            val url = android.net.Uri.parse("https://accounts.spotify.com/authorize").buildUpon()
+                .appendQueryParameter("response_type", "code").appendQueryParameter("client_id", APP_ID)
+                .appendQueryParameter("redirect_uri", redirect).appendQueryParameter("scope", SCOPES)
+                .appendQueryParameter("code_challenge_method", "S256").appendQueryParameter("code_challenge", challenge)
+                .appendQueryParameter("state", state).build()
+            withContext(Dispatchers.Main) {
+                // A browser tab over the app (Chrome's "custom tab"): closing it comes back here.
+                val i = android.content.Intent(android.content.Intent.ACTION_VIEW, url)
+                i.putExtras(android.os.Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+                i.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xFF121212.toInt())
+                if (ctx !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+            }
+            val end = System.currentTimeMillis() + 10 * 60 * 1000L
+            while (System.currentTimeMillis() < end) {
+                ensureActive()
+                val sock = try { server.accept() } catch (e: java.net.SocketTimeoutException) { continue }
+                sock.use { c ->
+                    c.soTimeout = 5000
+                    val line = try { c.getInputStream().bufferedReader().readLine().orEmpty() } catch (e: Exception) { "" }
+                    val path = line.split(' ').getOrNull(1).orEmpty()
+                    val q = android.net.Uri.parse("http://127.0.0.1$path")
+                    if (q.path != "/login" || (q.getQueryParameter("state") != state && q.getQueryParameter("error") == null)) {
+                        answer(c, 404, "Not found", false); return@use
+                    }
+                    val error = q.getQueryParameter("error")
+                    val code = q.getQueryParameter("code").orEmpty()
+                    val result: String? = if (error != null) (if (error == "access_denied") "Sign-in cancelled." else "Spotify said: $error")
+                    else try {
+                        val (status, o) = tokenCall(mapOf("grant_type" to "authorization_code", "code" to code, "redirect_uri" to redirect,
+                            "client_id" to APP_ID, "code_verifier" to verifier))
+                        if (status != 200) throw Exception(o.optString("error_description").ifEmpty { "error $status" })
+                        keep(o)
+                        bearer = ""; tokenAt = 0L
+                        null
+                    } catch (e: Exception) { "Spotify did not finish the sign-in: ${e.message}" }
+                    answer(c, 200, if (result == null) "Spotify is connected" else result, result == null)
+                    return@withContext result
+                }
+            }
+            "Spotify's page did not come back. Try again."
+        }
+    }
+
+    /** The small page the browser shows at the end: back to Tunedrift by itself (or with its button). */
+    private fun answer(c: java.net.Socket, code: Int, text: String, ok: Boolean) {
+        val safe = text.replace("&", "&amp;").replace("<", "&lt;")
+        val html = "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>" +
+            "<title>Tunedrift</title></head><body style='background:#121212;color:#fff;font-family:sans-serif;text-align:center;padding:48px 20px'>" +
+            "<h2>${if (ok) "&#10003; " else ""}$safe</h2><p style='color:#b3b3b3'>${if (ok) "You can go back to Tunedrift." else "Go back to Tunedrift and try again."}</p>" +
+            "<p><a href='tunedrift://spotify' style='display:inline-block;background:#1ed760;color:#000;padding:14px 28px;border-radius:28px;" +
+            "text-decoration:none;font-weight:bold'>Back to Tunedrift</a></p>" +
+            "<script>setTimeout(function(){location.href='tunedrift://spotify'},400)</script></body></html>"
+        val bytes = html.toByteArray(Charsets.UTF_8)
+        try {
+            c.getOutputStream().apply {
+                write(("HTTP/1.1 $code OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\n" +
+                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                write(bytes); flush()
+            }
+        } catch (e: Exception) { }
     }
 
     // ---------------------------------------------------------------- hidden web player
@@ -141,6 +279,8 @@ object SpotifyAccount {
     /** The person's access token, as the web player uses it ("" if not signed in). */
     private suspend fun token(timeoutMs: Long = 25_000): String {
         if (!connected()) return ""
+        if (hasBrowserKey()) browserToken().let { if (it.isNotEmpty()) return it }
+        if (!hasCookie()) return ""
         if (bearer.isNotEmpty() && System.currentTimeMillis() - tokenAt < TOKEN_AGE_MS) return bearer
         bearer = ""
         load("$WEB/collection/tracks")
@@ -336,7 +476,7 @@ object SpotifyAccount {
                 SpList(p.optString("id"), p.optString("name").ifEmpty { "Playlist" }, total,
                     p.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty())
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) { if (!hasCookie()) throw Exception(e.message ?: "Spotify did not answer.") }
         // The Web API refused: the library is read from the web player's page.
         load("$WEB/")
         var last = JSONArray(); var same = 0; var lastCount = -1
@@ -371,7 +511,7 @@ object SpotifyAccount {
                 val songs = rows.mapNotNull { track(it.optJSONObject("track") ?: it.optJSONObject("item")) }
                 if (songs.isNotEmpty()) return@withLock ImportPreview(name, source, songs, cover)
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) { if (!hasCookie()) throw Exception(e.message ?: "Spotify did not answer.") }
         // Read from the web player's page, scrolled to the end.
         load(WEB + if (pid == "liked") "/collection/tracks" else "/playlist/$pid")
         delay(2000)

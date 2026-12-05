@@ -80,6 +80,9 @@ fun ImportScreen(m: AppModel) {
     var spBusy by remember { mutableStateOf(false) }
     var spError by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf(false) }
+    var spWaiting by remember { mutableStateOf(false) }
+    var spJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    androidx.compose.runtime.LaunchedEffect(m.spotifyLogin) { if (m.spotifyLogin) { m.spotifyLogin = false; if (!spConnected) login = true } }
     var ytConnected by remember { mutableStateOf(com.musicflow.play.online.YouTubeAccount.connected()) }
     var ytLogin by remember { mutableStateOf(false) }
     var pcLink by remember { mutableStateOf(Td.prefs.pcLink.value) }
@@ -294,7 +297,26 @@ fun ImportScreen(m: AppModel) {
                 if (!spConnected) {
                     Txt("Sign in once to import your own playlists and Liked Songs, private ones included.", Type.t2, look.muted, maxLines = 3)
                     Spacer(Modifier.height(10.dp))
-                    Btn("Connect Spotify", { login = true }, icon = Ic.person, kind = BtnKind.Primary)
+                    Btn("Connect Spotify", { spJob?.cancel(); spWaiting = false; login = true }, icon = Ic.person, kind = BtnKind.Primary)
+                    Spacer(Modifier.height(8.dp))
+                    // The other way: Spotify's page in the phone's browser (Chrome), which the app gets the answer from by
+                    // itself. Useful when the page inside the app refuses (Google sign-in, for example).
+                    Btn(if (spWaiting) "Waiting for Spotify…" else "Sign in with Chrome instead", {
+                        spWaiting = true; spError = null
+                        spJob = scope.launch {
+                            val err = try { SpotifyAccount.browserLogin(ctx) } catch (e: Exception) { e.message ?: "Spotify did not answer" }
+                            spWaiting = false
+                            if (err == null) { spConnected = true; SpotifyAccount.signedIn(); m.say("Spotify is connected"); spRead() }
+                            else if (err != "Sign-in cancelled.") spError = err
+                        }
+                    }, icon = Ic.refresh, enabled = !spWaiting)
+                    if (spWaiting) {
+                        Spacer(Modifier.height(8.dp))
+                        Txt("Sign in on Spotify's page in your browser. Tunedrift comes back by itself.", Type.t2, look.muted, maxLines = 3)
+                        Spacer(Modifier.height(6.dp))
+                        Btn("Cancel", { spJob?.cancel(); spWaiting = false }, icon = Ic.close)
+                    }
+                    if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Btn(if (spBusy) "Reading…" else if (spLists == null) "Show my playlists" else "Refresh", { spRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !spBusy)
@@ -532,6 +554,12 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
     // Over the whole screen (above the player bar and the tabs), so the page's buttons are never hidden.
     androidx.compose.ui.window.Dialog(onDismissRequest = { onDone(false) },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    // The window over the screen is as tall as the screen. Left to its own size, it gave the page no height at all:
+    // the page was there (its text, its buttons) but 0 pixels tall, so the window stayed black.
+    val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    androidx.compose.runtime.SideEffect {
+        dialogWindow?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+    }
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(title, Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
@@ -567,9 +595,10 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
             }, icon = Ic.refresh)
         }
         if (jsError.isNotEmpty()) Txt(jsError, Type.t2, androidx.compose.ui.graphics.Color(0xFF8A8A8A), Modifier.padding(horizontal = 18.dp), maxLines = 4)
-        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx ->
             android.webkit.WebView(ctx).apply {
                 web = this
+                layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(android.graphics.Color.WHITE)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -588,6 +617,7 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                 } catch (e: Throwable) { }
                 webChromeClient = object : android.webkit.WebChromeClient() {
                     override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                        if (msg != null) android.util.Log.i("TdWebLogin", "console ${msg.messageLevel()}: ${msg.message().take(300)} (${msg.sourceId().takeLast(80)}:${msg.lineNumber()})")
                         if (msg?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
                             val line = msg.message().take(120)
                             if (!jsError.contains(line)) jsError = (if (jsError.isEmpty()) "Page: " else "$jsError · ") + line
@@ -615,13 +645,27 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
                         return s != "https" && s != "http"
                     }
                     override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) = check(url)
-                    override fun onPageCommitVisible(view: android.webkit.WebView?, url: String?) { loading = false }
+                    override fun onPageCommitVisible(view: android.webkit.WebView?, url: String?) {
+                        loading = false
+                        android.util.Log.i("TdWebLogin", "visible ${url.orEmpty().substringBefore('?').take(120)}")
+                    }
                     override fun onPageStarted(view: android.webkit.WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                         // Older web views without the start script: the same answer, as early as possible.
                         view?.evaluateJavascript(STORAGE_OK, null)
                     }
-                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) { loading = false; check(url) }
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                        loading = false; check(url)
+                        android.util.Log.i("TdWebLogin", "finished ${url.orEmpty().substringBefore('?').take(120)}")
+                        // What the page shows a moment later, in the log: a blank page then says why.
+                        view?.postDelayed({
+                            try { view.evaluateJavascript(PAGE_STATE) { v -> android.util.Log.i("TdWebLogin", "state $v") } } catch (e: Throwable) { }
+                        }, 8000)
+                    }
+                    override fun onReceivedHttpError(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?, errorResponse: android.webkit.WebResourceResponse?) {
+                        android.util.Log.i("TdWebLogin", "http ${errorResponse?.statusCode} ${request?.url?.toString().orEmpty().substringBefore('?').take(120)}")
+                    }
                     override fun onReceivedError(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                        android.util.Log.i("TdWebLogin", "error ${error?.errorCode} ${error?.description} ${request?.url?.toString().orEmpty().substringBefore('?').take(120)}")
                         if (request?.isForMainFrame == true) { loading = false; failed = error?.description?.toString().orEmpty().ifEmpty { "no connection" } }
                     }
                 }
@@ -637,6 +681,12 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
  * web view, refused by Google's sign-in) and the same system and version as what the web view tells sites otherwise
  * (a computer's identity on a phone does not match it, and Google and Spotify then refuse or show a blank page).
  */
+/** What a sign-in page shows (for the log): address, state, size of its content, its first words. */
+private const val PAGE_STATE = """(function(){try{var b=document.body;return JSON.stringify({u:location.href.split('?')[0],rs:document.readyState,
+n:document.getElementsByTagName('*').length,h:b?b.scrollHeight:-1,ih:innerHeight,iw:innerWidth,bg:b?getComputedStyle(b).backgroundColor:'',
+t:b?(b.innerText||'').slice(0,200):'',root:(document.getElementById('__next')||document.getElementById('root')||{innerHTML:''}).innerHTML.length,
+s:document.scripts.length,ua:navigator.userAgent,sa:typeof document.requestStorageAccess,ifr:document.getElementsByTagName('iframe').length});}catch(e){return 'err '+e;}})()"""
+
 /** "May I use my cookies?" always answered yes, as Chrome does for a site opened on its own. */
 private const val STORAGE_OK = """(function(){try{
 var ok=function(){return Promise.resolve();};var yes=function(){return Promise.resolve(true);};
