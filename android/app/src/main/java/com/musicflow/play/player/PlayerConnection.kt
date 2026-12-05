@@ -171,6 +171,16 @@ class PlayerConnection(private val ctx: Context) {
         c.setMediaItem(item); c.prepare(); c.play()
     }
 
+    /** A live radio of iRadio: played by the same player (notification, lock screen, Android Auto). */
+    fun playRadio(s: com.musicflow.play.online.Radios.Station) {
+        if (muted.value) setMuted(false)
+        withPlayer { c ->
+            if (s.favicon.isNotEmpty()) streamCovers[s.url] = s.favicon
+            c.shuffleModeEnabled = false
+            c.setMediaItem(Items.radio(s)); c.prepare(); c.play()
+        }
+    }
+
     fun playNext(songs: List<Song>) = withPlayer { c ->
         if (c.mediaItemCount == 0) { play(songs); return@withPlayer }
         c.addMediaItems(c.currentMediaItemIndex + 1, songs.map { Items.of(it) })

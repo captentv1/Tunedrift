@@ -74,6 +74,9 @@ object AutoLibrary {
                 if (lib.songs.isNotEmpty()) add(action(SHUFFLE_ALL, "Shuffle everything", "${lib.songs.size} songs", AutoArt.icon(ctx, R.drawable.ic_shuffle_on), "Continue"))
                 val later = lists.firstOrNull { it.row.source == com.musicflow.play.data.Repo.LATER && it.entries.isNotEmpty() }
                 if (lib.favorites.isNotEmpty()) add(folder("favorites", "Favorites", count(lib.favorites.size), AutoArt.icon(ctx, R.drawable.ic_w_heart_f), group = "For the road", play = LIST))
+                // iRadio: the favorite radios (and the last ones played), live.
+                val radios = radioList()
+                if (radios.isNotEmpty()) add(folder("radios", "Your radios", if (radios.size == 1) "1 radio" else "${radios.size} radios", radios.firstOrNull { it.favicon.isNotEmpty() }?.let { AutoArt.web(it.favicon) } ?: AutoArt.icon(ctx, R.drawable.ic_auto_mixes), group = "For the road", play = LIST))
                 if (later != null) add(folder("pl:${later.id}", "Listen later", count(later.entries.size), AutoArt.playlist(later.id), group = "For the road", play = LIST))
                 if (lib.recentlyPlayed.isNotEmpty()) add(folder("played", "Played lately", count(lib.recentlyPlayed.size), lib.recentlyPlayed.firstOrNull()?.let { AutoArt.song(it.uri) }, group = "For the road", play = LIST))
                 if (lib.mostPlayed.isNotEmpty()) add(folder("top", "Most played", count(lib.mostPlayed.size), lib.mostPlayed.firstOrNull()?.let { AutoArt.song(it.uri) }, group = "For the road", play = LIST))
@@ -109,6 +112,7 @@ object AutoLibrary {
                 actions(parent, a.songs.size, ctx) + albums + a.songs.take(MAX).map { songItem(it, parent, "Songs") }
             }
             parent == "mixes" -> mixes(ctx, lib)
+            parent == "radios" -> radioList().map { radioItem(it) }
             parent.startsWith("dzg:") -> genreMixes(ctx, AutoArt.unb64(parent.removePrefix("dzg:")))
             // A decade: its styles. A style: the playlists and long mixes found for it (played at once).
             parent.startsWith("era:") -> {
@@ -184,13 +188,17 @@ object AutoLibrary {
     /** Whether this id is one of Auto's (a list, an action, a song in its list), not a plain song. */
     fun isAutoId(id: String) = id.startsWith("c$SEP") || id.startsWith("all$SEP") || id.startsWith("shuf$SEP") || id.startsWith("act:") ||
         id.startsWith("mix:") || id.startsWith("dzmix:") || id.startsWith("eraf:") || id.startsWith("pl:") || id.startsWith("al:") || id.startsWith("ar:") ||
-        id.startsWith("gen:") || id in setOf("favorites", "played", "top", "recent", "songs", "downloaded")
+        id.startsWith("gen:") || id.startsWith("radio:") || id in setOf("favorites", "played", "top", "recent", "songs", "downloaded")
 
     /** The songs to play for what was tapped in Auto. Null: not one of Auto's ids. */
     suspend fun pick(id: String): Pick? {
         val lib = Td.repo.library.value
         fun items(l: List<Song>) = l.take(MAX).map { Items.of(it) }
         return when {
+            id.startsWith("radio:") -> com.musicflow.play.online.Radios.known(AutoArt.unb64(id.removePrefix("radio:")))?.let { st ->
+                com.musicflow.play.online.Radios.played(st)
+                Pick(listOf(radioPlayable(st)))
+            }
             id == SHUFFLE_ALL -> lib.songs.takeIf { it.isNotEmpty() }?.shuffled()?.let { Pick(items(it), 0, 0L, true) }
             id.startsWith("c$SEP") -> {
                 val parts = id.split(SEP)
@@ -210,8 +218,26 @@ object AutoLibrary {
     private fun single(lib: Library, uri: String): MediaItem? =
         lib.byUri[uri]?.let { Items.of(it) } ?: com.musicflow.play.online.Remote.parse(uri)?.let { Items.of(it.asSong()) }
 
+    /** iRadio's radios for Auto: the favorites, then the last ones played. */
+    private fun radioList(): List<com.musicflow.play.online.Radios.Station> {
+        val favs = com.musicflow.play.online.Radios.favorites()
+        return (favs + com.musicflow.play.online.Radios.recent().filter { r -> favs.none { it.url == r.url } }).take(40)
+    }
+
+    private fun radioItem(s: com.musicflow.play.online.Radios.Station): MediaItem =
+        MediaItem.Builder().setMediaId("radio:" + AutoArt.b64(s.id.ifEmpty { s.url })).setMediaMetadata(MediaMetadata.Builder()
+            .setTitle(s.name).setSubtitle(s.line.ifEmpty { null }).setArtist(s.country.ifEmpty { null }).setArtworkUri(AutoArt.web(s.favicon))
+            .setIsPlayable(true).setIsBrowsable(false).setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION).build()).build()
+
+    /** The radio itself for the player, with a cover Auto can show. */
+    private fun radioPlayable(s: com.musicflow.play.online.Radios.Station): MediaItem {
+        val it = Items.radio(s)
+        return it.buildUpon().setMediaMetadata(it.mediaMetadata.buildUpon().setArtworkUri(AutoArt.web(s.favicon)).build()).build()
+    }
+
     /** One item of Auto, by id (Auto asks for it at times). */
     fun item(id: String): MediaItem? {
+        if (id.startsWith("radio:")) return com.musicflow.play.online.Radios.known(AutoArt.unb64(id.removePrefix("radio:")))?.let { radioItem(it) }
         val lib = Td.repo.library.value
         if (id.startsWith("c$SEP")) {
             val parts = id.split(SEP)

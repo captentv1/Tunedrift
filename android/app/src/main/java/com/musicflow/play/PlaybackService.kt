@@ -288,6 +288,8 @@ class PlaybackService : MediaLibraryService() {
     private fun refreshStream(at: Long): Boolean {
         val item = player.currentMediaItem ?: return false
         val id = item.mediaId
+        // A live radio (iRadio) keeps its address: there is no song to look for again.
+        if (Items.isRadio(item)) return false
         if (!isStream(id) || refreshing == id) return false
         val md = item.mediaMetadata
         val title = md.title?.toString().orEmpty()
@@ -445,6 +447,14 @@ class PlaybackService : MediaLibraryService() {
             val name = Td.repo.library.value.byUri[here]?.title ?: com.musicflow.play.online.Remote.parse(here)?.title ?: player.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This song"
             lastProblem.value = "$name: ${error.errorCodeName}" + (error.cause?.message?.let { " (${it.take(100)})" } ?: "")
             android.util.Log.w("Tunedrift", "Playback error on $here at $at ms, stage $stage", error)
+            // A live radio (iRadio): connected again twice (the connection often drops for a moment), then stopped
+            // with the reason, instead of skipping to another song.
+            if (Items.isRadio(player.currentMediaItem)) {
+                val name = player.currentMediaItem?.mediaMetadata?.station?.toString() ?: "This radio"
+                if (stage > 2) { lastProblem.value = "$name can't be reached now"; player.pause(); return }
+                main.postDelayed({ player.seekToDefaultPosition(); player.prepare(); player.play() }, 1500L * stage)
+                return
+            }
             // Played from the internet: most errors mean the address expired. A new one is asked first.
             if (stage <= 2 && refreshStream(at)) return
             // 1st: the same place again with a fresh decoder (most errors don't come back).
@@ -624,7 +634,10 @@ class PlaybackService : MediaLibraryService() {
                     m.localConfiguration != null -> out.add(m)
                     m.requestMetadata.mediaUri != null -> {
                         val u = m.requestMetadata.mediaUri!!
-                        out.add(lib.byUri[u.toString()]?.let { Items.of(it) } ?: m.buildUpon().setUri(u).setMediaId(u.toString()).build())
+                        out.add(lib.byUri[u.toString()]?.let { Items.of(it) } ?: m.buildUpon().setUri(u).setMediaId(u.toString())
+                            // An iRadio radio in HLS: its kind is said again (it is lost on the way from the screens).
+                            .apply { if (m.mediaMetadata.extras?.getBoolean(com.musicflow.play.online.Radios.EXTRA_HLS) == true) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }
+                            .build())
                     }
                     !q.isNullOrBlank() -> out.addAll(lib.search(q).take(100).map { Items.of(it) })
                     else -> itemOf(lib, m.mediaId)?.let { out.add(it) }

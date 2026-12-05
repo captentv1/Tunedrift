@@ -437,6 +437,8 @@ private fun streamSong(uri: String): Song? {
             r.durationSec * 1000L, "", "", 0, 0, false, 0, 0, 0)
     }
     if (!uri.startsWith("http")) return null
+    // A live radio (iRadio): no lyrics for the name of the station.
+    if (com.musicflow.play.player.Items.isRadio(Td.player.currentItem()?.takeIf { it.mediaId == uri })) return null
     val md = Td.player.currentItem()?.takeIf { it.mediaId == uri }?.mediaMetadata
     val title = md?.title?.toString()?.ifEmpty { null } ?: com.musicflow.play.PlaybackService.title.ifEmpty { return null }
     val artist = md?.artist?.toString() ?: com.musicflow.play.PlaybackService.artist

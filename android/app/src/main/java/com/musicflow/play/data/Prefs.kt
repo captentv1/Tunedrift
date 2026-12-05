@@ -208,6 +208,14 @@ class Prefs(ctx: Context) {
     /** Artists followed online: "id\tname\tpicture". */
     val followed = Pref("followed_artists", emptySet<String>())
 
+    // iRadio
+    /** Favorite radios (JSON list, see Radios.Station). */
+    val radioFavorites = Pref("radio_favorites", "")
+    /** The last radios played, newest first. */
+    val radioRecent = Pref("radio_recent", "")
+    /** The country chosen in iRadio ("" all the world, "auto" the phone's country the first time). */
+    val radioCountry = Pref("radio_country", "auto")
+
     // State
     val lastQueue = Pref("last_queue", "")
     val lastIndex = Pref("last_index", 0)

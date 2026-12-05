@@ -148,6 +148,8 @@ dependencies {
     implementation 'androidx.compose.material3:material3'
 
     implementation "androidx.media3:media3-exoplayer:${rootProject.ext.media3_version}"
+    // iRadio: radios that stream in HLS (.m3u8).
+    implementation "androidx.media3:media3-exoplayer-hls:${rootProject.ext.media3_version}"
     implementation "androidx.media3:media3-session:${rootProject.ext.media3_version}"
     implementation "androidx.media3:media3-common:${rootProject.ext.media3_version}"
     // Chromecast and Google Cast TVs (hidden on phones without Google Play services).

@@ -1,0 +1,174 @@
+package com.musicflow.play.online
+
+import com.musicflow.play.Td
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+/**
+ * iRadio: the radios of the whole world, from Radio Browser (radio-browser.info), a free and open directory of more
+ * than 50 000 stations. No account and no key: the app asks the directory, then plays the radio's own stream with
+ * the usual player (notification, lock screen, Android Auto).
+ */
+object Radios {
+    data class Station(
+        val id: String,
+        val name: String,
+        val url: String,
+        val favicon: String = "",
+        val country: String = "",
+        val countryCode: String = "",
+        val tags: String = "",
+        val codec: String = "",
+        val bitrate: Int = 0,
+        val hls: Boolean = false,
+        val homepage: String = "",
+    ) {
+        /** "France · jazz, smooth · 128 kbps" */
+        val line: String get() = listOf(
+            country,
+            tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(2).joinToString(", "),
+            if (bitrate > 0) "$bitrate kbps" else codec,
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+
+        fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("url", url).put("favicon", favicon)
+            .put("country", country).put("cc", countryCode).put("tags", tags).put("codec", codec).put("bitrate", bitrate)
+            .put("hls", hls).put("home", homepage)
+
+        companion object {
+            fun of(o: JSONObject) = Station(
+                o.optString("id"), o.optString("name"), o.optString("url"), o.optString("favicon"), o.optString("country"),
+                o.optString("cc"), o.optString("tags"), o.optString("codec"), o.optInt("bitrate"), o.optBoolean("hls"), o.optString("home"),
+            )
+        }
+    }
+
+    data class Country(val code: String, val name: String, val count: Int)
+
+    /** Extras of the player's item: it is a live radio (no new address to ask, no lyrics, not kept in the queue). */
+    const val EXTRA_RADIO = "td_radio"
+    const val EXTRA_HLS = "td_hls"
+
+    /** Styles offered as chips (the directory's own tags). */
+    val STYLES = listOf(
+        "pop", "rock", "news", "jazz", "classical", "dance", "hiphop", "rnb", "electronic", "chillout",
+        "talk", "oldies", "80s", "90s", "country", "reggae", "latin", "arabic", "african", "lounge", "metal", "soul",
+    )
+
+    // ---- The directory ----
+
+    /** Its servers (any of them answers the same); the first one that works is kept. */
+    private val fallback = listOf("de1", "de2", "nl1", "fi1", "at1").map { "https://$it.api.radio-browser.info" }
+    @Volatile private var servers: List<String>? = null
+    @Volatile private var good: String? = null
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun fetch(url: String): String =
+        Online.http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift/${com.musicflow.play.BuildConfig.VERSION_NAME}").build()).execute().use { r ->
+            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+            r.body!!.string()
+        }
+
+    private fun serverList(): List<String> {
+        servers?.let { return it }
+        val found = try {
+            val a = JSONArray(fetch("https://all.api.radio-browser.info/json/servers"))
+            (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.takeIf { n -> n.endsWith("radio-browser.info") } }
+                .distinct().shuffled().map { "https://$it" }
+        } catch (e: Exception) { emptyList() }
+        return (found + fallback.shuffled()).distinct().also { servers = it }
+    }
+
+    /** Asks the directory (another server when one does not answer). */
+    private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
+        var last: Exception? = null
+        val order = listOfNotNull(good) + serverList().filter { it != good }
+        for (s in order.take(4)) {
+            try { return@withContext fetch(s + path).also { good = s } } catch (e: Exception) { last = e; if (good == s) good = null }
+        }
+        throw java.io.IOException("The radio directory can't be reached now. Check the internet connection.", last)
+    }
+
+    private fun stations(text: String): List<Station> {
+        val a = JSONArray(text)
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            val url = o.optString("url_resolved").ifBlank { o.optString("url") }
+            if (url.isBlank() || o.optInt("lastcheckok", 1) == 0) return@mapNotNull null
+            Station(
+                o.optString("stationuuid"), o.optString("name").trim().ifEmpty { "Radio" }, url.trim(),
+                o.optString("favicon").trim().takeIf { it.startsWith("http") }.orEmpty(),
+                o.optString("country"), o.optString("countrycode").uppercase(), o.optString("tags"),
+                o.optString("codec"), o.optInt("bitrate"), o.optInt("hls") == 1, o.optString("homepage"),
+            )
+        }.distinctBy { it.name.lowercase() + "|" + it.countryCode }
+    }
+
+    /**
+     * Radios by name (or city, or style when nothing matches the name), in a country and a style, the most listened
+     * first. Everything empty: the most listened radios of the world.
+     */
+    suspend fun search(words: String = "", country: String = "", style: String = "", limit: Int = 80): List<Station> {
+        val q = words.trim()
+        fun path(byTag: Boolean) = buildString {
+            append("/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=$limit")
+            if (q.isNotEmpty()) append(if (byTag) "&tag=${enc(q.lowercase())}" else "&name=${enc(q)}")
+            if (country.isNotEmpty()) append("&countrycode=${enc(country)}")
+            if (style.isNotEmpty()) append("&tag=${enc(style)}")
+        }
+        val found = stations(get(path(false)))
+        if (found.isNotEmpty() || q.isEmpty() || style.isNotEmpty()) return found
+        return stations(get(path(true)))
+    }
+
+    /** Countries with radios, the ones with the most first. */
+    suspend fun countries(): List<Country> {
+        val a = JSONArray(get("/json/countries?order=stationcount&reverse=true&hidebroken=true"))
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            val code = o.optString("iso_3166_1").uppercase()
+            if (code.length != 2 || o.optInt("stationcount") < 3) null
+            else Country(code, java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).ifBlank { o.optString("name") }, o.optInt("stationcount"))
+        }.distinctBy { it.code }
+    }
+
+    /** Tells the directory a radio was played (it is how the most listened are known). Never blocks the sound. */
+    suspend fun counted(s: Station) {
+        if (s.id.isEmpty()) return
+        try { get("/json/url/${enc(s.id)}") } catch (e: Exception) { }
+    }
+
+    // ---- Favorites and the last ones played (kept in the settings: they survive updates and go in the backup) ----
+
+    private fun read(text: String): List<Station> = try {
+        val a = JSONArray(text.ifBlank { "[]" })
+        (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Station::of) }.filter { it.url.isNotBlank() }
+    } catch (e: Exception) { emptyList() }
+
+    private fun write(list: List<Station>): String = JSONArray().apply { list.forEach { put(it.json()) } }.toString()
+
+    fun favorites(text: String = Td.prefs.radioFavorites.value): List<Station> = read(text)
+    fun recent(text: String = Td.prefs.radioRecent.value): List<Station> = read(text)
+
+    fun isFavorite(s: Station, list: List<Station> = favorites()) = list.any { same(it, s) }
+
+    private fun same(a: Station, b: Station) = (a.id.isNotEmpty() && a.id == b.id) || a.url == b.url
+
+    /** Adds or removes a favorite radio; true when it is now a favorite. */
+    fun toggleFavorite(s: Station): Boolean {
+        val list = favorites()
+        val on = list.none { same(it, s) }
+        Td.prefs.radioFavorites.value = write(if (on) list + s else list.filterNot { same(it, s) })
+        return on
+    }
+
+    fun played(s: Station) {
+        Td.prefs.radioRecent.value = write((listOf(s) + recent().filterNot { same(it, s) }).take(15))
+    }
+
+    /** A favorite or a recent radio by its id (for Android Auto). */
+    fun known(id: String): Station? = (favorites() + recent()).firstOrNull { it.id == id || it.url == id }
+}
