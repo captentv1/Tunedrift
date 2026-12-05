@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.14.7.0 — 2026-12-05 (Android)
+
+- **Explorer : la suite se met dans la file d'attente**, comme dans tes téléchargements. Quand tu lances un morceau
+  sur la page d'un artiste, d'un album, d'une playlist, dans « Popular songs », « Discover » ou une recherche en ligne,
+  les morceaux suivants de la liste jouent ensuite tout seuls. Ceux déjà sur le téléphone jouent depuis le téléphone.
+- **Morceau suivant préparé à l'avance** : l'appli cherche les 2 prochains morceaux en ligne pendant que le morceau
+  actuel joue, pour qu'ils démarrent sans attente.
+- **Bouton ⋮ visible sur chaque morceau en ligne** (Explorer et recherche en ligne) : ajouter à une playlist, à la
+  file, paroles, favori… Plus besoin d'appui long.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.14.6.0 — 2026-12-04 (Android)
 
 - **Le menu ⋮ marche pour les morceaux en ligne** (pas encore téléchargés) : dans le lecteur, la file d'attente, les
