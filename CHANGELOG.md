@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.15.2.1 — 2026-12-05 (Android)
+
+- **Connexion Spotify réparée** : la fenêtre restait noire parce que la page Spotify y avait 0 pixel de haut. La page
+  était bien là, mais invisible. Elle prend maintenant tout l'écran (vérifié sur deux téléphones de test, Android 12 et 15).
+  Même correction pour la connexion YouTube.
+- **Nouveau second choix « Sign in with Chrome instead »** (Import → Your Spotify account) : la page Spotify s'ouvre
+  dans Chrome, puis Tunedrift revient tout seul, connecté. Utile si la connexion avec Google refuse dans l'appli.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.15.2.0 — 2026-12-05 (Android)
 
 - **Lecteur en mode radio** : pendant une radio, les onglets Lyrics et Up next, la barre de temps, les boutons
