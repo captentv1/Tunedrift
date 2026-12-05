@@ -265,6 +265,11 @@ class MainActivity : ComponentActivity() {
         i.getLongExtra(EXTRA_ALBUM, 0L).takeIf { it > 0 }?.let { m.tab(Route.Explore); m.go(Route.WebAlbum(it)) }
         i.removeExtra(EXTRA_ALBUM)
         // Songs sent by a friend: tunedrift://receive?l=<the friend's link> (the page of the QR code).
+        // Back from Spotify's sign-in page in the browser (tunedrift://spotify): the Import screen, where the account shows.
+        if (i.action == Intent.ACTION_VIEW && i.data?.scheme == "tunedrift" && i.data?.host == "spotify") {
+            if (Online.supported) m.tab(Route.Import)
+            i.data = null
+        }
         if (i.action == Intent.ACTION_VIEW && i.data?.scheme == "tunedrift") {
             val l = i.data?.getQueryParameter("l").orEmpty()
             if (!Online.supported) m.say("Receiving is in the GitHub version: use the download links of the page.")

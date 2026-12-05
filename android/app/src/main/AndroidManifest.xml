@@ -64,6 +64,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="tunedrift" android:host="receive" />
+                <!-- Back from Spotify's sign-in page in the browser. -->
+                <data android:scheme="tunedrift" android:host="spotify" />
             </intent-filter>
             <!-- Voice assistant: "play … on Tunedrift". -->
             <intent-filter>

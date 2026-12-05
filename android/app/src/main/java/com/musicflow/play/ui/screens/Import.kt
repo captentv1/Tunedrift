@@ -80,6 +80,8 @@ fun ImportScreen(m: AppModel) {
     var spBusy by remember { mutableStateOf(false) }
     var spError by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf(false) }
+    var spWaiting by remember { mutableStateOf(false) }
+    var spJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     androidx.compose.runtime.LaunchedEffect(m.spotifyLogin) { if (m.spotifyLogin) { m.spotifyLogin = false; if (!spConnected) login = true } }
     var ytConnected by remember { mutableStateOf(com.musicflow.play.online.YouTubeAccount.connected()) }
     var ytLogin by remember { mutableStateOf(false) }
@@ -295,7 +297,26 @@ fun ImportScreen(m: AppModel) {
                 if (!spConnected) {
                     Txt("Sign in once to import your own playlists and Liked Songs, private ones included.", Type.t2, look.muted, maxLines = 3)
                     Spacer(Modifier.height(10.dp))
-                    Btn("Connect Spotify", { login = true }, icon = Ic.person, kind = BtnKind.Primary)
+                    Btn(if (spWaiting) "Waiting for Spotify…" else "Connect Spotify", {
+                        // Spotify's page in the phone's browser (Chrome), which always shows it; the app gets the
+                        // answer by itself. The page inside the app stays as the other way.
+                        spWaiting = true; spError = null
+                        spJob = scope.launch {
+                            val err = try { SpotifyAccount.browserLogin(ctx) } catch (e: Exception) { e.message ?: "Spotify did not answer" }
+                            spWaiting = false
+                            if (err == null) { spConnected = true; SpotifyAccount.signedIn(); m.say("Spotify is connected"); spRead() }
+                            else if (err != "Sign-in cancelled.") spError = err
+                        }
+                    }, icon = Ic.person, kind = BtnKind.Primary, enabled = !spWaiting)
+                    if (spWaiting) {
+                        Spacer(Modifier.height(8.dp))
+                        Txt("Sign in on Spotify's page in your browser. Tunedrift comes back by itself.", Type.t2, look.muted, maxLines = 3)
+                        Spacer(Modifier.height(6.dp))
+                        Btn("Cancel", { spJob?.cancel(); spWaiting = false }, icon = Ic.close)
+                    }
+                    if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
+                    Spacer(Modifier.height(8.dp))
+                    Btn("Sign in inside the app instead", { spJob?.cancel(); spWaiting = false; login = true }, icon = Ic.refresh)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Btn(if (spBusy) "Reading…" else if (spLists == null) "Show my playlists" else "Refresh", { spRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !spBusy)
