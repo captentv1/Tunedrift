@@ -554,6 +554,12 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
     // Over the whole screen (above the player bar and the tabs), so the page's buttons are never hidden.
     androidx.compose.ui.window.Dialog(onDismissRequest = { onDone(false) },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    // The window over the screen is as tall as the screen. Left to its own size, it gave the page no height at all:
+    // the page was there (its text, its buttons) but 0 pixels tall, so the window stayed black.
+    val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    androidx.compose.runtime.SideEffect {
+        dialogWindow?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+    }
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF121212)).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(title, Type.h2, androidx.compose.ui.graphics.Color.White, Modifier.weight(1f))
@@ -589,9 +595,10 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
             }, icon = Ic.refresh)
         }
         if (jsError.isNotEmpty()) Txt(jsError, Type.t2, androidx.compose.ui.graphics.Color(0xFF8A8A8A), Modifier.padding(horizontal = 18.dp), maxLines = 4)
-        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx ->
             android.webkit.WebView(ctx).apply {
                 web = this
+                layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(android.graphics.Color.WHITE)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -676,7 +683,7 @@ private fun WebLogin(title: String, url: String, ua: String, done: (String) -> B
  */
 /** What a sign-in page shows (for the log): address, state, size of its content, its first words. */
 private const val PAGE_STATE = """(function(){try{var b=document.body;return JSON.stringify({u:location.href.split('?')[0],rs:document.readyState,
-n:document.getElementsByTagName('*').length,h:b?b.scrollHeight:-1,bg:b?getComputedStyle(b).backgroundColor:'',
+n:document.getElementsByTagName('*').length,h:b?b.scrollHeight:-1,ih:innerHeight,iw:innerWidth,bg:b?getComputedStyle(b).backgroundColor:'',
 t:b?(b.innerText||'').slice(0,200):'',root:(document.getElementById('__next')||document.getElementById('root')||{innerHTML:''}).innerHTML.length,
 s:document.scripts.length,ua:navigator.userAgent,sa:typeof document.requestStorageAccess,ifr:document.getElementsByTagName('iframe').length});}catch(e){return 'err '+e;}})()"""
 
