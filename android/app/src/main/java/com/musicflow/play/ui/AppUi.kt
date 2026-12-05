@@ -121,6 +121,11 @@ fun AppUi(m: AppModel) {
     // A song the player could not read: said once, with the reason (it is also in Settings → Playback).
     val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(problem) { if (problem.isNotEmpty()) m.say("Playback problem, skipped past it · $problem") }
+    // A radio of iRadio that could not be played: said simply, once.
+    val radioProblem by com.musicflow.play.PlaybackService.radioProblem.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(radioProblem) {
+        if (radioProblem.isNotEmpty()) { m.say(radioProblem); com.musicflow.play.PlaybackService.radioProblem.value = "" }
+    }
 }
 
 @Composable
@@ -298,7 +303,8 @@ private fun MiniPlayer(m: AppModel, pulse: Pulse) {
             .padding(horizontal = 8.dp),
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Art(song, 46.dp, shape = RoundedCornerShape(12.dp), stream = ps.uri)
+            val radio = song == null && com.musicflow.play.player.Items.isRadio(Td.player.currentItem()?.takeIf { it.mediaId == ps.uri })
+            Art(song, 46.dp, shape = RoundedCornerShape(12.dp), icon = if (radio) Ic.radio else Ic.note, stream = ps.uri)
             Column(Modifier.weight(1f)) {
                 Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { if (ps.uri.isEmpty()) "Nothing playing" else "…" }, Type.t1)
                 Txt(song?.artist ?: com.musicflow.play.PlaybackService.artist.ifEmpty { if (ps.uri.isEmpty()) "Pick a song" else "" }, Type.t2, look.muted, Modifier.padding(top = 2.dp))
@@ -308,7 +314,7 @@ private fun MiniPlayer(m: AppModel, pulse: Pulse) {
                 Modifier.size(46.dp).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
                 contentAlignment = Alignment.Center,
             ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 22.dp) }
-            IconBtn(Ic.next, { Td.player.next() }, plain = true, size = 38.dp)
+            if (!radio) IconBtn(Ic.next, { Td.player.next() }, plain = true, size = 38.dp)
         }
     }
 }

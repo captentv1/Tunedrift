@@ -74,6 +74,8 @@ class PlaybackService : MediaLibraryService() {
         @Volatile var exo: ExoPlayer? = null
         /** The last song that could not be played, and why (shown in the app). */
         val lastProblem = MutableStateFlow("")
+        /** A radio of iRadio that could not be played, said simply (shown once by the app, then emptied). */
+        val radioProblem = MutableStateFlow("")
 
         /** Sleep timer: the time (ms) the music stops, 0 = off; -1 = at the end of the song. */
         val sleepAt = MutableStateFlow(0L)
@@ -415,6 +417,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // A radio chosen again (after it failed): all its addresses are tried again.
+            if (!radioSwapping) { radioOf = ""; radioTry = 0; radioRetried = false }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) errorsInARow = 0
             // A new queue was chosen: its shuffle order is made again (smart shuffle).
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) smartShuffle()
@@ -437,8 +441,19 @@ class PlaybackService : MediaLibraryService() {
         }
         override fun onRepeatModeChanged(repeatMode: Int) { Td.prefs.repeat.value = repeatMode }
 
+        /** A radio that plays: no longer shown as unavailable. */
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val item = player.currentMediaItem
+            if (isPlaying && Items.isRadio(item)) item?.let {
+                radioTry = 0; radioRetried = false
+                com.musicflow.play.online.Radios.markAlive(it.mediaMetadata.extras?.getString(com.musicflow.play.online.Radios.EXTRA_ID).orEmpty(), it.mediaId)
+            }
+        }
+
         /** A file that can't be played (deleted, broken): the next one plays instead of everything stopping. */
         override fun onPlayerError(error: PlaybackException) {
+            // A live radio (iRadio): its other addresses, then a simple message; never another song.
+            player.currentMediaItem?.takeIf { Items.isRadio(it) }?.let { radioError(it, error); return }
             errorsInARow++
             val here = player.currentMediaItem?.mediaId.orEmpty()
             if (here != failing) { failing = here; stage = 0 }
@@ -447,14 +462,6 @@ class PlaybackService : MediaLibraryService() {
             val name = Td.repo.library.value.byUri[here]?.title ?: com.musicflow.play.online.Remote.parse(here)?.title ?: player.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This song"
             lastProblem.value = "$name: ${error.errorCodeName}" + (error.cause?.message?.let { " (${it.take(100)})" } ?: "")
             android.util.Log.w("Tunedrift", "Playback error on $here at $at ms, stage $stage", error)
-            // A live radio (iRadio): connected again twice (the connection often drops for a moment), then stopped
-            // with the reason, instead of skipping to another song.
-            if (Items.isRadio(player.currentMediaItem)) {
-                val name = player.currentMediaItem?.mediaMetadata?.station?.toString() ?: "This radio"
-                if (stage > 2) { lastProblem.value = "$name can't be reached now"; player.pause(); return }
-                main.postDelayed({ player.seekToDefaultPosition(); player.prepare(); player.play() }, 1500L * stage)
-                return
-            }
             // Played from the internet: most errors mean the address expired. A new one is asked first.
             if (stage <= 2 && refreshStream(at)) return
             // 1st: the same place again with a fresh decoder (most errors don't come back).
@@ -474,6 +481,54 @@ class PlaybackService : MediaLibraryService() {
                 player.play()
             }, 300)
         }
+    }
+
+    // ---- iRadio: a radio whose stream does not answer ----
+
+    private var radioOf = ""
+    private var radioTry = 0
+    private var radioRetried = false
+    private var radioSwapping = false
+
+    /**
+     * A connection that dropped for a moment: the same address once more. An address that answers with an error
+     * (gone, refused): the radio's other addresses one after the other. None works: the radio stops, the app says so
+     * simply, and the radio is shown as unavailable for a few days.
+     */
+    private fun radioError(item: MediaItem, error: PlaybackException) {
+        if (item.mediaId != radioOf) { radioOf = item.mediaId; radioTry = 0; radioRetried = false }
+        val ex = item.mediaMetadata.extras
+        val name = item.mediaMetadata.station?.toString()?.ifEmpty { null } ?: item.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This radio"
+        android.util.Log.w("Tunedrift", "Radio error on ${item.localConfiguration?.uri ?: item.mediaId}, try $radioTry", error)
+        val network = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+        if (network && !radioRetried) {
+            radioRetried = true
+            main.postDelayed({ player.seekToDefaultPosition(); player.prepare(); player.play() }, 1500)
+            return
+        }
+        radioRetried = false
+        val addresses = listOf(item.mediaId) + ex?.getStringArrayList(com.musicflow.play.online.Radios.EXTRA_ALTS).orEmpty()
+        radioTry++
+        val next = addresses.getOrNull(radioTry)
+        if (next != null) {
+            val u = android.net.Uri.parse(next)
+            val hls = next.substringBefore('?').endsWith(".m3u8", true)
+            val alt = item.buildUpon().setUri(u).setMimeType(if (hls) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
+                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(u).build()).build()
+            val index = player.currentMediaItemIndex
+            main.post {
+                if (player.currentMediaItem?.mediaId != item.mediaId) return@post
+                radioSwapping = true
+                try { player.replaceMediaItem(index, alt) } finally { radioSwapping = false }
+                player.seekToDefaultPosition(); player.prepare(); player.play()
+            }
+            return
+        }
+        player.pause()
+        com.musicflow.play.online.Radios.markDead(ex?.getString(com.musicflow.play.online.Radios.EXTRA_ID).orEmpty(), item.mediaId)
+        radioProblem.value = "“$name” isn't available right now. Try another radio."
     }
 
     // ---- Smart shuffle ----
