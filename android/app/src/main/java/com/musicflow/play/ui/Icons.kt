@@ -27,8 +27,8 @@ object Ic {
     val pause by lazy { icon("pause", "M7.2 5h1.6A1.2 1.2 0 0 1 10 6.2v11.6A1.2 1.2 0 0 1 8.8 19H7.2A1.2 1.2 0 0 1 6 17.8V6.2A1.2 1.2 0 0 1 7.2 5zm8 0h1.6A1.2 1.2 0 0 1 18 6.2v11.6a1.2 1.2 0 0 1-1.2 1.2h-1.6a1.2 1.2 0 0 1-1.2-1.2V6.2A1.2 1.2 0 0 1 15.2 5z") }
     val next by lazy { icon("next", "M5 6.2v11.6a.9.9 0 0 0 1.4.75L15 12.75a.9.9 0 0 0 0-1.5L6.4 5.45A.9.9 0 0 0 5 6.2zM17 5h2v14h-2z") }
     /** Round arrows of "back 15 s" and "forward 15 s" (the number is written over them). */
-    val back by lazy { icon("back", "M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z") }
-    val ahead by lazy { icon("ahead", "M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z") }
+    val back15 by lazy { icon("back15", "M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z") }
+    val ahead15 by lazy { icon("ahead15", "M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z") }
     val prev by lazy { icon("prev", "M19 6.2v11.6a.9.9 0 0 1-1.4.75L9 12.75a.9.9 0 0 1 0-1.5l8.6-5.8A.9.9 0 0 1 19 6.2zM5 5h2v14H5z") }
     val shuffle by lazy { icon("shuffle", "M17 3l4 4-4 4V8h-2.2c-1 0-1.9.5-2.5 1.3l-5.6 7.9A4.9 4.9 0 0 1 2.7 19H2v-2h.7c1 0 1.9-.5 2.5-1.3l5.6-7.9A4.9 4.9 0 0 1 14.8 6H17V3zM2 5h.7a4.9 4.9 0 0 1 4 2.1l1 1.4-1.2 1.7-1.4-1.9A2.9 2.9 0 0 0 2.7 7H2V5zm15 8l4 4-4 4v-3h-2.2a4.9 4.9 0 0 1-4-2.1l-1-1.4 1.2-1.7 1.4 1.9c.5.8 1.5 1.3 2.4 1.3H17v-3z") }
     val repeat by lazy { icon("repeat", "M17 2l4 4-4 4V7H7a2 2 0 0 0-2 2v3H3V9a4 4 0 0 1 4-4h10V2zM7 22l-4-4 4-4v3h10a2 2 0 0 0 2-2v-3h2v3a4 4 0 0 1-4 4H7v3z") }

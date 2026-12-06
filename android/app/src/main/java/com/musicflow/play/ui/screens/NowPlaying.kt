@@ -292,7 +292,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
                     late -> "-" + fmtTime(behind) + " behind live"
                     else -> "Live"
                 }, Type.t2.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), look.muted, Modifier.weight(1f))
-                if (late) Btn("Back to live", { com.musicflow.play.player.TimeShift.live(); behind = 0 }, icon = Ic.ahead)
+                if (late) Btn("Back to live", { com.musicflow.play.player.TimeShift.live(); behind = 0 }, icon = Ic.ahead15)
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -340,7 +340,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
 private fun Skip15(back: Boolean, onClick: () -> Unit) {
     val look = LocalTd.current
     Box(Modifier.size(52.dp).clip(CircleShape).press(onClick), contentAlignment = Alignment.Center) {
-        Ico(if (back) Ic.back else Ic.ahead, look.ink, 34.dp)
+        Ico(if (back) Ic.back15 else Ic.ahead15, look.ink, 34.dp)
         Txt("15", Type.kicker.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), look.ink, Modifier.padding(top = 5.dp))
     }
 }
