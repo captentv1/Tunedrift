@@ -257,15 +257,31 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { "Nothing playing" }, Type.h2.copy(fontSize = 23.sp), maxLines = 2)
-                // Each artist opens its own page (up to 3: "A feat. B & C").
-                val names = song?.let { com.musicflow.play.data.Library.splitArtists(it.artist).take(3) }.orEmpty()
-                if (song == null || names.size < 2) Txt(listOfNotNull(song?.artist ?: com.musicflow.play.PlaybackService.artist.ifEmpty { null }, song?.album?.takeIf { it.isNotBlank() }).joinToString(" · "), Type.body.copy(fontSize = 15.sp), look.muted,
-                    Modifier.padding(top = 5.dp).clickable { song?.let { m.go(Route.Artist(it.mainArtist.lowercase())) } })
+                // Each artist opens its own page (up to 3: "A feat. B & C"), and the album its own page. A song
+                // played from the internet shows its album too (found online when its address has none).
+                val web = if (song == null && !radio) remember(ps.uri) { streamSong(ps.uri) } else null
+                val shown = song ?: web
+                var found by remember(ps.uri) { mutableStateOf<com.musicflow.play.online.Deezer.Track?>(null) }
+                LaunchedEffect(ps.uri, web?.title) {
+                    if (web != null && web.title.isNotBlank()) found = try {
+                        com.musicflow.play.online.Deezer.searchTracks(web.title, web.artist, (web.durationMs / 1000).toInt()).firstOrNull { it.sure }
+                    } catch (e: Exception) { null }
+                }
+                val album = shown?.album?.takeIf { it.isNotBlank() } ?: found?.album.orEmpty()
+                val names = shown?.let { com.musicflow.play.data.Library.splitArtists(it.artist).take(3) }.orEmpty()
+                val small = Type.body.copy(fontSize = 15.sp)
+                if (shown == null || names.isEmpty()) Txt(com.musicflow.play.PlaybackService.artist, small, look.muted, Modifier.padding(top = 5.dp))
                 else Row(Modifier.padding(top = 5.dp).horizontalScroll(rememberScrollState())) {
                     names.forEachIndexed { i, n ->
-                        Txt(n + if (i < names.lastIndex) ", " else "", Type.body.copy(fontSize = 15.sp), look.muted, Modifier.clickable { m.go(Route.Artist(n.lowercase())) })
+                        Txt(n + if (i < names.lastIndex) ", " else "", small, look.muted,
+                            Modifier.clickable { openArtist(m, if (names.size < 2) shown.mainArtist else n, web != null) })
                     }
-                    if (song.album.isNotBlank()) Txt(" · " + song.album, Type.body.copy(fontSize = 15.sp), look.muted)
+                    if (album.isNotBlank()) {
+                        Txt(" · ", small, look.muted)
+                        Txt(album, small, look.muted, Modifier.clickable {
+                            if (song != null) m.go(Route.Album(song.albumKey)) else openWebAlbum(m, album, shown.artist, found)
+                        })
+                    }
                 }
             }
             if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, tint = if (song.favorite) look.p.fav else look.ink)
@@ -477,6 +493,28 @@ class LyricsState {
     var hiddenPlain by mutableStateOf<Lyrics?>(null)
     /** The words of the search by hand (the search view is open when not null). */
     var query by mutableStateOf<String?>(null)
+}
+
+/** An artist of the song playing: its page in the library, otherwise its page online. */
+private fun openArtist(m: AppModel, name: String, online: Boolean) {
+    if (!online || Td.repo.library.value.artist(name.lowercase()) != null) { m.go(Route.Artist(name.lowercase())); return }
+    m.scope.launch {
+        val a = com.musicflow.play.online.Deezer.artistByName(name)
+        m.go(if (a != null) Route.WebArtist(a.id, a.name) else Route.Artist(name.lowercase()))
+    }
+}
+
+/** The album of a song played from the internet: the library's own when it is there, otherwise its page online. */
+private fun openWebAlbum(m: AppModel, album: String, artist: String, found: com.musicflow.play.online.Deezer.Track?) {
+    val lib = Td.repo.library.value
+    val who = Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist)
+    lib.albums.firstOrNull { Library.fold(it.title) == Library.fold(album) && (who.isEmpty() || Library.fold(it.artist).contains(who)) }
+        ?.let { m.go(Route.Album(it.key)); return }
+    if (found != null && found.albumId > 0 && Library.fold(found.album) == Library.fold(album)) { m.go(Route.WebAlbum(found.albumId)); return }
+    m.scope.launch {
+        val id = try { com.musicflow.play.online.Deezer.searchAlbums(album, artist).firstOrNull()?.id } catch (e: Exception) { null }
+        if (id != null && id > 0) m.go(Route.WebAlbum(id)) else m.say("This album was not found online")
+    }
 }
 
 /** The song played from the internet, as a song (only for its lyrics): kept by its title and artist. */
