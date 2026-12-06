@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.15.3.0 — 2026-12-06 (Android)
+
+- **Nouveaux boutons sur l'écran d'une radio** : radio précédente, reculer de 15 s, pause, avancer de 15 s, radio suivante.
+  Précédente et suivante suivent la liste d'où la radio a été choisie (une recherche, tes radios ou les dernières écoutées).
+- **Reculer dans une radio** : pendant qu'une radio joue, l'appli garde le son des dernières minutes (jusqu'à environ
+  45 minutes). Après avoir reculé, l'écran affiche le retard (« -0:45 behind live ») et un bouton **« Back to live »**
+  pour revenir au direct. Une pause reprend là où elle s'était arrêtée.
+- Le bouton de l'égaliseur (en haut à droite) est caché pendant une radio ; il reste pour les morceaux.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.15.2.1 — 2026-12-05 (Android)
 
 - **Connexion Spotify réparée** : la fenêtre restait noire parce que la page Spotify y avait 0 pixel de haut. La page

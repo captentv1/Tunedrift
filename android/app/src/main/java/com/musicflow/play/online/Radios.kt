@@ -213,6 +213,30 @@ object Radios {
         if (set.any { it.startsWith("$k\t") }) Td.prefs.radioDead.value = set.filterNot { it.startsWith("$k\t") }.toSet()
     }
 
+    // ---- Previous / next radio (the buttons of the player) ----
+
+    /** The list the radio was chosen from (a search, your radios, the last ones played): the order of the buttons. */
+    @Volatile var dial: List<Station> = emptyList()
+
+    /**
+     * The radio before (-1) or after (+1) the one playing, in the list it was chosen from (your radios and the last
+     * ones played when there is none). The radios that did not work lately are passed over.
+     */
+    fun step(playing: String, d: Int): Station? {
+        var list = dial
+        if (list.none { it.url == playing || it.id == playing }) {
+            val favs = favorites()
+            list = (favs + recent().filter { r -> favs.none { same(it, r) } })
+            dial = list
+        }
+        if (list.isEmpty()) return null
+        val n = list.size
+        val i = list.indexOfFirst { it.url == playing || it.id == playing }
+        val order = (1..n).map { k -> list[if (i < 0) (if (d > 0) k - 1 else n - k) else Math.floorMod(i + d * k, n)] }
+        val gone = dead()
+        return order.firstOrNull { it.url != playing && !isDead(it, gone) } ?: order.firstOrNull { it.url != playing }
+    }
+
     /** A favorite or a recent radio by its id (for Android Auto). */
     fun known(id: String): Station? = (favorites() + recent()).firstOrNull { it.id == id || it.url == id }
 }

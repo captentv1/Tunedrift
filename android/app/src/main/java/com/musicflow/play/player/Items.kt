@@ -39,6 +39,7 @@ object Items {
     fun radio(s: com.musicflow.play.online.Radios.Station): MediaItem {
         val uri = Uri.parse(s.url)
         val hls = s.hls || s.url.substringBefore('?').endsWith(".m3u8", true)
+        if (!hls) TimeShift.mark(s.url)
         return MediaItem.Builder()
             .setMediaId(s.url)
             .setUri(uri)

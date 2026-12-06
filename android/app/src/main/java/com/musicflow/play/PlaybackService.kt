@@ -117,6 +117,7 @@ class PlaybackService : MediaLibraryService() {
         }.setEnableDecoderFallback(true)
         // A bigger buffer than the default for local files: the sound never stops when the phone is busy. The music
         // starts once one second of sound is ready (no wait when a song is started).
+        com.musicflow.play.player.TimeShift.init(cacheDir)
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(30_000, 120_000, 1_000, 2_000)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -128,7 +129,8 @@ class PlaybackService : MediaLibraryService() {
             .setConstantBitrateSeekingAlwaysEnabled(true)
             .setMp3ExtractorFlags(androidx.media3.extractor.mp3.Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(streams(), extractors))
+            // Live radios go through TimeShift: their sound is kept, so they can go back 15 s and come back live.
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(com.musicflow.play.player.TimeShift.factory(streams()), extractors))
             .setLoadControl(load)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(Td.prefs.pauseOnDisconnect.value)
@@ -419,6 +421,8 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // A radio chosen again (after it failed): all its addresses are tried again.
             if (!radioSwapping) { radioOf = ""; radioTry = 0; radioRetried = false }
+            // No radio any more: its kept sound is dropped.
+            if (!Items.isRadio(mediaItem)) com.musicflow.play.player.TimeShift.stop()
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) errorsInARow = 0
             // A new queue was chosen: its shuffle order is made again (smart shuffle).
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) smartShuffle()
@@ -515,6 +519,7 @@ class PlaybackService : MediaLibraryService() {
         if (next != null) {
             val u = android.net.Uri.parse(next)
             val hls = next.substringBefore('?').endsWith(".m3u8", true)
+            if (!hls) com.musicflow.play.player.TimeShift.mark(next)
             val alt = item.buildUpon().setUri(u).setMimeType(if (hls) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
                 .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(u).build()).build()
             val index = player.currentMediaItemIndex
@@ -984,6 +989,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         exo = null
+        com.musicflow.play.player.TimeShift.stop()
         if (::crossfade.isInitialized) crossfade.release()
         if (::headset.isInitialized) headset.stop()
         if (::flip.isInitialized) flip.stop()
