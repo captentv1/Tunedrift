@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.15.3.1 — 2026-12-06 (Android)
+
+- **L'album s'affiche aussi pour les morceaux en ligne** : sur l'écran du lecteur, un morceau écouté sur internet
+  montre maintenant « Artiste · Album », comme un morceau téléchargé. Si l'album n'est pas connu, l'appli le cherche
+  en ligne.
+- **Toucher le nom de l'artiste** ouvre la page de l'artiste, **toucher le nom de l'album** ouvre la page de l'album
+  (celle de ta bibliothèque si tu l'as, sinon celle en ligne). Avant, toute la ligne ouvrait l'artiste.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.15.3.0 — 2026-12-06 (Android)
 
 - **Nouveaux boutons sur l'écran d'une radio** : radio précédente, reculer de 15 s, pause, avancer de 15 s, radio suivante.
