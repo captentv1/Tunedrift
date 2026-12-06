@@ -54,7 +54,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Plays a radio of iRadio with the usual player, and keeps it in "Played lately". */
-fun playRadio(m: AppModel, s: Radios.Station) {
+fun playRadio(m: AppModel, s: Radios.Station, from: List<Radios.Station>? = null) {
+    // The list it was chosen from: the order of the "previous / next radio" buttons of the player.
+    if (from != null) Radios.dial = from
     m.say("Tuning in to ${s.name}…")
     Td.player.playRadio(s)
     Radios.played(s)
@@ -137,7 +139,7 @@ fun RadioScreen(m: AppModel) {
             item { Section("Your radios") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(favs, key = { "f:" + it.id + it.url }) { s -> Card(s.name, s.country.ifEmpty { "Radio" }, null, { playRadio(m, s) }, null, icon = Ic.radio, width = 118.dp, url = s.favicon) }
+                    items(favs, key = { "f:" + it.id + it.url }) { s -> Card(s.name, s.country.ifEmpty { "Radio" }, null, { playRadio(m, s, favs) }, null, icon = Ic.radio, width = 118.dp, url = s.favicon) }
                 }
             }
         }
@@ -145,7 +147,7 @@ fun RadioScreen(m: AppModel) {
             item { Section("Played lately") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(recent, key = { "r:" + it.id + it.url }) { s -> Card(s.name, s.country.ifEmpty { "Radio" }, null, { playRadio(m, s) }, null, icon = Ic.radio, width = 104.dp, url = s.favicon) }
+                    items(recent, key = { "r:" + it.id + it.url }) { s -> Card(s.name, s.country.ifEmpty { "Radio" }, null, { playRadio(m, s, recent) }, null, icon = Ic.radio, width = 104.dp, url = s.favicon) }
                 }
             }
         }
@@ -167,7 +169,7 @@ fun RadioScreen(m: AppModel) {
             }
             // The radios that could not be played lately go last, greyed.
             else -> items(l.sortedBy { Radios.isDead(it, dead) }, key = { "s:" + it.id + it.url }) { s ->
-                RadioRow(s, ps.uri == s.url, ps.uri == s.url && ps.playing, Radios.isFavorite(s, favs), Radios.isDead(s, dead), { playRadio(m, s) }) {
+                RadioRow(s, ps.uri == s.url, ps.uri == s.url && ps.playing, Radios.isFavorite(s, favs), Radios.isDead(s, dead), { playRadio(m, s, l.sortedBy { Radios.isDead(it, dead) }) }) {
                     m.say(if (Radios.toggleFavorite(s)) "Added to your radios" else "Removed from your radios")
                 }
             }

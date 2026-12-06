@@ -152,7 +152,8 @@ fun NowPlaying(m: AppModel) {
                     IconBtn(Ic.cast, { m.castOpen = true }, on = casting != null)
                 }
                 if (!radio) IconBtn(Ic.expand, { m.lyricsFull = true })
-                IconBtn(Ic.eq, { m.soundOpen = true })
+                // A radio: no equalizer button (asked for the radio player).
+                if (!radio) IconBtn(Ic.eq, { m.soundOpen = true })
                 if (!radio) IconBtn(Ic.more, { (song ?: com.musicflow.play.online.Remote.parse(ps.uri)?.asSong())?.let { m.menu(it) } })
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -279,18 +280,31 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             }
         }
         if (radio) {
-            // A radio never ends: a "Live" mark and the play button only.
+            // A radio never ends: a "Live" mark, and how far behind it is once gone back (with "Back to live").
+            var behind by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(ps.uri) { while (true) { behind = com.musicflow.play.player.TimeShift.behindMs(); kotlinx.coroutines.delay(500) } }
+            val late = behind >= 8_000
             Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(if (ps.playing) Color(0xFFE5484D) else look.muted))
-                Txt(if (ps.buffering) "Connecting…" else "Live", Type.t2.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), look.muted)
+            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(if (ps.playing && !late) Color(0xFFE5484D) else look.muted))
+                Txt(when {
+                    ps.buffering -> "Connecting…"
+                    late -> "-" + fmtTime(behind) + " behind live"
+                    else -> "Live"
+                }, Type.t2.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), look.muted, Modifier.weight(1f))
+                if (late) Btn("Back to live", { com.musicflow.play.player.TimeShift.live(); behind = 0 }, icon = Ic.ahead15)
             }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                // The radio before / after in the list it was chosen from.
+                IconBtn(Ic.prev, { com.musicflow.play.online.Radios.step(ps.uri, -1)?.let { playRadio(m, it) } ?: m.say("No other radio in this list") }, plain = true, size = 52.dp)
+                Skip15(back = true) { if (!com.musicflow.play.player.TimeShift.jump(-15_000)) m.say(if (com.musicflow.play.player.TimeShift.canShift()) "Can't go further back" else "This radio can't go back") }
                 Box(
                     Modifier.size(72.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
                     contentAlignment = Alignment.Center,
                 ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 32.dp) }
+                Skip15(back = false) { if (behind < 1_000 || !com.musicflow.play.player.TimeShift.jump(15_000)) m.say("Already live") }
+                IconBtn(Ic.next, { com.musicflow.play.online.Radios.step(ps.uri, 1)?.let { playRadio(m, it) } ?: m.say("No other radio in this list") }, plain = true, size = 52.dp)
             }
         } else {
         Spacer(Modifier.height(14.dp))
@@ -318,6 +332,16 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             }
         }
         }
+    }
+}
+
+/** "Back 15 s" / "forward 15 s" of a radio: a round arrow with 15 in it. */
+@Composable
+private fun Skip15(back: Boolean, onClick: () -> Unit) {
+    val look = LocalTd.current
+    Box(Modifier.size(52.dp).clip(CircleShape).press(onClick), contentAlignment = Alignment.Center) {
+        Ico(if (back) Ic.back15 else Ic.ahead15, look.ink, 34.dp)
+        Txt("15", Type.kicker.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), look.ink, Modifier.padding(top = 5.dp))
     }
 }
 
