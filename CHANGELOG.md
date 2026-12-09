@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.16.0.0 — 2026-12-09 (Android)
+
+- **Nouvelle interface, plus simple** : moins de boutons partout, comme Spotify ou Apple Music.
+  - **En bas, 4 onglets au lieu de 6** : Accueil, Explorer, Bibliothèque, Importer. Les **playlists** sont maintenant
+    dans **Bibliothèque** (première catégorie), et **iRadio** dans **Explorer** (« Music | iRadio » en haut).
+  - Dans Bibliothèque, les catégories (Playlists, Songs, Artists, Albums, Favorites, Folders, Genres) restent
+    **fixées en haut** quand on fait défiler.
+  - **Accueil** : des **filtres** en haut (All, Mixes, Recent, Playlists, Artists) et une **grille de raccourcis**
+    compacte (Tout en aléatoire, Favoris, Morceau du jour, Reprendre, Les plus écoutés, Ajoutés récemment, Jamais
+    écoutés, Mode DJ ou Statistiques).
+  - Les **outils** (statistiques, mode fête, mode voiture, mode DJ, vérification de la bibliothèque, doublons, un seul
+    dossier, minuteur) sont rangés dans **un seul bouton ⊞** en haut de l'accueil.
+  - **Lecteur** : en haut, seulement Cast, l'égaliseur et **⋮**. Le ⋮ contient Couper le son, Clip vidéo, Paroles en
+    plein écran, File d'attente et les options du morceau. L'icône « son coupé » reste visible quand le son est coupé.
+  - Le bouton DJ de la barre du haut est passé dans les raccourcis de l'accueil et dans les outils.
+- **Plus fluide** : les listes de la bibliothèque ne sont plus triées à nouveau à chaque changement de morceau.
+- Aucune fonction n'a été retirée, tout est juste rangé autrement. Rien ne change dans ta bibliothèque, tes playlists
+  et tes réglages.
+
 ## 2.15.4.0 — 2026-12-09 (Android)
 
 - **Nouveaux boutons sur l'écran du lecteur pour un morceau en ligne** (une playlist en ligne, Explorer…), à côté du titre :

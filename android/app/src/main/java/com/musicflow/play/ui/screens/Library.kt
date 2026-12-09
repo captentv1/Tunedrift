@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,7 +53,6 @@ import com.musicflow.play.ui.press
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 
-private val TABS = listOf("songs" to "Songs", "artists" to "Artists", "albums" to "Albums", "folders" to "Folders", "genres" to "Genres", "favorites" to "Favorites")
 fun sortSongs(list: List<Song>, by: String): List<Song> = Library.sorted(list, by)
 
 @Composable
@@ -64,19 +64,14 @@ fun LibraryScreen(m: AppModel) {
     val sort by Td.prefs.songSort.state.collectAsStateWithLifecycle()
     val ps by Td.player.state.collectAsStateWithLifecycle()
 
-    @Composable
-    fun Tabs() {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-            items(TABS) { (id, name) -> Chip(name, tab == id, { Td.prefs.libraryTab.value = id }) }
-        }
-    }
+    // The categories (Playlists, Songs, Artists…) are pinned above this page by the Library tab (AppUi.LibraryHub).
 
     when (tab) {
         "artists", "albums" -> {
             val wide = tab == "albums"
             LazyVerticalGrid(GridCells.Adaptive(if (wide) 150.dp else 128.dp), Modifier.fillMaxSize(), contentPadding = contentPadding(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                item(span = { GridItemSpan(maxLineSpan) }) { Column { Tabs(); Head("Library", if (wide) "Albums" else "Artists", if (wide) plural(lib.albums.size, "album") else plural(lib.artists.size, "artist")) } }
+                item(span = { GridItemSpan(maxLineSpan) }) { Column { Head("Library", if (wide) "Albums" else "Artists", if (wide) plural(lib.albums.size, "album") else plural(lib.artists.size, "artist")) } }
                 if (wide) items(lib.albums, key = { it.key }) { a ->
                     Card(a.title, a.artist + if (a.year > 0) " · ${a.year}" else "", a.songs.firstOrNull(), { m.go(Route.Album(a.key)) }, { Td.player.play(a.songs) }, width = 400.dp)
                 } else items(lib.artists, key = { it.key }) { a ->
@@ -85,11 +80,10 @@ fun LibraryScreen(m: AppModel) {
             }
         }
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
-            item { Tabs() }
             when (tab) {
                 "folders" -> folderPage(m, lib.folders.path, lib, ps.uri, ps.playing, showTabsHead = true)
                 "genres" -> {
-                    val genres = lib.songs.groupBy { it.genre.ifBlank { "Other" } }.toList().sortedByDescending { it.second.size }
+                    val genres = remember(lib) { lib.songs.groupBy { it.genre.ifBlank { "Other" } }.toList().sortedByDescending { it.second.size } }
                     item { Head("Library", "Genres", plural(genres.size, "genre")) }
                     items(genres, key = { it.first }) { (g, songs) ->
                         Row(
@@ -104,14 +98,15 @@ fun LibraryScreen(m: AppModel) {
                 }
                 else -> {
                     val favs = tab == "favorites"
-                    val list = sortSongs(if (favs) lib.favorites + webFavs else lib.songs, sort)
+                    // Sorted once per change of the library or of the sort, not at every song change of the player.
+                    val list = remember(lib, webFavs, favs, sort) { sortSongs(if (favs) lib.favorites + webFavs else lib.songs, sort) }
                     item {
                         Head("Library", if (favs) "Favorites" else "Songs", "${plural(list.size, "song")} · ${fmtTotal(list.sumOf { it.durationMs })}")
                         PlayBar(list, m, sort = true)
                     }
                     if (list.isEmpty()) item { Empty(if (favs) Ic.heart else Ic.note, if (favs) "Tap the heart of a song to keep it here." else "No songs.") }
-                    items(list, key = { it.uri }) { s ->
-                        SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(list, list.indexOf(s)) }, { m.menu(s) })
+                    itemsIndexed(list, key = { _, s -> s.uri }, contentType = { _, _ -> "song" }) { i, s ->
+                        SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(list, i) }, { m.menu(s) })
                     }
                 }
             }
@@ -157,8 +152,8 @@ fun LazyListScope.folderPage(m: AppModel, path: String, lib: Library, current: S
         }
     }
     if (node.folders.isNotEmpty() && node.songs.isNotEmpty()) item { Spacer(Modifier.height(10.dp)) }
-    items(node.songs, key = { it.uri }) { s ->
-        SongRow(s, s.uri == current, playing, { Td.player.play(node.songs, node.songs.indexOf(s)) }, { m.menu(s) })
+    itemsIndexed(node.songs, key = { _, s -> s.uri }, contentType = { _, _ -> "song" }) { i, s ->
+        SongRow(s, s.uri == current, playing, { Td.player.play(node.songs, i) }, { m.menu(s) })
     }
 }
 

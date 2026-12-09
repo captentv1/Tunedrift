@@ -68,6 +68,8 @@ import com.musicflow.play.ui.screens.PlaylistsScreen
 import com.musicflow.play.ui.screens.SearchScreen
 import com.musicflow.play.ui.screens.SettingsScreen
 import com.musicflow.play.ui.screens.SoundSheet
+import com.musicflow.play.ui.screens.ToolsSheet
+import com.musicflow.play.ui.screens.PlayerMoreSheet
 import com.musicflow.play.ui.theme.Backdrop
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Pulse
@@ -93,7 +95,8 @@ fun AppUi(m: AppModel) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 TopBar(m, wide)
                 Box(Modifier.weight(1f)) {
-                    AnimatedContent(m.route, transitionSpec = {
+                    // The categories of one tab (Library | Playlists, Music | iRadio) switch without the page animation.
+                    AnimatedContent(m.route, contentKey = { hubKey(it) }, transitionSpec = {
                         if (look.animations) (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(120))
                         else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     }, label = "page") { r -> Page(m, r) }
@@ -115,9 +118,11 @@ fun AppUi(m: AppModel) {
         Overlays(m)
         SendSheet(m)
         CastSheet(m)
+        Sheet(m.toolsOpen, { m.toolsOpen = false }) { ToolsSheet(m) }
+        Sheet(m.playerMore, { m.playerMore = false }) { PlayerMoreSheet(m) }
         VideoView(m)
     }
-    BackHandler(m.videoOpen || m.castOpen || m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
+    BackHandler(m.toolsOpen || m.playerMore || m.videoOpen || m.castOpen || m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
     // A song the player could not read: said once, with the reason (it is also in Settings → Playback).
     val problem by com.musicflow.play.PlaybackService.lastProblem.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(problem) { if (problem.isNotEmpty()) m.say("Playback problem, skipped past it · $problem") }
@@ -128,26 +133,74 @@ fun AppUi(m: AppModel) {
     }
 }
 
+private fun hubKey(r: Route): Any = when (r) {
+    Route.Library, Route.Playlists -> "library"
+    Route.Explore, Route.Radio -> "explore"
+    else -> r
+}
+
 @Composable
 private fun Page(m: AppModel, r: Route) {
     when (r) {
         Route.Home -> HomeScreen(m)
-        Route.Library -> LibraryScreen(m)
-        Route.Playlists -> PlaylistsScreen(m)
+        // Library and Playlists are one tab: a row of categories stays at the top.
+        Route.Library, Route.Playlists -> LibraryHub(m, r)
         Route.Import -> ImportScreen(m)
         Route.Search -> SearchScreen(m)
         is Route.Settings -> SettingsScreen(m, r.section)
         Route.Stats -> com.musicflow.play.ui.screens.StatsScreen(m)
         Route.Duplicates -> com.musicflow.play.ui.screens.DuplicatesScreen(m)
         Route.Health -> com.musicflow.play.ui.screens.HealthScreen(m)
-        Route.Explore -> com.musicflow.play.ui.screens.ExploreScreen(m)
-        Route.Radio -> com.musicflow.play.ui.screens.RadioScreen(m)
+        // Explore and iRadio are one tab: "Music | iRadio" stays at the top.
+        Route.Explore, Route.Radio -> ExploreHub(m, r)
         is Route.WebArtist -> com.musicflow.play.ui.screens.WebArtistScreen(m, r)
         is Route.WebAlbum -> com.musicflow.play.ui.screens.WebAlbumScreen(m, r)
         is Route.WebPlaylist -> com.musicflow.play.ui.screens.WebPlaylistScreen(m, r)
         is Route.Era -> com.musicflow.play.ui.screens.EraScreen(m, r)
         is Route.WebList -> com.musicflow.play.ui.screens.WebListScreen(m, r)
         else -> ListScreen(m, r)
+    }
+}
+
+/** The categories of the Library tab, pinned above the list: Playlists first, then the library's own views. */
+private val LIB_CATS = listOf("playlists" to "Playlists", "songs" to "Songs", "artists" to "Artists", "albums" to "Albums",
+    "favorites" to "Favorites", "folders" to "Folders", "genres" to "Genres")
+
+@Composable
+private fun LibraryHub(m: AppModel, r: Route) {
+    val tab by Td.prefs.libraryTab.state.collectAsStateWithLifecycle()
+    val cur = if (r == Route.Playlists) "playlists" else tab
+    Column(Modifier.fillMaxSize()) {
+        CatRow(LIB_CATS, cur) { id ->
+            if (id == "playlists") m.tab(Route.Playlists)
+            else { Td.prefs.libraryTab.value = id; if (r != Route.Library) m.tab(Route.Library) }
+        }
+        Box(Modifier.weight(1f)) {
+            if (r == Route.Playlists) PlaylistsScreen(m) else LibraryScreen(m)
+        }
+    }
+}
+
+@Composable
+private fun ExploreHub(m: AppModel, r: Route) {
+    Column(Modifier.fillMaxSize()) {
+        CatRow(listOf("music" to "Music", "radio" to "iRadio"), if (r == Route.Radio) "radio" else "music") { id ->
+            m.tab(if (id == "radio") Route.Radio else Route.Explore)
+        }
+        Box(Modifier.weight(1f)) {
+            if (r == Route.Radio) com.musicflow.play.ui.screens.RadioScreen(m) else com.musicflow.play.ui.screens.ExploreScreen(m)
+        }
+    }
+}
+
+/** A row of category chips that stays put while the page scrolls under it. */
+@Composable
+private fun CatRow(cats: List<Pair<String, String>>, on: String, pick: (String) -> Unit) {
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 10.dp),
+    ) {
+        items(cats.size, key = { cats[it].first }) { i -> val (id, name) = cats[i]; Chip(name, on == id, { pick(id) }) }
     }
 }
 
@@ -173,7 +226,7 @@ private fun TopBar(m: AppModel, wide: Boolean) {
         if (m.stack.size > 1) IconBtn(Ic.back, { m.back() })
         if (!wide) Wordmark(Modifier.padding(start = 4.dp).press({ m.tab(Route.Home) }))
         Spacer(Modifier.weight(1f))
-        if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(null, 0) })
+        // DJ mode is on the home screen (shortcuts) and in the tools: the bar keeps only search and settings.
         IconBtn(Ic.search, { m.go(Route.Search) }, on = m.route == Route.Search)
         IconBtn(Ic.gear, { m.go(Route.Settings()) }, on = m.route is Route.Settings)
     }
@@ -182,18 +235,17 @@ private fun TopBar(m: AppModel, wide: Boolean) {
 private data class Tab(val route: Route, val name: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private fun tabs(): List<Tab> = buildList {
+    // Four tabs, like the big music apps. Playlists are inside Library, iRadio inside Explore.
     add(Tab(Route.Home, "Home", Ic.home))
-    add(Tab(Route.Library, "Library", Ic.library))
-    add(Tab(Route.Playlists, "Playlists", Ic.list))
     add(Tab(Route.Explore, "Explore", Ic.wave))
-    add(Tab(Route.Radio, "iRadio", Ic.radio))
+    add(Tab(Route.Library, "Library", Ic.library))
     if (!Td.isPlay) add(Tab(Route.Import, "Import", Ic.download)) else add(Tab(Route.Search, "Search", Ic.search))
 }
 
 private fun tabOf(r: Route): Route = when (r) {
     is Route.Artist, is Route.Album, is Route.Folder, is Route.Smart, is Route.Genre, Route.Stats, Route.Duplicates, Route.Health -> Route.Library
-    is Route.WebArtist, is Route.WebAlbum, is Route.WebPlaylist, is Route.Era, is Route.WebList -> Route.Explore
-    is Route.Playlist -> Route.Playlists
+    is Route.WebArtist, is Route.WebAlbum, is Route.WebPlaylist, is Route.Era, is Route.WebList, Route.Radio -> Route.Explore
+    is Route.Playlist, Route.Playlists -> Route.Library
     else -> r
 }
 

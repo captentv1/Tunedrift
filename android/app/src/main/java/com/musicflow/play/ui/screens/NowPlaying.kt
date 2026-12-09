@@ -144,17 +144,17 @@ fun NowPlaying(m: AppModel) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconBtn(Ic.down, { m.nowOpen = false })
                 Kicker("Now playing", Modifier.weight(1f).padding(start = 8.dp))
+                // Three buttons only: Cast, the equalizer and ⋮. Mute, the music video, full-screen lyrics and the song's
+                // menu are in the ⋮ sheet (PlayerMoreSheet). The mute icon stays here while the sound is cut, to see it.
                 val muted by Td.player.muted.collectAsStateWithLifecycle()
-                IconBtn(if (muted) Ic.mute else Ic.vol, { Td.player.setMuted(!muted); m.say(if (muted) "Sound on" else "Muted") }, on = muted)
-                if (com.musicflow.play.online.Online.supported && !radio) IconBtn(Ic.video, { m.videoOpen = true })
+                if (muted) IconBtn(Ic.mute, { Td.player.setMuted(false); m.say("Sound on") }, on = true)
                 if (com.musicflow.play.player.Cast.supported) {
                     val casting by com.musicflow.play.player.Cast.device.collectAsStateWithLifecycle()
                     IconBtn(Ic.cast, { m.castOpen = true }, on = casting != null)
                 }
-                if (!radio) IconBtn(Ic.expand, { m.lyricsFull = true })
                 // A radio: no equalizer button (asked for the radio player).
                 if (!radio) IconBtn(Ic.eq, { m.soundOpen = true })
-                if (!radio) IconBtn(Ic.more, { (song ?: com.musicflow.play.online.Remote.parse(ps.uri)?.asSong())?.let { m.menu(it) } })
+                IconBtn(Ic.more, { m.playerMore = true })
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val landscape = maxWidth > maxHeight && maxWidth > 600.dp
@@ -839,4 +839,25 @@ fun SleepChip() {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(at) { while (at > 0) { now = System.currentTimeMillis(); delay(1000) } }
     if (at != 0L) Chip(if (at == -1L) "Stops after this song" else "Stops in " + fmtTime(at - now), true, { PlaybackService.sleepAt.value = 0L }, icon = Ic.timer)
+}
+
+/** The ⋮ of the player: the less used buttons of its top bar, then the song's own menu. */
+@Composable
+fun PlayerMoreSheet(m: AppModel) {
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val muted by Td.player.muted.collectAsStateWithLifecycle()
+    val song = lib.byUri[ps.uri]
+    val radio = song == null && com.musicflow.play.player.Items.isRadio(Td.player.currentItem()?.takeIf { it.mediaId == ps.uri })
+    fun close() { m.playerMore = false }
+    com.musicflow.play.ui.MenuItem(if (muted) Ic.vol else Ic.mute, if (muted) "Sound on" else "Mute") {
+        close(); Td.player.setMuted(!muted); m.say(if (muted) "Sound on" else "Muted")
+    }
+    if (!radio) {
+        if (com.musicflow.play.online.Online.supported) com.musicflow.play.ui.MenuItem(Ic.video, "Music video") { close(); m.videoOpen = true }
+        com.musicflow.play.ui.MenuItem(Ic.expand, "Full-screen lyrics") { close(); m.lyricsFull = true }
+        com.musicflow.play.ui.MenuItem(Ic.queue, "Up next") { close(); m.nowPane = "queue" }
+        val target = song ?: com.musicflow.play.online.Remote.parse(ps.uri)?.asSong()
+        if (target != null) com.musicflow.play.ui.MenuItem(Ic.more, "Song options") { close(); m.menu(target) }
+    }
 }
