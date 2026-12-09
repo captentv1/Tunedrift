@@ -38,6 +38,8 @@ object Diagnostic {
         }
         val part = partial(ctx)
         out += Line("Unfinished files", part.isEmpty(), if (part.isEmpty()) "none" else "${part.size} (%.1f MB): clean them below".format(java.util.Locale.US, part.sumOf { it.length() } / 1e6))
+        val crash = com.musicflow.play.CrashLog.last(ctx)
+        out += Line("Last crash", crash.isEmpty(), crash.ifEmpty { "none" }.take(400))
         out
     }
 
