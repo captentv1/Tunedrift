@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 fun PlaylistsScreen(m: AppModel) {
     val lists by Td.repo.playlists.collectAsStateWithLifecycle()
     val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val webFavs by Td.repo.webFavorites.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = contentPadding(),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -76,7 +77,7 @@ fun PlaylistsScreen(m: AppModel) {
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tile("Favorites", plural(lib.favorites.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
+                    Tile("Favorites", plural(lib.favorites.size + webFavs.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
                     Tile("Most played", "Top songs", Ic.chart, { m.go(Route.Smart("top")) }, Modifier.weight(1f), song = lib.mostPlayed.firstOrNull())
                 }
                 // The automatic mixes (as in 1.x): only those with songs.

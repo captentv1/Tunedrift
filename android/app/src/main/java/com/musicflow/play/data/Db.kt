@@ -145,6 +145,10 @@ interface TrackDao {
     @Query("SELECT * FROM track_meta")
     suspend fun allMeta(): List<TrackMeta>
 
+    /** The favorites that play from the internet (not downloaded): kept by their tdstream address. */
+    @Query("SELECT * FROM track_meta WHERE favorite = 1 AND uri LIKE 'tdstream:%' ORDER BY favoritedAt DESC")
+    fun observeWebFavorites(): Flow<List<TrackMeta>>
+
 }
 
 @Dao

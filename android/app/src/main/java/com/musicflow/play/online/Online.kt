@@ -693,6 +693,8 @@ object Online {
 
     /** The downloaded file goes in its playlist: in the place of its tdstream address, or at the end. */
     private fun placed(item: DlItem, uri: String) {
+        // A favorite played from the internet: the downloaded file keeps the heart.
+        Td.repo.adoptWebFavorite(item.song.title, item.song.artist, uri)
         if (item.song.ref.isNotEmpty()) Td.repo.replaceInPlaylists(item.song.ref, uri)
         else item.playlistId?.let { Td.repo.addToPlaylist(it, listOf(uri)) }
     }

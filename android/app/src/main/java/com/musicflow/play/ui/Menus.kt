@@ -126,7 +126,11 @@ fun Overlays(m: AppModel) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(6.dp)) {
             Art(live, 52.dp)
             Column(Modifier.weight(1f)) { Txt(live.title, Type.t1); Txt(live.artist, Type.t2, look.muted) }
-            IconBtn(if (live.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(live.uri) }, tint = if (live.favorite) look.p.fav else null)
+            // A song of the internet: its heart is kept by its address until it is downloaded.
+            val webFavs by Td.repo.webFavorites.collectAsStateWithLifecycle()
+            val isWeb = com.musicflow.play.online.Remote.isRemote(live.uri)
+            val fav = if (isWeb) remember(webFavs, live.uri) { Td.repo.isWebFavorite(live.title, live.artist) } else live.favorite
+            IconBtn(if (fav) Ic.heartFilled else Ic.heart, { if (isWeb) Td.repo.toggleWebFavorite(live.uri) else Td.repo.toggleFavorite(live.uri) }, tint = if (fav) look.p.fav else null)
         }
         // Rating, 1 to 5 stars (tap the same star again to remove it).
         Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {

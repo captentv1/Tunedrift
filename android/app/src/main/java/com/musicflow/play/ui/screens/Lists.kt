@@ -54,6 +54,7 @@ import com.musicflow.play.ui.theme.LocalTd
 fun ListScreen(m: AppModel, r: Route) {
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+    val webFavs by Td.repo.webFavorites.collectAsStateWithLifecycle()
     val ps by Td.player.state.collectAsStateWithLifecycle()
     val look = LocalTd.current
 
@@ -97,7 +98,7 @@ fun ListScreen(m: AppModel, r: Route) {
         is Route.Genre -> { kicker = "Genre"; title = r.name; songs = com.musicflow.play.data.Library.sorted(lib.songs.filter { it.genre.ifBlank { "Other" } == r.name }, "artist"); cover = songs.firstOrNull(); sub = plural(songs.size, "song") }
         is Route.Smart -> {
             kicker = "Mix"
-            if (r.kind == "favorites") { title = "Favorites"; songs = lib.favorites.sortedBy { com.musicflow.play.data.Library.fold(it.title) }; sub = plural(songs.size, "song") }
+            if (r.kind == "favorites") { title = "Favorites"; songs = (lib.favorites + webFavs).sortedBy { com.musicflow.play.data.Library.fold(it.title) }; sub = plural(songs.size, "song") }
             else {
                 val mix = com.musicflow.play.data.Library.mix(r.kind) ?: com.musicflow.play.data.Library.mix("played")!!
                 title = mix.name; songs = mix.songs(lib); sub = "${mix.sub} · ${plural(songs.size, "song")}"
