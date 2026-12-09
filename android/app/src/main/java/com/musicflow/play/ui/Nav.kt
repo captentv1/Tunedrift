@@ -103,6 +103,10 @@ class AppModel(val scope: CoroutineScope) {
     var castOpen by mutableStateOf(false)
     /** The music video of the song playing (Video button of the player). */
     var videoOpen by mutableStateOf(false)
+    /** The tools of the home screen (stats, party, check-up, duplicates, one folder, DJ, car mode). */
+    var toolsOpen by mutableStateOf(false)
+    /** The ⋮ of the player: mute, music video, full-screen lyrics, then the song's own menu. */
+    var playerMore by mutableStateOf(false)
     fun openParty() { party = true; sendSongs = "Party" to com.musicflow.play.Td.repo.library.value.songs }
 
     fun go(r: Route) {
@@ -118,6 +122,8 @@ class AppModel(val scope: CoroutineScope) {
     fun back(): Boolean {
         when {
             prompt != null -> prompt = null
+            playerMore -> playerMore = false
+            toolsOpen -> toolsOpen = false
             sendSongs != null -> { sendSongs = null; party = false }
             castOpen -> castOpen = false
             videoOpen -> videoOpen = false
