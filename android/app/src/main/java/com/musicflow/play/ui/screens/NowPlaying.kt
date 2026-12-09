@@ -254,12 +254,13 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
     LaunchedEffect(ps.uri, ps.playing) { while (true) { pos = Td.player.position; delay(if (ps.playing) 200 else 800) } }
     val dur = ps.durationMs.takeIf { it > 0 } ?: song?.durationMs ?: 0L
     Column {
+        // A song played from the internet (an online playlist, Explore): not on the phone.
+        val web = if (song == null && !radio) remember(ps.uri) { streamSong(ps.uri) } else null
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { "Nothing playing" }, Type.h2.copy(fontSize = 23.sp), maxLines = 2)
                 // Each artist opens its own page (up to 3: "A feat. B & C"), and the album its own page. A song
                 // played from the internet shows its album too (found online when its address has none).
-                val web = if (song == null && !radio) remember(ps.uri) { streamSong(ps.uri) } else null
                 val shown = song ?: web
                 var found by remember(ps.uri) { mutableStateOf<com.musicflow.play.online.Deezer.Track?>(null) }
                 LaunchedEffect(ps.uri, web?.title) {
@@ -285,6 +286,8 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
                 }
             }
             if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, tint = if (song.favorite) look.p.fav else look.ink)
+            // Not on the phone: a button to download it, and the heart (kept by its address until it is downloaded).
+            if (web != null) WebButtons(m, web, ps.uri)
             // A radio: the heart keeps it in "Your radios".
             if (radio) {
                 val favText by Td.prefs.radioFavorites.state.collectAsStateWithLifecycle()
@@ -515,6 +518,40 @@ private fun openWebAlbum(m: AppModel, album: String, artist: String, found: com.
         val id = try { com.musicflow.play.online.Deezer.searchAlbums(album, artist).firstOrNull()?.id } catch (e: Exception) { null }
         if (id != null && id > 0) m.go(Route.WebAlbum(id)) else m.say("This album was not found online")
     }
+}
+
+/** Download and favorite, for the song played from the internet (the player shows them next to its title). */
+@Composable
+private fun WebButtons(m: AppModel, web: Song, uri: String) {
+    val look = LocalTd.current
+    val remote = com.musicflow.play.online.Remote.parse(uri)
+    // Its address in the favorites (and in the downloads): the playlist's own one, or one made from its title.
+    val address = remember(uri, web.title, web.artist) {
+        remote?.uri ?: com.musicflow.play.online.RemoteTrack(web.title, web.artist, web.album, (web.durationMs / 1000).toInt(),
+            url = Stream.pages[uri].orEmpty()).uri
+    }
+    if (com.musicflow.play.online.Online.supported) {
+        val queue by com.musicflow.play.online.Online.queue.collectAsStateWithLifecycle()
+        val key = com.musicflow.play.online.Remote.key(web.title, web.artist)
+        val item = queue.lastOrNull { com.musicflow.play.online.Remote.key(it.song.title, it.song.artist) == key }
+        when (item?.state) {
+            null, "error", "stopped" -> IconBtn(Ic.download, {
+                val o = remote?.toOnline() ?: com.musicflow.play.online.OnlineSong("rt:$key", web.title, web.artist, web.album,
+                    (web.durationMs / 1000).toInt(), url = Stream.pages[uri].orEmpty().takeIf { it.contains("youtu") }.orEmpty())
+                com.musicflow.play.online.Online.download(listOf(o))
+                m.say("Downloading “${web.title}”")
+            }, plain = true, tint = look.ink)
+            "done" -> Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Ico(Ic.check, look.accent) }
+            else -> Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                Txt(if (item.state == "working") "${item.pct}%" else "…", Type.t2.copy(fontSize = 12.sp), look.accent)
+            }
+        }
+    }
+    val favs by Td.repo.webFavorites.collectAsStateWithLifecycle()
+    val fav = remember(favs, web.title, web.artist) { Td.repo.isWebFavorite(web.title, web.artist) }
+    IconBtn(if (fav) Ic.heartFilled else Ic.heart, {
+        m.say(if (Td.repo.toggleWebFavorite(address)) "Added to your favorites" else "Removed from your favorites")
+    }, plain = true, tint = if (fav) look.p.fav else look.ink)
 }
 
 /** The song played from the internet, as a song (only for its lyrics): kept by its title and artist. */

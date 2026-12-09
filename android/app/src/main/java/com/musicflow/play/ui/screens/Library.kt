@@ -59,6 +59,7 @@ fun sortSongs(list: List<Song>, by: String): List<Song> = Library.sorted(list, b
 fun LibraryScreen(m: AppModel) {
     val look = LocalTd.current
     val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val webFavs by Td.repo.webFavorites.collectAsStateWithLifecycle()
     val tab by Td.prefs.libraryTab.state.collectAsStateWithLifecycle()
     val sort by Td.prefs.songSort.state.collectAsStateWithLifecycle()
     val ps by Td.player.state.collectAsStateWithLifecycle()
@@ -103,7 +104,7 @@ fun LibraryScreen(m: AppModel) {
                 }
                 else -> {
                     val favs = tab == "favorites"
-                    val list = sortSongs(if (favs) lib.favorites else lib.songs, sort)
+                    val list = sortSongs(if (favs) lib.favorites + webFavs else lib.songs, sort)
                     item {
                         Head("Library", if (favs) "Favorites" else "Songs", "${plural(list.size, "song")} · ${fmtTotal(list.sumOf { it.durationMs })}")
                         PlayBar(list, m, sort = true)

@@ -41,6 +41,7 @@ import java.util.Calendar
 fun HomeScreen(m: AppModel) {
     val look = LocalTd.current
     val lib by Td.repo.library.collectAsStateWithLifecycle()
+    val webFavs by Td.repo.webFavorites.collectAsStateWithLifecycle()
     val lists by Td.repo.playlists.collectAsStateWithLifecycle()
     val loaded by Td.repo.loaded.collectAsStateWithLifecycle()
     val hello = remember {
@@ -70,7 +71,7 @@ fun HomeScreen(m: AppModel) {
                     else Tile("Your stats", "Top artists and songs", Ic.chart, { m.go(Route.Stats) }, Modifier.weight(1f), big = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tile("Favorites", plural(lib.favorites.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
+                    Tile("Favorites", plural(lib.favorites.size + webFavs.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
                     Tile("Most played", "Your top songs", Ic.chart, { m.go(Route.Smart("top")) }, Modifier.weight(1f), song = lib.mostPlayed.firstOrNull())
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

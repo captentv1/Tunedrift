@@ -82,6 +82,39 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         }
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /**
+     * The favorites that are not on the phone (a song of an online playlist, or of Explore): shown with the other
+     * favorites, and played from the internet. Once downloaded, the file takes the heart (see [adoptWebFavorite]).
+     */
+    val webFavorites: StateFlow<List<Song>> = db.tracks().observeWebFavorites()
+        .map { list -> list.mapNotNull { m -> com.musicflow.play.online.Remote.parse(m.uri)?.asSong()?.copy(favorite = true) } }
+        .flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Is this song of the internet ([title], [artist]) in the favorites? */
+    fun isWebFavorite(title: String, artist: String): Boolean {
+        val key = com.musicflow.play.online.Remote.key(title, artist)
+        return webFavorites.value.any { com.musicflow.play.online.Remote.parse(it.uri)?.key == key }
+    }
+
+    /** A song of the internet in or out of the favorites ([uri]: its tdstream address). True: it is now a favorite. */
+    fun toggleWebFavorite(uri: String): Boolean {
+        val t = com.musicflow.play.online.Remote.parse(uri) ?: return false
+        val key = t.key
+        val same = webFavorites.value.filter { com.musicflow.play.online.Remote.parse(it.uri)?.key == key }.map { it.uri }
+        if (same.isNotEmpty()) { scope.launch { for (u in same) editMeta(u) { it.copy(favorite = false, favoritedAt = 0L) } }; return false }
+        setFavorite(uri, true)
+        return true
+    }
+
+    /** A favorite of the internet now downloaded: the heart goes to its file ([newUri]). */
+    fun adoptWebFavorite(title: String, artist: String, newUri: String) = scope.launch {
+        val key = com.musicflow.play.online.Remote.key(title, artist)
+        val same = db.tracks().allMeta().filter { it.favorite && com.musicflow.play.online.Remote.parse(it.uri)?.key == key }
+        if (same.isEmpty()) return@launch
+        editMeta(newUri) { it.copy(favorite = true, favoritedAt = it.favoritedAt.takeIf { f -> f > 0 } ?: same.maxOf { m -> m.favoritedAt }) }
+        for (m in same) editMeta(m.uri) { it.copy(favorite = false, favoritedAt = 0L) }
+    }
+
     val scan = MutableStateFlow(ScanState())
     /** True once the first reading of the database is done (the library may really be empty). */
     val loaded = MutableStateFlow(false)

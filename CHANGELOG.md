@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.15.4.0 — 2026-12-09 (Android)
+
+- **Nouveaux boutons sur l'écran du lecteur pour un morceau en ligne** (une playlist en ligne, Explorer…), à côté du titre :
+  - **Télécharger** (flèche vers le bas) : le morceau se télécharge sur le téléphone. Pendant le téléchargement, le
+    pourcentage s'affiche, puis une coche quand c'est fini. Le bouton n'apparaît pas si le morceau est déjà téléchargé.
+  - **Favori** (cœur) : le morceau va dans tes favoris, même s'il n'est pas téléchargé. Il apparaît dans « Favorites »
+    et se joue depuis internet. Quand tu le télécharges plus tard, le fichier garde le cœur.
+- Le cœur du menu d'un morceau en ligne (⋮) marche de la même façon et s'affiche bien rempli quand c'est un favori.
+- Rien ne change dans ta bibliothèque, tes playlists et tes réglages.
+
 ## 2.15.3.1 — 2026-12-06 (Android)
 
 - **L'album s'affiche aussi pour les morceaux en ligne** : sur l'écran du lecteur, un morceau écouté sur internet
