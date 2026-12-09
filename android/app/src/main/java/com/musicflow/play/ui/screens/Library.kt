@@ -63,6 +63,9 @@ fun LibraryScreen(m: AppModel) {
     val tab by Td.prefs.libraryTab.state.collectAsStateWithLifecycle()
     val sort by Td.prefs.songSort.state.collectAsStateWithLifecycle()
     val ps by Td.player.state.collectAsStateWithLifecycle()
+    // Worked out once per change of the library or of the sort, not at every song change of the player.
+    val genresAll = remember(lib, tab) { if (tab == "genres") lib.songs.groupBy { it.genre.ifBlank { "Other" } }.toList().sortedByDescending { it.second.size } else emptyList() }
+    val sorted = remember(lib, webFavs, tab, sort) { sortSongs(if (tab == "favorites") lib.favorites + webFavs else lib.songs, sort) }
 
     // The categories (Playlists, Songs, Artists…) are pinned above this page by the Library tab (AppUi.LibraryHub).
 
@@ -83,7 +86,7 @@ fun LibraryScreen(m: AppModel) {
             when (tab) {
                 "folders" -> folderPage(m, lib.folders.path, lib, ps.uri, ps.playing, showTabsHead = true)
                 "genres" -> {
-                    val genres = remember(lib) { lib.songs.groupBy { it.genre.ifBlank { "Other" } }.toList().sortedByDescending { it.second.size } }
+                    val genres = genresAll
                     item { Head("Library", "Genres", plural(genres.size, "genre")) }
                     items(genres, key = { it.first }) { (g, songs) ->
                         Row(
@@ -98,8 +101,7 @@ fun LibraryScreen(m: AppModel) {
                 }
                 else -> {
                     val favs = tab == "favorites"
-                    // Sorted once per change of the library or of the sort, not at every song change of the player.
-                    val list = remember(lib, webFavs, favs, sort) { sortSongs(if (favs) lib.favorites + webFavs else lib.songs, sort) }
+                    val list = sorted
                     item {
                         Head("Library", if (favs) "Favorites" else "Songs", "${plural(list.size, "song")} · ${fmtTotal(list.sumOf { it.durationMs })}")
                         PlayBar(list, m, sort = true)
