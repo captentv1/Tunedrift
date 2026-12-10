@@ -184,6 +184,32 @@ object Online {
             ?: throw Exception("No video for this one.")
     }
 
+    /** A video to watch: the picture, and its sound apart when YouTube gives them apart (null: the sound is in it). */
+    class VideoParts(val video: String, val audio: String?, val userAgent: String)
+
+    /**
+     * The video to watch. YouTube now gives the picture and the sound together only in small sizes, and often not
+     * at all: then the picture alone (up to 720p, 480p when [light]) is played with its sound next to it. The one
+     * file with both is used only when nothing else is there.
+     */
+    suspend fun videoParts(page: String, light: Boolean = false): VideoParts = withContext(Dispatchers.IO) {
+        init()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, page)
+        val progressive = org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP
+        val top = if (light) 480 else 720
+        val pictures = info.videoOnlyStreams.filter { it.isUrl && it.deliveryMethod == progressive && it.height in 1..top }
+        val picture = pictures.filter { it.format?.suffix == "mp4" }.maxByOrNull { it.height } ?: pictures.maxByOrNull { it.height }
+        val sounds = info.audioStreams.filter { it.isUrl && it.deliveryMethod == progressive }
+        val sound = sounds.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate } ?: sounds.maxByOrNull { it.averageBitrate }
+        if (picture != null && sound != null) return@withContext VideoParts(picture.content, sound.content, UA)
+        val both = info.videoStreams.filter { it.isUrl && !it.isVideoOnly && it.deliveryMethod == progressive }
+        val one = both.filter { it.height in 1..720 && it.format?.suffix == "mp4" }.maxByOrNull { it.height } ?: both.maxByOrNull { it.height }
+        if (one != null) return@withContext VideoParts(one.content, null, UA)
+        // Only the picture: shown without sound rather than nothing.
+        if (picture != null) return@withContext VideoParts(picture.content, null, UA)
+        throw Exception("No video for this one.")
+    }
+
     /** Downloads the video itself (Movies/Tunedrift), with the phone's download manager. */
     suspend fun downloadVideo(ctx: Context, o: OnlineSong) {
         val url = videoStream(o.url)
