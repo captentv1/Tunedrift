@@ -360,9 +360,8 @@ object AutoLibrary {
     /** The song of the phone that is this song found online (played from the file, not from the internet). */
     private var ownedOf: Library? = null
     private var ownedMap: Map<String, Song> = emptyMap()
-    private val noise = Regex("[^\\p{L}\\p{N}]+")
-    private fun ownKey(title: String, artist: String) =
-        Library.fold(LyricsStore.cleanTitle(title)).replace(noise, "") + "|" + Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist).replace(noise, "")
+    // The same key as the playlists use (it was a copy of it).
+    private fun ownKey(title: String, artist: String) = com.musicflow.play.online.Remote.key(title, artist)
     @Synchronized private fun owned(lib: Library, title: String, artist: String): Song? {
         if (ownedOf !== lib) { ownedMap = lib.songs.associateBy { ownKey(it.title, it.artist) }; ownedOf = lib }
         return ownedMap[ownKey(title, artist)]

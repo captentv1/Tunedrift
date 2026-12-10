@@ -3,14 +3,15 @@ package com.musicflow.play.data
 import java.text.Normalizer
 
 data class Artist(val name: String, val songs: List<Song>, val albums: List<Album>) {
-    val key: String get() = name.lowercase()
+    val key: String = name.lowercase()
     val cover: Song? get() = songs.firstOrNull()
 }
 
 data class Album(val title: String, val artist: String, val songs: List<Song>) {
-    val key: String get() = songs.firstOrNull()?.albumKey ?: (artist + "\u0000" + title).lowercase()
-    val year: Int get() = songs.maxOfOrNull { it.year } ?: 0
-    val durationMs: Long get() = songs.sumOf { it.durationMs }
+    // Worked out once (they were worked out again at every look, for every album on screen).
+    val key: String = songs.firstOrNull()?.albumKey ?: (artist + "\u0000" + title).lowercase()
+    val year: Int = songs.maxOfOrNull { it.year } ?: 0
+    val durationMs: Long = songs.sumOf { it.durationMs }
 }
 
 data class FolderNode(val path: String, val name: String, val folders: List<FolderNode>, val songs: List<Song>) {
@@ -73,7 +74,7 @@ class Library(val songs: List<Song>) {
     }
     /** The same song more than once (same title and artist, about the same length): the best file first in each group. */
     val duplicates: List<List<Song>> by lazy {
-        songs.groupBy { fold(it.title).replace(Regex("[^\\p{L}\\p{N}]"), "") + "|" + fold(it.mainArtist).replace(Regex("[^\\p{L}\\p{N}]"), "") }
+        songs.groupBy { compact(it.title) + "|" + compact(it.mainArtist) }
             // Same length, 4 s apart at most, whatever the format (an M4A and a FLAC of the same song are a duplicate).
             .values.flatMap { g ->
                 val out = ArrayList<MutableList<Song>>()
@@ -145,6 +146,8 @@ class Library(val songs: List<Song>) {
     }
 
     companion object {
+        // Before EMPTY: building EMPTY already uses it.
+        private val mains = java.util.concurrent.ConcurrentHashMap<String, String>()
         val EMPTY = Library(emptyList())
 
         /** The sorts of the song lists (Library → Songs, smart playlists, playlist order). */
@@ -213,6 +216,18 @@ class Library(val songs: List<Song>) {
         private fun key(n: String) = fold(n).replace(NON_WORD, " ").trim()
 
         /**
+         * A title or a name as simple words, to compare songs: no accents, no "(feat. …)" or "(Official video)", no
+         * punctuation. One function for the whole app (covers, Deezer, lyrics, the online songs used their own copy).
+         */
+        fun words(s: String): String = fold(com.musicflow.play.media.LyricsStore.cleanTitle(s)).replace(NON_WORD, " ").trim()
+
+        /** Letters and digits only, without accents: "AC/DC" and "acdc" are the same. */
+        fun compact(s: String): String = fold(s).replace(NON_WORD, "")
+
+        /** The first artist of a song ("A feat. B" → "A"), worked out once per name (it was read again and again). */
+        fun mainArtistOf(a: String): String = mains[a] ?: (splitArtists(a).firstOrNull() ?: a).also { if (mains.size < 50_000) mains[a] = it }
+
+        /**
          * Learned from the library itself, so any band works without a list: a name with "&", "," or "/" is one
          * artist when it is an album's artist, or when it is on several songs and none of its parts is ever an
          * artist alone (Earth, Wind & Fire; Simon & Garfunkel). "Drake & Rihanna" is cut: both are artists alone.
@@ -238,6 +253,7 @@ class Library(val songs: List<Song>) {
                 if (k in albumNames || c.split(WEAK).none { key(it) in al }) keep += k
             }
             alone = al; wholes = keep
+            mains.clear()
         }
 
         fun splitArtists(a: String): List<String> {
@@ -271,6 +287,11 @@ class Library(val songs: List<Song>) {
             'و' to "ou", 'ي' to "i", 'ى' to "a", 'ئ' to "i", 'ؤ' to "ou", 'ء' to "", 'ڨ' to "g", 'پ' to "p", 'چ' to "ch", 'ڤ' to "v",
         )
 
+        private val ARTICLE = Regex("""\b(?:al|el|l)[- ](?=\p{L})""")
+        private val ARTICLE_JOINED = Regex("""\b(?:al|el)(?=ch|s|t|d|r|z|n|l)""")
+        private val DOUBLE = Regex("""(\p{L})\1+""")
+        private val NOT_WORD_SPACE = Regex("""[^\p{L}\p{N} ]""")
+
         /**
          * A loose spelling, to find a word written another way: Arabic letters written in Latin, then the sounds
          * that are spelled in many ways made the same (ou/u/w, ch/sh, kh/h, c/k/q, y/i, ee/i, double letters).
@@ -281,10 +302,10 @@ class Library(val songs: List<Song>) {
             for (c in s) b.append(ARABIC[c] ?: c.toString())
             var t = b.toString()
             // "al-"/"el-" before a word (Arabic article): left out.
-            t = t.replace(Regex("""\b(?:al|el|l)[- ](?=\p{L})"""), "").replace(Regex("""\b(?:al|el)(?=ch|s|t|d|r|z|n|l)"""), "")
+            t = t.replace(ARTICLE, "").replace(ARTICLE_JOINED, "")
             t = t.replace("sh", "ch").replace("kh", "h").replace("ou", "u").replace('w', 'u').replace("ph", "f").replace("ee", "i")
                 .replace("ck", "k").replace('q', 'k').replace('c', 'k').replace("kh", "h").replace('y', 'i').replace('e', 'a').replace('o', 'u')
-            return t.replace(Regex("""(\p{L})\1+"""), "$1").replace(Regex("""[^\p{L}\p{N} ]"""), " ")
+            return t.replace(DOUBLE, "$1").replace(NOT_WORD_SPACE, " ")
         }
 
         /** Near enough: one letter off (two for long words). */

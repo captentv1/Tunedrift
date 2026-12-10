@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -223,6 +224,22 @@ object Type {
     val button = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
 }
 
+/** Whether the phone's battery saver is on, followed live. */
+@Composable
+private fun rememberPhoneSaver(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pm = remember(ctx) { ctx.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager }
+    var on by remember { androidx.compose.runtime.mutableStateOf(pm?.isPowerSaveMode == true) }
+    androidx.compose.runtime.DisposableEffect(ctx) {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, i: android.content.Intent?) { on = pm?.isPowerSaveMode == true }
+        }
+        try { androidx.core.content.ContextCompat.registerReceiver(ctx, r, android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED) } catch (e: Exception) { }
+        onDispose { try { ctx.unregisterReceiver(r) } catch (e: Exception) { } }
+    }
+    return on
+}
+
 @Composable
 fun TdTheme(content: @Composable () -> Unit) {
     val prefs = Td.prefs
@@ -230,7 +247,9 @@ fun TdTheme(content: @Composable () -> Unit) {
     val paletteId by prefs.palette.state.collectAsStateWithLifecycle()
     val reactive by prefs.reactive.state.collectAsStateWithLifecycle()
     val anim by prefs.animations.state.collectAsStateWithLifecycle()
-    val lite by prefs.batterySaver.state.collectAsStateWithLifecycle()
+    val liteChosen by prefs.batterySaver.state.collectAsStateWithLifecycle()
+    // The phone's own battery saver on: the light look too (no moving backgrounds, no blur), until it is turned off.
+    val lite = liteChosen || rememberPhoneSaver()
     val sysDark = isSystemInDarkTheme()
     val pal = when (paletteId) {
         "auto" -> Palettes.byId(if (sysDark) "liquid-night" else "liquid")

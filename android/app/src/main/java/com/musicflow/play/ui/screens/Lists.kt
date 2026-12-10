@@ -49,6 +49,14 @@ import com.musicflow.play.ui.fmtTotal
 import com.musicflow.play.ui.plural
 import com.musicflow.play.ui.theme.LocalTd
 
+/** What a list page shows at its top, and its songs. */
+private class ListHead {
+    var kicker = ""; var title = ""; var sub = ""; var songs: List<Song> = emptyList(); var cover: Song? = null
+    var numbered = false; var playlistId: Long? = null; var round = false
+    var smart: com.musicflow.play.data.SmartRules? = null
+    var playlist: com.musicflow.play.data.Playlist? = null
+}
+
 /** Artist, album, folder, playlist, genre and the smart lists (favorites, most played…). */
 @Composable
 fun ListScreen(m: AppModel, r: Route) {
@@ -63,50 +71,53 @@ fun ListScreen(m: AppModel, r: Route) {
         return
     }
 
-    var kicker = ""; var title = ""; var sub = ""; var songs: List<Song> = emptyList(); var cover: Song? = null
-    var numbered = false; var playlistId: Long? = null; var round = false
-    var smart: com.musicflow.play.data.SmartRules? = null
-    var playlist: com.musicflow.play.data.Playlist? = null
     var sendOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val syncing by com.musicflow.play.online.Dynamic.syncing.collectAsStateWithLifecycle()
     val dl by com.musicflow.play.online.Online.queue.collectAsStateWithLifecycle()
-    when (r) {
-        is Route.Artist -> lib.artist(r.key)?.let { a ->
-            // By album, then track (as in 1.x): the songs of an album stay together.
-            kicker = "Artist"; title = a.name; songs = com.musicflow.play.data.Library.sorted(a.songs, "album"); cover = a.cover; round = true
-            sub = "${plural(a.songs.size, "song")} · ${plural(a.albums.size, "album")}"
-        }
-        is Route.Album -> lib.album(r.key)?.let { a ->
-            kicker = "Album"; title = a.title; songs = a.songs; cover = a.songs.firstOrNull(); numbered = true
-            sub = listOfNotNull(a.artist, if (a.year > 0) "${a.year}" else null, plural(a.songs.size, "song"), fmtTotal(a.durationMs)).joinToString(" · ")
-        }
-        is Route.Playlist -> lists.firstOrNull { it.id == r.id }?.let { p ->
-            playlist = p
-            if (p.isSmart) {
-                kicker = "Smart playlist · updates by itself"
-                title = p.name; songs = p.songs; cover = p.songs.firstOrNull(); playlistId = p.id; smart = p.smart
-                sub = "${plural(p.songs.size, "song")} · ${fmtTotal(p.songs.sumOf { it.durationMs })}"
-            } else {
-                // An imported playlist: every song in the source's order, the ones not on the phone play from the internet
-                // (GitHub version; the Play version only plays the ones on the phone).
-                val all = if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs
-                kicker = if (p.dynamic) sourceName(p.row.source) else "Playlist"; title = p.name; songs = all; cover = p.songs.firstOrNull(); playlistId = p.id
-                sub = listOfNotNull(plural(all.size, "song"), fmtTotal(all.sumOf { it.durationMs }),
-                    if (p.remoteCount > 0) "${p.songs.size} on your phone" else null).joinToString(" · ")
+    // Worked out once per change of the songs or the playlists: no longer at every step of a download, of a sync or
+    // of the player (an artist's or a genre's songs were sorted again several times a second while downloading).
+    val head = remember(r, lib, lists, webFavs) { ListHead().apply {
+        when (r) {
+            is Route.Artist -> lib.artist(r.key)?.let { a ->
+                // By album, then track (as in 1.x): the songs of an album stay together.
+                kicker = "Artist"; title = a.name; songs = com.musicflow.play.data.Library.sorted(a.songs, "album"); cover = a.cover; round = true
+                sub = "${plural(a.songs.size, "song")} · ${plural(a.albums.size, "album")}"
             }
-        }
-        is Route.Genre -> { kicker = "Genre"; title = r.name; songs = com.musicflow.play.data.Library.sorted(lib.songs.filter { it.genre.ifBlank { "Other" } == r.name }, "artist"); cover = songs.firstOrNull(); sub = plural(songs.size, "song") }
-        is Route.Smart -> {
-            kicker = "Mix"
-            if (r.kind == "favorites") { title = "Favorites"; songs = (lib.favorites + webFavs).sortedBy { com.musicflow.play.data.Library.fold(it.title) }; sub = plural(songs.size, "song") }
-            else {
-                val mix = com.musicflow.play.data.Library.mix(r.kind) ?: com.musicflow.play.data.Library.mix("played")!!
-                title = mix.name; songs = mix.songs(lib); sub = "${mix.sub} · ${plural(songs.size, "song")}"
+            is Route.Album -> lib.album(r.key)?.let { a ->
+                kicker = "Album"; title = a.title; songs = a.songs; cover = a.songs.firstOrNull(); numbered = true
+                sub = listOfNotNull(a.artist, if (a.year > 0) "${a.year}" else null, plural(a.songs.size, "song"), fmtTotal(a.durationMs)).joinToString(" · ")
             }
-            cover = songs.firstOrNull()
+            is Route.Playlist -> lists.firstOrNull { it.id == r.id }?.let { p ->
+                playlist = p
+                if (p.isSmart) {
+                    kicker = "Smart playlist · updates by itself"
+                    title = p.name; songs = p.songs; cover = p.songs.firstOrNull(); playlistId = p.id; smart = p.smart
+                    sub = "${plural(p.songs.size, "song")} · ${fmtTotal(p.songs.sumOf { it.durationMs })}"
+                } else {
+                    // An imported playlist: every song in the source's order, the ones not on the phone play from the internet
+                    // (GitHub version; the Play version only plays the ones on the phone).
+                    val all = if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs
+                    kicker = if (p.dynamic) sourceName(p.row.source) else "Playlist"; title = p.name; songs = all; cover = p.songs.firstOrNull(); playlistId = p.id
+                    sub = listOfNotNull(plural(all.size, "song"), fmtTotal(all.sumOf { it.durationMs }),
+                        if (p.remoteCount > 0) "${p.songs.size} on your phone" else null).joinToString(" · ")
+                }
+            }
+            is Route.Genre -> { kicker = "Genre"; title = r.name; songs = com.musicflow.play.data.Library.sorted(lib.songs.filter { it.genre.ifBlank { "Other" } == r.name }, "artist"); cover = songs.firstOrNull(); sub = plural(songs.size, "song") }
+            is Route.Smart -> {
+                kicker = "Mix"
+                if (r.kind == "favorites") { title = "Favorites"; songs = (lib.favorites + webFavs).sortedBy { com.musicflow.play.data.Library.fold(it.title) }; sub = plural(songs.size, "song") }
+                else {
+                    val mix = com.musicflow.play.data.Library.mix(r.kind) ?: com.musicflow.play.data.Library.mix("played")!!
+                    title = mix.name; songs = mix.songs(lib); sub = "${mix.sub} · ${plural(songs.size, "song")}"
+                }
+                cover = songs.firstOrNull()
+            }
+            else -> {}
         }
-        else -> {}
-    }
+    } }
+    val kicker = head.kicker; val title = head.title; val sub = head.sub; var songs = head.songs; val cover = head.cover
+    val numbered = head.numbered; val playlistId = head.playlistId; val round = head.round
+    val smart = head.smart; val playlist = head.playlist
 
     // Reordering a playlist: the new order shows at once and is saved after each move.
     var ordering by remember(r) { mutableStateOf(false) }

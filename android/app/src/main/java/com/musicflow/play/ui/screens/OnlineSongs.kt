@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 /** About how many MB a song of [sec] seconds takes once downloaded (about 160 kbps). */
 private fun mbOf(sec: Int) = sec * 160.0 / 8 / 1024
 
-private fun songKey(t: Deezer.Track) = Library.fold(LyricsStore.cleanTitle(t.title)).replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+private fun songKey(t: Deezer.Track) = Library.words(t.title)
 
 /** "Play all" and "Download N missing (≈ X MB)" for a list of songs found online. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -93,7 +93,7 @@ fun AlbumOnline(m: AppModel, title: String, artist: String) {
                 state = "loading"
                 scope.launch {
                     state = try {
-                        val words = { s: String -> Library.fold(LyricsStore.cleanTitle(s)).replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() }
+                        val words = { s: String -> Library.words(s) }
                         val found = Deezer.searchAlbums(title, artist)
                         val best = found.firstOrNull { words(it.title) == words(title) } ?: found.firstOrNull { words(it.title).startsWith(words(title)) } ?: found.firstOrNull()
                         if (best == null) "This album was not found online."

@@ -265,6 +265,14 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         val upK = 1.0 / (rate * 4.0); val downK = 1.0 / (rate * 0.4)
         val muteK = 1.0 / (rate * 0.03)
         val muteWant = if (s.muted) 0.0 else 1.0
+        // Nothing to change in the sound (no equalizer, no effect: the usual case): the short way, which costs the
+        // phone much less while the music plays. The sound that comes out is the same.
+        if (!anyEq && bass.bypass && !s.djEq && filt.bypass && filt2.bypass && crush <= 0.01 && flAmt <= 0.01 && echoAmt <= 0.01 &&
+            rev <= 0.01 && gate <= 0.01 && !kara && !level && preamp == 1.0 && fadeLeft == 0 && !s.muted && muteGain > 0.9999) {
+            plainPass(inBuf, out, frames)
+            return
+        }
+        wasPlain = false
         for (fr in 0 until frames) {
             var power = 0.0
             var mono = 0.0
@@ -353,6 +361,36 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         }
         // A piece of a frame at the end (never in a sane stream) is dropped rather than read as the next channel.
         inputBuffer.position(inputBuffer.limit())
+        out.flip()
+        meter.feed(sqrt(sum / max(1, frames)), sqrt(lowSum / max(1, frames)), pk)
+    }
+
+    /** Set while the short way is taken: the echoes and reverb start from silence when an effect is turned on. */
+    private var wasPlain = false
+
+    /** The sound as it is (with only the soft limit of the long way), and the level meter. */
+    private fun plainPass(inBuf: ByteBuffer, out: ByteBuffer, frames: Int) {
+        if (!wasPlain) {
+            wasPlain = true
+            delay.fill(0f); flang.fill(0f); comb.forEach { it.fill(0f) }; combStore.fill(0.0)
+            muteGain = 1.0
+        }
+        var sum = 0.0; var lowSum = 0.0; var pk = 0.0
+        for (fr in 0 until frames) {
+            var mono = 0.0
+            for (ch in 0 until channels) {
+                var x = inBuf.short.toDouble() / 32768.0
+                val ax = abs(x)
+                if (ax > 0.9) x = (if (x < 0) -1.0 else 1.0) * (0.9 + 0.1 * tanh((ax - 0.9) / 0.1))
+                out.putShort((x * 32767.0).toInt().coerceIn(-32768, 32767).toShort())
+                mono += x
+                val a = abs(x); if (a > pk) pk = a
+            }
+            mono /= channels
+            sum += mono * mono
+            lowSum += meter.lowPassStep(mono, 0.02).let { it * it }
+        }
+        inBuf.position(inBuf.limit())
         out.flip()
         meter.feed(sqrt(sum / max(1, frames)), sqrt(lowSum / max(1, frames)), pk)
     }

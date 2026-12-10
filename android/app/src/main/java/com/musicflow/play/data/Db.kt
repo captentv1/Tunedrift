@@ -104,7 +104,7 @@ data class Song(
     val playCount: Int,
     val lastPlayedMs: Long,
 ) {
-    val mainArtist: String get() = Library.splitArtists(artist).firstOrNull() ?: artist
+    val mainArtist: String get() = Library.mainArtistOf(artist)
     val albumKey: String get() = (albumArtist.ifBlank { mainArtist } + "\u0000" + album).lowercase()
     val ext: String get() = path.substringAfterLast('.', "").lowercase()
 }

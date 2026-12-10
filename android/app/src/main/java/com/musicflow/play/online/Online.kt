@@ -83,13 +83,20 @@ object Online {
             .build()
     }
 
+    /**
+     * For small things (covers, lyrics): shorter waits, and the same connections as the rest of the app, kept open
+     * (each cover or lyric opened a new connection before, a few hundred milliseconds each).
+     */
+    val quick: OkHttpClient by lazy { http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).build() }
+
     /** Throws when the strict offline mode is on and [host] is on the internet (not the Wi-Fi at home). */
     fun guard(host: String = "") {
         if (!Td.prefs.offline.value) return
         val local = host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("127.") || host == "localhost" ||
-            Regex("""^172\.(1[6-9]|2\d|3[01])\.""").containsMatchIn(host) || host.endsWith(".local")
+            PRIVATE_172.containsMatchIn(host) || host.endsWith(".local")
         if (!local) throw java.io.IOException("Offline mode is on (Settings → Playback).")
     }
+    private val PRIVATE_172 = Regex("""^172\.(1[6-9]|2\d|3[01])\.""")
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -163,12 +170,17 @@ object Online {
         search("$artist $title".trim(), 5, "videos").firstOrNull()?.url
     }
 
-    /** The picture and the sound together (one file, up to 720p), for watching or downloading a video. */
-    suspend fun videoStream(page: String): String = withContext(Dispatchers.IO) {
+    /**
+     * The picture and the sound together (one file, up to 720p), for watching or downloading a video. [light]: at most
+     * 480p (on mobile data or with the battery saver: less data and less work for the phone, on a phone screen).
+     */
+    suspend fun videoStream(page: String, light: Boolean = false): String = withContext(Dispatchers.IO) {
         init()
         val info = StreamInfo.getInfo(ServiceList.YouTube, page)
         val v = info.videoStreams.filter { it.isUrl && !it.isVideoOnly && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
-        (v.filter { it.height in 1..720 && it.format?.suffix == "mp4" }.maxByOrNull { it.height } ?: v.maxByOrNull { it.height })?.content
+        val top = if (light) 480 else 720
+        (v.filter { it.height in 1..top && it.format?.suffix == "mp4" }.maxByOrNull { it.height }
+            ?: v.filter { it.height in 1..720 && it.format?.suffix == "mp4" }.maxByOrNull { it.height } ?: v.maxByOrNull { it.height })?.content
             ?: throw Exception("No video for this one.")
     }
 
@@ -209,7 +221,7 @@ object Online {
             if (!Library.fold(r.title).contains(t.take(14))) score += 10
             // A live, cover, remix, karaoke, sped up… that was not asked for comes last.
             if (Td.prefs.dlAvoidVersions.value) score += 12 * (versionWords(r.title) - asked).size
-            if (artist.isNotBlank() && !Library.fold(r.artist).contains(Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist))) score += 6
+            if (artist.isNotBlank() && !Library.fold(r.artist).contains(Library.fold(Library.mainArtistOf(artist)))) score += 6
             if (durationSec > 0 && r.durationSec > 0) score += (kotlin.math.abs(r.durationSec - durationSec) / 4).coerceAtMost(8)
             score
         }.firstOrNull()
@@ -503,9 +515,12 @@ object Online {
             // Another version of the same title (live, remix, acoustic…, or a clearly different length) is kept apart:
             // both are kept, as in 1.x.
             val wanted = versionWords(s.title)
+            // What is looked for is worked out once, not again for each song of the library.
+            val wantTitle = Library.fold(LyricsStore.cleanTitle(s.title))
+            val wantArtist = Library.fold(Library.mainArtistOf(s.artist))
             val have = if (!p.dlSkipExisting.value) null else lib.songs.firstOrNull {
-                Library.fold(LyricsStore.cleanTitle(it.title)) == Library.fold(LyricsStore.cleanTitle(s.title)) &&
-                    Library.fold(it.artist).contains(Library.fold(Library.splitArtists(s.artist).firstOrNull() ?: s.artist)) &&
+                Library.fold(LyricsStore.cleanTitle(it.title)) == wantTitle &&
+                    Library.fold(it.artist).contains(wantArtist) &&
                     versionWords(it.title) == wanted &&
                     (s.durationSec <= 0 || it.durationMs <= 0 || kotlin.math.abs(it.durationMs / 1000 - s.durationSec) <= 10)
             }
@@ -754,7 +769,7 @@ object Online {
     private fun byArtist(artist: String, album: String): String {
         val mode = Td.prefs.dlFolders.value
         if (mode.isEmpty()) return ""
-        val a = safe(Library.splitArtists(artist).firstOrNull() ?: artist).trim('.', ' ').ifEmpty { "Unknown artist" }
+        val a = safe(Library.mainArtistOf(artist)).trim('.', ' ').ifEmpty { "Unknown artist" }
         val b = safe(album).trim('.', ' ')
         return if (mode == "artist/album" && b.isNotEmpty()) "$a/$b" else a
     }
@@ -852,7 +867,9 @@ object Online {
 
     private fun isVideoPicture(u: String) = u.contains("ytimg.com") || u.contains("googleusercontent.com") || u.contains("ggpht.com")
 
-    private fun safe(s: String) = s.replace(Regex("""[\\/:*?"<>|]"""), " ").replace(Regex("\\s+"), " ").trim().take(150)
+    private val BAD_CHARS = Regex("""[\\/:*?"<>|]""")
+    private val SPACES = Regex("\\s+")
+    private fun safe(s: String) = s.replace(BAD_CHARS, " ").replace(SPACES, " ").trim().take(150)
 
     private class RangeIgnored : Exception("range")
 
@@ -868,47 +885,48 @@ object Online {
         }
     }
 
+    /**
+     * In parts of 4 MB (YouTube slows down one long request), each written straight into the file as it comes. The
+     * first part also gives the size of the song (before, a separate request was made just to ask it: one wait less
+     * per song). A part cut in the middle goes on from where it stopped, instead of starting the part again.
+     */
     private fun fetchParts(url: String, out: File, progress: (Int) -> Unit) {
-        val head = http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=0-0").header("User-Agent", UA).build()).execute()
-        val total = head.use { r -> r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: r.body?.contentLength() ?: -1L }
+        val chunk = 4_000_000L
+        val buf = ByteArray(64 * 1024)
+        var total = -1L
+        var pos = 0L
+        var last = -1
+        var failures = 0
         out.outputStream().use { o ->
-            if (total <= 0) {
-                http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", UA).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
-                    r.body!!.byteStream().copyTo(o)
-                }
-                return
-            }
-            var pos = 0L
-            val chunk = 1_000_000L * 4
-            var last = -1
-            while (pos < total) {
+            while (total < 0 || pos < total) {
                 // Paused: the song waits here and goes on from where it was.
                 while (_paused.value) Thread.sleep(500)
-                val end = minOf(total - 1, pos + chunk - 1)
-                // A part that fails (a short network cut, a busy server) is asked again twice before giving up.
-                var bytes: ByteArray? = null
-                for (attempt in 0..2) {
-                    try {
-                        http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", UA).build()).execute().use { r ->
-                            if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
-                            // A server that ignores the range sends the whole file again: written as it is, the song
-                            // would be a mix of pieces. Then it is downloaded in one go instead.
-                            if (r.code != 206) throw RangeIgnored()
-                            bytes = r.body!!.bytes()
+                val end = if (total > 0) minOf(total - 1, pos + chunk - 1) else pos + chunk - 1
+                try {
+                    http.newCall(okhttp3.Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", UA).build()).execute().use { r ->
+                        if (!r.isSuccessful) throw Exception("Download refused (${r.code})")
+                        // A server that ignores the range sends the whole file again: written as it is, the song
+                        // would be a mix of pieces. Then it is downloaded in one go instead.
+                        if (r.code != 206) throw RangeIgnored()
+                        if (total < 0) total = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()?.takeIf { it > 0 } ?: throw RangeIgnored()
+                        val input = r.body!!.byteStream()
+                        var got = 0L
+                        while (true) {
+                            val k = input.read(buf)
+                            if (k < 0) break
+                            o.write(buf, 0, k)
+                            pos += k; got += k
+                            val pct = (pos * 100 / total).toInt()
+                            if (pct >= last + 2 || (pct == 100 && last != 100)) { last = pct; progress(pct) }
                         }
-                        break
-                    } catch (e: RangeIgnored) { throw e } catch (e: Exception) {
-                        if (attempt == 2) throw e
-                        Thread.sleep(1000L * (attempt + 1))
+                        if (got == 0L) throw Exception("Download cut")
                     }
+                    failures = 0
+                } catch (e: RangeIgnored) { throw e } catch (e: Exception) {
+                    // A part that fails (a short network cut, a busy server) is asked again twice before giving up.
+                    if (++failures > 2) throw e
+                    Thread.sleep(1000L * failures)
                 }
-                val b = bytes ?: throw Exception("Download cut")
-                if (b.isEmpty()) throw Exception("Download cut")
-                o.write(b)
-                pos += b.size
-                val pct = (pos * 100 / total).toInt()
-                if (pct != last) { last = pct; progress(pct) }
             }
         }
     }

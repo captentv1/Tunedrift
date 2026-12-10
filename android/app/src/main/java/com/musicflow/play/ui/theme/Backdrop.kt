@@ -46,20 +46,29 @@ class Pulse {
     }
 }
 
+/** The one clock of the moving backgrounds, shared by every screen (one animation instead of one per screen). */
+val LocalPulse = androidx.compose.runtime.staticCompositionLocalOf<Pulse?> { null }
+
 @Composable
 fun rememberPulse(): Pulse {
+    // Inside the app's screens the clock already runs: it is shared, not started a second (or third) time.
+    LocalPulse.current?.let { return it }
     val look = LocalTd.current
     val pulse = remember { Pulse() }
     val state by Td.player.state.collectAsStateWithLifecycle()
     LaunchedEffect(look.animations, look.reactive, state.playing) {
         if (!look.animations) return@LaunchedEffect
         var last = 0L
+        // With music (and moving with it): every frame. Without: the shapes only drift slowly, so about 15 frames a
+        // second look the same and cost the battery a quarter as much.
+        val full = state.playing && look.reactive
         while (true) {
             withFrameNanos { t ->
                 val dt = if (last == 0L) 0.016f else ((t - last) / 1e9f).coerceIn(0f, 0.1f)
                 last = t
                 pulse.step(dt, state.playing, look.reactive)
             }
+            if (!full) kotlinx.coroutines.delay(50)
         }
     }
     return pulse
@@ -67,14 +76,18 @@ fun rememberPulse(): Pulse {
 
 /** The background of every screen, for each style. [tint] is the cover's color on the player screen. */
 @Composable
-fun Backdrop(pulse: Pulse, modifier: Modifier = Modifier.fillMaxSize(), tint: Color? = null) {
+fun Backdrop(pulse: Pulse, modifier: Modifier = Modifier.fillMaxSize(), tint: Color? = null, still: Boolean = false) {
     val look = LocalTd.current
+    // [still]: hidden under another full screen (the player): drawn once as it is, not again at every frame.
+    val frozen = remember(still) { if (still) androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { pulse.time } else -1f }
     Canvas(modifier) {
         drawRect(look.p.bg)
-        val t = pulse.time
-        val beat = pulse.bass * 0.22f + pulse.kick * 0.08f
+        val t = if (frozen >= 0f) frozen else pulse.time
+        val bass = if (frozen >= 0f) 0f else pulse.bass
+        val kick = if (frozen >= 0f) 0f else pulse.kick
+        val beat = bass * 0.22f + kick * 0.08f
         when (look.style) {
-            Style.LIQUID -> { blobs(look, t, beat, tint, 1.15f); shapes(look, t, pulse) }
+            Style.LIQUID -> { blobs(look, t, beat, tint, 1.15f); shapes(look, t, bass, kick) }
             Style.GLASS -> blobs(look, t, beat, tint, 1f)
             Style.CLASSIC -> {
                 val g1 = tint?.copy(alpha = .22f) ?: look.t2
@@ -100,7 +113,7 @@ private fun DrawScope.blobs(look: Look, t: Float, beat: Float, tint: Color?, spr
 }
 
 /** Liquid Glass: glass shapes that float, turn and swell with the beat. */
-private fun DrawScope.shapes(look: Look, t: Float, pulse: Pulse) {
+private fun DrawScope.shapes(look: Look, t: Float, bass: Float, kick: Float) {
     val w = size.width; val h = size.height
     val unit = min(w, h)
     val dark = look.dark
@@ -120,7 +133,7 @@ private fun DrawScope.shapes(look: Look, t: Float, pulse: Pulse) {
         val ph = t * s.speed + i * 2.1f
         val cx = (s.x + sin(ph) * .04f) * w
         val cy = (s.y + cos(ph * .8f) * .035f) * h
-        val r = s.r * unit * (1f + pulse.bass * .10f + pulse.kick * (if (i % 3 == 0) .06f else .03f))
+        val r = s.r * unit * (1f + bass * .10f + kick * (if (i % 3 == 0) .06f else .03f))
         val angle = t * s.spin
         withTransform({ rotate(angle, Offset(cx, cy)) }) {
             when (s.kind) {

@@ -87,9 +87,11 @@ fun AppUi(m: AppModel) {
     val look = LocalTd.current
     val pulse = rememberPulse()
     val ps by Td.player.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(com.musicflow.play.ui.theme.LocalPulse provides pulse) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > 760.dp
-        Backdrop(pulse)
+        // Under the open player the background is not seen: it stops moving (the player has its own).
+        Backdrop(pulse, still = m.nowOpen)
         Row(Modifier.fillMaxSize()) {
             if (wide) SideNav(m)
             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -121,6 +123,7 @@ fun AppUi(m: AppModel) {
         Sheet(m.toolsOpen, { m.toolsOpen = false }) { ToolsSheet(m) }
         Sheet(m.playerMore, { m.playerMore = false }) { PlayerMoreSheet(m) }
         VideoView(m)
+    }
     }
     BackHandler(m.toolsOpen || m.playerMore || m.videoOpen || m.castOpen || m.nowOpen || m.carMode || m.stack.size > 1 || m.route != Route.Home || m.soundOpen) { m.back() }
     // A song the player could not read: said once, with the reason (it is also in Settings → Playback).
@@ -325,13 +328,15 @@ private fun MiniPlayer(m: AppModel, pulse: Pulse) {
     }
     val classic = look.style == Style.CLASSIC
     val shape = if (classic) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else RoundedCornerShape(look.radius)
-    val glow by animateFloatAsState(if (ps.playing) pulse.bass else 0f, label = "glow")
+    // The glow follows the music in the drawing only: the bar is not rebuilt at every frame.
+    val playing = ps.playing
     Box(
         Modifier.fillMaxWidth()
             .then(if (classic) Modifier else Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp))
             .offset { IntOffset(drag.roundToInt(), 0) }
             .glass(look, shape, fill = if (classic) null else if (look.dark) look.p.menu.copy(alpha = .95f) else Color.White.copy(alpha = .93f))
             .drawBehind {
+                val glow = if (playing) pulse.bass else 0f
                 if (look.reactive && glow > 0.01f) drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(look.accent.copy(alpha = .22f * glow), Color.Transparent)))
                 drawRect(look.accent, Offset(0f, size.height - 3.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * progress.coerceIn(0f, 1f), 3.dp.toPx()))
             }

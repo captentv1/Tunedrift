@@ -709,7 +709,7 @@ private fun ColumnScope.AlbumFixer(songs: List<Song>, m: AppModel) {
     var useCover by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val key: (String) -> String = { com.musicflow.play.data.Library.fold(com.musicflow.play.media.LyricsStore.cleanTitle(it)).replace(Regex("""[^\p{L}\p{N}]"""), "") }
+    val key: (String) -> String = { com.musicflow.play.data.Library.compact(com.musicflow.play.media.LyricsStore.cleanTitle(it)) }
     LaunchedEffect(songs) {
         try {
             val found = com.musicflow.play.online.Deezer.searchAlbums(shortAlbum(first.album), first.albumArtist.ifBlank { first.mainArtist })

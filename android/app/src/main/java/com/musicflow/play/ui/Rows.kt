@@ -128,15 +128,22 @@ fun Art(song: Song?, size: Dp, modifier: Modifier = Modifier, shape: Shape = Rou
 /** Little moving bars next to the song playing. */
 @Composable
 fun EqBars(playing: Boolean, color: Color) {
+    if (!playing) {
+        // Paused: still bars, and no animation running for nothing.
+        Box(Modifier.size(14.dp, 12.dp).drawBehind { eqDraw(color, .6f, 1f, .4f) })
+        return
+    }
     val t = rememberInfiniteTransition(label = "eq")
-    val a by t.animateFloat(.3f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "a")
-    val b by t.animateFloat(1f, .4f, infiniteRepeatable(tween(380), RepeatMode.Reverse), label = "b")
-    val c by t.animateFloat(.5f, .9f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "c")
-    Box(Modifier.size(14.dp, 12.dp).drawBehind {
-        val hs = if (playing) listOf(a, b, c) else listOf(.6f, 1f, .4f)
-        val w = 3.dp.toPx()
-        hs.forEachIndexed { i, h -> drawRoundRect(color, Offset(i * 5.dp.toPx(), size.height * (1 - h)), Size(w, size.height * h), CornerRadius(1f)) }
-    })
+    val a = t.animateFloat(.3f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "a")
+    val b = t.animateFloat(1f, .4f, infiniteRepeatable(tween(380), RepeatMode.Reverse), label = "b")
+    val c = t.animateFloat(.5f, .9f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "c")
+    // Read while drawing only: the row of the song is not rebuilt at every frame.
+    Box(Modifier.size(14.dp, 12.dp).drawBehind { eqDraw(color, a.value, b.value, c.value) })
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.eqDraw(color: Color, a: Float, b: Float, c: Float) {
+    val w = 3.dp.toPx()
+    for ((i, h) in floatArrayOf(a, b, c).withIndex()) drawRoundRect(color, Offset(i * 5.dp.toPx(), size.height * (1 - h)), Size(w, size.height * h), CornerRadius(1f))
 }
 
 @Composable
