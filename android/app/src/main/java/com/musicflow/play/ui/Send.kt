@@ -159,14 +159,24 @@ fun VideoView(m: AppModel) {
             val page = own ?: com.musicflow.play.online.Online.findVideo(song?.title ?: com.musicflow.play.PlaybackService.title, song?.artist ?: com.musicflow.play.PlaybackService.artist)
                 ?: throw Exception("No video found for this song.")
             val saver = Td.prefs.batterySaver.value || (ctx.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
-            val url = com.musicflow.play.online.Online.videoStream(page, light = saver || com.musicflow.play.online.Online.onMobileData(ctx))
-            exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+            val parts = com.musicflow.play.online.Online.videoParts(page, light = saver || com.musicflow.play.online.Online.onMobileData(ctx))
+            // The same browser name as the rest of the app (YouTube refuses some others), and the picture and its sound
+            // played together when YouTube gives them apart.
+            val http = androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent(parts.userAgent).setAllowCrossProtocolRedirects(true)
+            val make = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(http)
+            val picture = make.createMediaSource(androidx.media3.common.MediaItem.fromUri(parts.video))
+            exo.setMediaSource(parts.audio?.let { a -> androidx.media3.exoplayer.source.MergingMediaSource(picture, make.createMediaSource(androidx.media3.common.MediaItem.fromUri(a))) } ?: picture)
             exo.prepare()
             if (same) exo.seekTo(at)
             exo.play()
         } catch (e: Exception) { error = e.message ?: "The video can't be played now." }
     }
     DisposableEffect(Unit) {
+        // A video that can't be read says why, instead of a black screen.
+        val l = object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { error = "The video can't be played now (${e.errorCodeName})." }
+        }
+        exo.addListener(l)
         onDispose {
             val pos = exo.currentPosition
             exo.release()

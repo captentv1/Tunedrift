@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1.1 — 2026-12 (Android)
+
+- **Clips vidéo réparés** : YouTube ne donne presque plus l'image et le son dans un seul fichier, alors le clip ne se
+  lançait pas. Maintenant l'image (jusqu'à 720p, 480p sur données mobiles ou avec l'économiseur de batterie) et son son
+  sont lus ensemble. Si une vidéo ne peut vraiment pas être lue, l'appli dit pourquoi au lieu d'un écran noir.
+
 ## 3.0.1.0 — 2026-12 (Android)
 
 - **Appli plus rapide et moins gourmande en batterie** :
