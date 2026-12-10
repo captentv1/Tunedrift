@@ -149,7 +149,9 @@ class PlaybackService : MediaLibraryService() {
 
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "now"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaLibrarySession.Builder(this, player, callback)
+        // The system's media controls (quick settings, lock screen), Android Auto and headphones see AlwaysNext: the
+        // "next" button is always there, even on the last song of the queue (it goes back to the first one).
+        session = MediaLibrarySession.Builder(this, AlwaysNext(player), callback)
             .setSessionActivity(open)
             .setBitmapLoader(CoverLoader(this))
             .build()
@@ -696,7 +698,7 @@ class PlaybackService : MediaLibraryService() {
         val n = presses; presses = 0
         when {
             n >= 3 -> { player.seekToPrevious() }
-            n == 2 -> player.seekToNext()
+            n == 2 -> session?.player?.seekToNext() ?: player.seekToNext()
             else -> if (player.isPlaying) player.pause() else { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
         }
     }
@@ -1020,7 +1022,7 @@ class PlaybackService : MediaLibraryService() {
             "play" -> { if (player.mediaItemCount == 0) start(lib.songs, true) else resume() }
             "pause" -> player.pause()
             "toggle" -> if (player.isPlaying) player.pause() else resume()
-            "next" -> player.seekToNextMediaItem()
+            "next" -> session?.player?.seekToNextMediaItem() ?: player.seekToNextMediaItem()
             "back10" -> player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
             "fwd10" -> player.seekTo(player.currentPosition + 10_000)
             "prev" -> player.seekToPrevious()
@@ -1136,6 +1138,43 @@ private class CoverLoader(private val ctx: Context) : androidx.media3.common.uti
         }
         return f
     }
+}
+
+/**
+ * The player as the system's media controls, the notification, Android Auto and the app's buttons see it: "next" is
+ * always available, like in Samsung Music. Without it, on the last song of the queue (or a song played alone), Android
+ * took away the next button and put another button (favorite) in its place. At the end of the queue, next goes back to
+ * the first song of the play order (shuffled order when shuffle is on).
+ */
+private class AlwaysNext(p: Player) : androidx.media3.common.ForwardingPlayer(p) {
+    private fun withNext(c: Player.Commands): Player.Commands =
+        if (wrappedPlayer.mediaItemCount == 0) c
+        else c.buildUpon().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM).build()
+
+    override fun getAvailableCommands(): Player.Commands = withNext(super.getAvailableCommands())
+    override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+
+    private fun hasRealNext() = wrappedPlayer.hasNextMediaItem() || wrappedPlayer.isCurrentMediaItemLive
+
+    private fun toFirst() {
+        val tl = wrappedPlayer.currentTimeline
+        if (tl.isEmpty) return
+        wrappedPlayer.seekTo(tl.getFirstWindowIndex(wrappedPlayer.shuffleModeEnabled), 0L)
+    }
+
+    override fun seekToNext() { if (hasRealNext()) super.seekToNext() else toFirst() }
+    override fun seekToNextMediaItem() { if (wrappedPlayer.hasNextMediaItem()) super.seekToNextMediaItem() else toFirst() }
+
+    // The media session and the app's controller are told of the commands with "next" added, too.
+    private val wrapped = java.util.IdentityHashMap<Player.Listener, Player.Listener>()
+    override fun addListener(listener: Player.Listener) {
+        val w = object : Player.Listener by listener {
+            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) = listener.onAvailableCommandsChanged(withNext(availableCommands))
+        }
+        wrapped[listener] = w
+        super.addListener(w)
+    }
+    override fun removeListener(listener: Player.Listener) { super.removeListener(wrapped.remove(listener) ?: listener) }
 }
 
 /** The phone's notification: play/pause, previous, next, favorite and shuffle (Android Auto has more buttons). */
