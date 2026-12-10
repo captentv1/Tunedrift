@@ -1164,17 +1164,6 @@ private class AlwaysNext(p: Player) : androidx.media3.common.ForwardingPlayer(p)
 
     override fun seekToNext() { if (hasRealNext()) super.seekToNext() else toFirst() }
     override fun seekToNextMediaItem() { if (wrappedPlayer.hasNextMediaItem()) super.seekToNextMediaItem() else toFirst() }
-
-    // The media session and the app's controller are told of the commands with "next" added, too.
-    private val wrapped = java.util.IdentityHashMap<Player.Listener, Player.Listener>()
-    override fun addListener(listener: Player.Listener) {
-        val w = object : Player.Listener by listener {
-            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) = listener.onAvailableCommandsChanged(withNext(availableCommands))
-        }
-        wrapped[listener] = w
-        super.addListener(w)
-    }
-    override fun removeListener(listener: Player.Listener) { super.removeListener(wrapped.remove(listener) ?: listener) }
 }
 
 /** The phone's notification: play/pause, previous, next, favorite and shuffle (Android Auto has more buttons). */
