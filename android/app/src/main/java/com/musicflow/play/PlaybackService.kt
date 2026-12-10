@@ -57,6 +57,9 @@ class PlaybackService : MediaLibraryService() {
         private const val CMD_REPEAT = "td.repeat"
         private const val CMD_BACK = "td.back15"
         private const val CMD_FWD = "td.fwd15"
+        /** Same id and channel as the player's notification (Media3's defaults): its own replaces the simple one. */
+        private const val HOLD_ID = 1001
+        private const val HOLD_CHANNEL = "default_channel_id"
 
         // What the widgets show.
         @Volatile var running = false
@@ -380,6 +383,7 @@ class PlaybackService : MediaLibraryService() {
                         }
                     }
                 }
+                silenceWatch()
                 val at = sleepAt.value
                 if (at > 0 && System.currentTimeMillis() >= at) {
                     sleepAt.value = 0L
@@ -394,6 +398,50 @@ class PlaybackService : MediaLibraryService() {
                 if (n % 2 == 0 && player.isPlaying) PlayerWidget.progress(this@PlaybackService)
             }
         }
+    }
+
+    // ---- Songs that play without any sound ----
+
+    private var silentOf = ""
+    private var silentSec = 0
+    private var silentSkips = 0
+
+    /**
+     * A song whose time goes on but that has no sound at all (a download or a copy that went wrong): the sound of the
+     * file itself is checked once a second (before the equalizer, the effects and "Mute"). Complete silence from its
+     * start for 10 seconds, or for 45 seconds in the middle, and the next song plays instead. A song downloaded by
+     * Tunedrift that is silent from its start is downloaded again by itself. Quiet intros are not silence: only a
+     * level below about -60 dB counts. Five silent songs in a row: the music stops and the app says why.
+     */
+    private fun silenceWatch() {
+        val item = player.currentMediaItem
+        val peak = Td.meter.takeInputPeak()
+        val fresh = android.os.SystemClock.elapsedRealtime() - Td.meter.fedAt < 1_500
+        // AI karaoke "voice alone": the parts without voice are silent on purpose (never skipped or downloaded again).
+        if (item == null || Items.isRadio(item) || !player.isPlaying || crossfade.busy || com.musicflow.play.audio.VoiceSplit.mode.value == com.musicflow.play.audio.VoiceSplit.VOICE_ONLY) { if (item?.mediaId != silentOf) silentSec = 0; return }
+        if (item.mediaId != silentOf) { silentOf = item.mediaId; silentSec = 0 }
+        // The sound does not go through the app's own sound chain (more than 2 channels): nothing to measure.
+        if (!fresh) return
+        if (peak > 33) { silentSec = 0; silentSkips = 0; return }
+        silentSec++
+        val pos = player.currentPosition
+        val fromStart = pos < 15_000 && silentSec * 1000L >= pos - 2_000
+        if (silentSec < (if (fromStart) 10 else 45)) return
+        silentSec = 0
+        val here = item.mediaId
+        val song = Td.repo.library.value.byUri[here]
+        val name = song?.title ?: com.musicflow.play.online.Remote.parse(here)?.title ?: player.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This song"
+        android.util.Log.w("Tunedrift", "No sound in $here at $pos ms: skipped")
+        silentSkips++
+        if (fromStart && song != null) com.musicflow.play.online.Online.repair(song)
+        if (silentSkips >= 5 || !player.hasNextMediaItem()) {
+            lastProblem.value = if (silentSkips >= 5) "Several songs in a row have no sound: the music is paused." else "$name has no sound."
+            silentSkips = 0
+            player.pause()
+            return
+        }
+        lastProblem.value = "$name has no sound: the next song plays." + if (fromStart && song != null && com.musicflow.play.online.Online.supported) " It is downloaded again if Tunedrift downloaded it." else ""
+        player.seekToNextMediaItem()
     }
 
     private fun fadeOutAndPause() {
@@ -885,6 +933,11 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_COMMAND) {
+            // Started by a widget button (as a foreground service): Android stops the whole app a few seconds later if
+            // the service does not show a notification at once. Android's player only shows one when there is a song
+            // ready, which is not the case right after the app was closed by Android (the queue is read back a moment
+            // later) or for a pause: a simple one is shown now, then replaced by the player's or taken away.
+            holdForeground()
             val cmd = intent.getStringExtra(EXTRA_COMMAND).orEmpty()
             // Right after the app starts, the library may not be read yet: the command waits for it (a few seconds)
             // instead of doing nothing (nothing played, and Android then closed the app for not showing its notification).
@@ -902,6 +955,37 @@ class PlaybackService : MediaLibraryService() {
             return START_NOT_STICKY
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private val releaseHold = Runnable {
+        // The player shows its own notification while it plays; otherwise the simple one is taken away (the player's
+        // notification of a paused song stays where it is).
+        if (player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)) return@Runnable
+        try { stopForeground(if (player.mediaItemCount > 0) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE) } catch (e: Exception) { }
+    }
+
+    private fun holdForeground() {
+        try {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(HOLD_CHANNEL) == null)
+                nm.createNotificationChannel(android.app.NotificationChannel(HOLD_CHANNEL, "Now playing", android.app.NotificationManager.IMPORTANCE_LOW))
+            val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "now"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = androidx.core.app.NotificationCompat.Builder(this, HOLD_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_note)
+                .setContentTitle(title.ifEmpty { "Tunedrift" })
+                .setContentText(artist)
+                .setContentIntent(open)
+                .setSilent(true)
+                .build()
+            if (Build.VERSION.SDK_INT >= 29) startForeground(HOLD_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            else startForeground(HOLD_ID, n)
+        } catch (e: Exception) {
+            android.util.Log.w("Tunedrift", "foreground hold", e)
+        }
+        main.removeCallbacks(releaseHold)
+        // The library can take a few seconds to be read after Android closed the app (see onStartCommand).
+        main.postDelayed(releaseHold, 9_000)
     }
 
     private fun runCommand(cmd: String) {

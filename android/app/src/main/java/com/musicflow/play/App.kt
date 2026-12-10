@@ -54,7 +54,35 @@ object Td {
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         Td.init(this)
         com.musicflow.play.online.DataUse.start()
     }
+}
+
+/**
+ * The last crashes of the app, kept in a small file (Settings → "Check and clean" shows the last one), so a crash
+ * seen on a phone can be told and fixed. Android still shows its own message and closes the app as before.
+ */
+object CrashLog {
+    private const val FILE = "crashes.txt"
+
+    fun install(ctx: Context) {
+        val app = ctx.applicationContext
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val f = java.io.File(app.filesDir, FILE)
+                val old = if (f.exists() && f.length() < 64_000) f.readText() else ""
+                val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+                f.writeText("== $now · ${BuildConfig.VERSION_NAME} · ${t.name}\n${android.util.Log.getStackTraceString(e).take(6000)}\n" + old.take(24_000))
+            } catch (x: Throwable) { }
+            before?.uncaughtException(t, e)
+        }
+    }
+
+    /** The last crash: when, and its first lines ("" if none). */
+    fun last(ctx: Context): String = try {
+        java.io.File(ctx.filesDir, FILE).takeIf { it.exists() }?.readText()?.split("\n== ")?.firstOrNull()?.lines()?.take(4)?.joinToString(" ")?.removePrefix("== ").orEmpty()
+    } catch (e: Exception) { "" }
 }

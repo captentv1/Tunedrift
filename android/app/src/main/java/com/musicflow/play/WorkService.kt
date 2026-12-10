@@ -31,13 +31,21 @@ class WorkService : Service() {
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_PERCENT = "percent"
         @Volatile var running = false
+        /**
+         * Asked to start, its notification not shown yet. Stopping it then made Android close the whole app ("did not
+         * then call startForeground"), often seen on coming back to the app: the stop waits for the notification.
+         */
+        @Volatile private var starting = false
+        @Volatile private var stopWanted = false
 
         fun start(ctx: Context, text: String, percent: Int) {
             val intent = Intent(ctx, WorkService::class.java).putExtra(EXTRA_TEXT, text).putExtra(EXTRA_PERCENT, percent)
+            stopWanted = false
             try {
-                if (running) ctx.startService(intent) else ContextCompat.startForegroundService(ctx, intent)
+                if (running && !starting) ctx.startService(intent) else { starting = true; ContextCompat.startForegroundService(ctx, intent) }
             } catch (e: Exception) {
                 // Android 12+: not allowed from the background. The work goes on while the app stays alive.
+                starting = false
             }
         }
 
@@ -47,6 +55,7 @@ class WorkService : Service() {
         }
 
         fun stop(ctx: Context) {
+            if (starting) { stopWanted = true; return }
             try { ctx.stopService(Intent(ctx, WorkService::class.java)) } catch (e: Exception) { }
         }
 
@@ -126,13 +135,31 @@ class WorkService : Service() {
         } catch (e: Exception) {
             stopSelf()
         }
+        starting = false
+        if (stopWanted) { stopWanted = false; stopSelf() }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Android 15: this kind of service may run 6 hours a day at most. Past that, it must stop at once, or Android
+     * closes the whole app. The work itself goes on while the app is open.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (e: Exception) { }
+        stopSelf()
+    }
+
+    @Deprecated("Android 14")
+    override fun onTimeout(startId: Int) {
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (e: Exception) { }
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         running = false
+        starting = false
         try { wakeLock?.takeIf { it.isHeld }?.release() } catch (e: Exception) { }
         try { wifiLock?.takeIf { it.isHeld }?.release() } catch (e: Exception) { }
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (e: Exception) { }

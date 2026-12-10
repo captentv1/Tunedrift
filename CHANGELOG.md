@@ -13,6 +13,16 @@
   temps, au même rythme, là où le morceau finit vraiment (sans le silence de la fin), comme si un DJ mixait.
 - **Vraie appli Windows** : sur PC, Tunedrift s'ouvre dans sa propre fenêtre, comme une appli, et plus dans le
   navigateur. Fermer la fenêtre quitte Tunedrift. (Si la fenêtre ne peut pas s'ouvrir, le navigateur prend le relais.)
+- **Moins de plantages au retour dans l'appli** : quand un bouton du widget était touché alors qu'Android avait fermé
+  l'appli en arrière-plan (ou pour une simple pause), Android fermait toute l'appli quelques secondes plus tard. Même
+  chose quand un téléchargement s'arrêtait juste après avoir commencé, ou après 6 heures de téléchargements sur
+  Android 15. C'est corrigé.
+- **Morceaux muets passés tout seuls** : un morceau dont le temps avance mais sans aucun son (fichier abîmé au
+  téléchargement ou au transfert) est détecté : 10 secondes de silence total au début (ou 45 secondes au milieu) et
+  le morceau suivant joue. Un morceau téléchargé par Tunedrift est retéléchargé tout seul. Les débuts calmes ne sont
+  pas touchés. Après 5 morceaux muets de suite, la musique se met en pause et l'appli le dit.
+- **Journal des plantages** : le dernier plantage est noté et s'affiche dans Réglages, panneau « Check and clean », bouton Check,
+  pour pouvoir le corriger.
 - Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
 
 ## 2.16.0.0 — 2026-12-09 (Android)

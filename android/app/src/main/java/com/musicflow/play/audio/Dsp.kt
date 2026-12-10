@@ -136,6 +136,22 @@ class LevelMeter {
 
     fun lowPassStep(x: Double, k: Double): Double { lowState += (x - lowState) * k; return lowState }
 
+    /**
+     * The loudest sample of the song itself (before the equalizer, the effects and "Mute"), since it was last read,
+     * and when sound last went through: used to find songs that play without any sound (see PlaybackService).
+     */
+    @Volatile private var inPeak = 0
+    @Volatile var fedAt = 0L
+        private set
+
+    fun feedInput(peak: Int) {
+        if (peak > inPeak) inPeak = peak
+        fedAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** The loudest input sample (0 … 32768) since the last call. */
+    fun takeInputPeak(): Int { val p = inPeak; inPeak = 0; return p }
+
     fun silence() { level = 0f; bass = 0f; peak = 0f }
 }
 
@@ -224,6 +240,13 @@ class SoundProcessor(val settings: SoundSettings, val meter: LevelMeter) : BaseA
         val out = replaceOutputBuffer(remaining - remaining % (2 * channels))
         val inBuf = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         out.order(ByteOrder.LITTLE_ENDIAN)
+        run {
+            var p = 0
+            var i = inBuf.position()
+            val end = inBuf.limit() - 1
+            while (i < end) { val v = abs(inBuf.getShort(i).toInt()); if (v > p) p = v; i += 2 }
+            meter.feedInput(p)
+        }
         val frames = remaining / (2 * channels)
         if (frames == 0) { inputBuffer.position(inputBuffer.limit()); return }
         var sum = 0.0; var lowSum = 0.0; var pk = 0.0
