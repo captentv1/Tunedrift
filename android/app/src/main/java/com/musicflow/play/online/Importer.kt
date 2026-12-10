@@ -238,7 +238,7 @@ object Importer {
             val hit = try { Deezer.searchTracks(songTitle, "").firstOrNull() } catch (e: Exception) { null } ?: throw Exception("“$songTitle” was not found online.")
             artistName = hit.artist; songTitle = hit.title
         }
-        val main = Library.splitArtists(artistName).firstOrNull() ?: artistName
+        val main = Library.mainArtistOf(artistName)
         val a = Deezer.artistByName(main) ?: throw Exception("“$main” was not found online.")
         return deezerRadio(a.id, if (ofArtist) "" else songTitle, a.name)
     }

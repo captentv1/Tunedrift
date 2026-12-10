@@ -136,7 +136,9 @@ object LyricsStore {
 
     /** Simple words of a title or a name: no accents, no brackets (feat., Official video…), no punctuation. */
     private fun words(s: String): String =
-        Library.fold(cleanTitle(s)).replace(Regex("""[(\[][^)\]]*[)\]]"""), " ").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        Library.fold(cleanTitle(s)).replace(BRACKETS, " ").replace(NOT_WORD, " ").trim()
+    private val BRACKETS = Regex("""[(\[][^)\]]*[)\]]""")
+    private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
 
     private fun sameTitle(want: String, got: String): Boolean {
         val a = words(want); val b = words(got)
@@ -232,15 +234,15 @@ object LyricsStore {
             forSec = o.optDouble("duration", 0.0).toInt(), checked = checked)
     }
 
-    fun cleanTitle(t: String): String = t.replace(Regex("""\s*[(\[](?:feat|ft|with|prod|official|lyrics?|audio|video|remaster)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE), "").trim()
+    // Made once: this runs for every song when songs are compared (a download looked through the whole library).
+    private val NOISE = Regex("""\s*[(\[](?:feat|ft|with|prod|official|lyrics?|audio|video|remaster)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+    fun cleanTitle(t: String): String = if (t.indexOf('(') < 0 && t.indexOf('[') < 0) t.trim() else t.replace(NOISE, "").trim()
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     fun get(url: String): String? {
         if (com.musicflow.play.Td.prefs.offline.value) return null
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000; c.readTimeout = 12000
-        c.setRequestProperty("User-Agent", "Tunedrift (https://github.com/captentv1/Tunedrift)")
-        return try { if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null } finally { c.disconnect() }
+        val req = okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift (https://github.com/captentv1/Tunedrift)").build()
+        return com.musicflow.play.online.Online.quick.newCall(req).execute().use { r -> if (r.code == 200) r.body?.string() else null }
     }
 }

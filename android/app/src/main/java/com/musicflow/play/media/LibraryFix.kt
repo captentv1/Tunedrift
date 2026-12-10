@@ -72,7 +72,7 @@ object LibraryFix {
         }
     }
 
-    private fun key(s: String) = Library.fold(LyricsStore.cleanTitle(s)).replace(Regex("""[^\p{L}\p{N}]"""), "")
+    private fun key(s: String) = Library.compact(LyricsStore.cleanTitle(s))
 
     /** The songs by album (name and album artist), the songs without an album left out. */
     private fun albums(songs: List<Song>): List<List<Song>> =

@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -249,9 +250,6 @@ private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modif
 @Composable
 private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.PlayerState, radio: Boolean = false) {
     val look = LocalTd.current
-    var pos by remember { mutableLongStateOf(0L) }
-    var seeking by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(ps.uri, ps.playing) { while (true) { pos = Td.player.position; delay(if (ps.playing) 200 else 800) } }
     val dur = ps.durationMs.takeIf { it > 0 } ?: song?.durationMs ?: 0L
     Column {
         // A song played from the internet (an online playlist, Explore): not on the phone.
@@ -328,13 +326,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
         } else {
         AiKaraokeLine(ps.uri)
         Spacer(Modifier.height(14.dp))
-        val v = seeking ?: if (dur > 0) pos.toFloat() / dur else 0f
-        Slide(v, { seeking = it }, onEnd = { Td.player.seekTo((it * dur).toLong()); pos = (it * dur).toLong(); seeking = null })
-        Row(Modifier.fillMaxWidth()) {
-            Txt(fmtTime(((seeking ?: -1f).takeIf { it >= 0 }?.let { (it * dur).toLong() }) ?: pos), Type.t2.copy(fontSize = 12.sp), look.muted)
-            Spacer(Modifier.weight(1f))
-            Txt("-" + fmtTime((dur - pos).coerceAtLeast(0)), Type.t2.copy(fontSize = 12.sp), look.muted)
-        }
+        TimeBar(ps.uri, ps.playing, dur)
         LoopRail(ps.uri, dur)
         LoopStrip(m, ps.uri)
         Spacer(Modifier.height(10.dp))
@@ -352,6 +344,25 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             }
         }
         }
+    }
+}
+
+/**
+ * The time bar and the times under it. On its own, so that only it is redrawn as the song goes on (before, the whole
+ * player, title and buttons included, was rebuilt 5 times a second).
+ */
+@Composable
+private fun TimeBar(uri: String, playing: Boolean, dur: Long) {
+    val look = LocalTd.current
+    var pos by remember { mutableLongStateOf(0L) }
+    var seeking by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(uri, playing) { while (true) { pos = Td.player.position; delay(if (playing) 200 else 800) } }
+    val v = seeking ?: if (dur > 0) pos.toFloat() / dur else 0f
+    Slide(v, { seeking = it }, onEnd = { Td.player.seekTo((it * dur).toLong()); pos = (it * dur).toLong(); seeking = null })
+    Row(Modifier.fillMaxWidth()) {
+        Txt(fmtTime(((seeking ?: -1f).takeIf { it >= 0 }?.let { (it * dur).toLong() }) ?: pos), Type.t2.copy(fontSize = 12.sp), look.muted)
+        Spacer(Modifier.weight(1f))
+        Txt("-" + fmtTime((dur - pos).coerceAtLeast(0)), Type.t2.copy(fontSize = 12.sp), look.muted)
     }
 }
 
@@ -511,7 +522,7 @@ private fun openArtist(m: AppModel, name: String, online: Boolean) {
 /** The album of a song played from the internet: the library's own when it is there, otherwise its page online. */
 private fun openWebAlbum(m: AppModel, album: String, artist: String, found: com.musicflow.play.online.Deezer.Track?) {
     val lib = Td.repo.library.value
-    val who = Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist)
+    val who = Library.fold(Library.mainArtistOf(artist))
     lib.albums.firstOrNull { Library.fold(it.title) == Library.fold(album) && (who.isEmpty() || Library.fold(it.artist).contains(who)) }
         ?.let { m.go(Route.Album(it.key)); return }
     if (found != null && found.albumId > 0 && Library.fold(found.album) == Library.fold(album)) { m.go(Route.WebAlbum(found.albumId)); return }
@@ -651,15 +662,18 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
         }
         return
     }
-    var pos by remember { mutableLongStateOf(0L) }
+    val pos = remember { mutableLongStateOf(0L) }
     val ps by Td.player.state.collectAsStateWithLifecycle()
-    // The position read from the player itself (not the remote control's estimate): the lyrics stay in time.
-    LaunchedEffect(ps.playing, song?.uri) { while (true) { pos = com.musicflow.play.PlaybackService.exo?.currentPosition ?: Td.player.position; delay(if (ps.playing) 50 else 600) } }
+    val karaoke by Td.prefs.lyricsKaraoke.state.collectAsStateWithLifecycle()
+    // The position read from the player itself (not the remote control's estimate): the lyrics stay in time. Very
+    // often only for the karaoke fill; the lines themselves change at most a few times a second.
+    LaunchedEffect(ps.playing, song?.uri, karaoke) {
+        while (true) { pos.longValue = com.musicflow.play.PlaybackService.exo?.currentPosition ?: Td.player.position; delay(if (!ps.playing) 600 else if (karaoke) 50 else 100) }
+    }
     // Timing of these lyrics, moved by hand (+ = the words come earlier), kept per song.
     var offset by remember(song?.uri) { mutableLongStateOf(song?.let { lyricsOffset(it.uri) } ?: 0L) }
-    val karaoke by Td.prefs.lyricsKaraoke.state.collectAsStateWithLifecycle()
-    val at = pos + 250 + offset
-    val idx = l.indexAt(at)
+    // The line being sung: the page is redrawn only when it changes, not at every position read.
+    val idx by remember(l, song?.uri) { derivedStateOf { l.indexAt(pos.longValue + 250 + offset) } }
     val list = rememberLazyListState()
     val ab by AbLoop.state.collectAsStateWithLifecycle()
     val loopHere = ab.uri == ps.uri
@@ -690,7 +704,7 @@ private fun LyricsPane(m: AppModel, song: Song?, st: LyricsState, big: Boolean) 
                     (loopHere && ab.pendingA >= 0 && line.timeMs == ab.pendingA)
                 val a by animateFloatAsState(if (active) 1f else if (inLoop) .8f else if (i < idx) .38f else .55f, tween(260), label = "ly")
                 val s by animateFloatAsState(if (active) 1.04f else 1f, tween(260), label = "lys")
-                val shown = if (active && karaoke && line.text.isNotBlank()) sung(line, end, at, look.ink) else AnnotatedString(line.text.ifBlank { "♪" })
+                val shown = if (active && karaoke && line.text.isNotBlank()) sung(line, end, pos.longValue + 250 + offset, look.ink) else AnnotatedString(line.text.ifBlank { "♪" })
                 Text(shown, Modifier.fillMaxWidth().graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (big) .5f else 0f, .5f) }
                     .clip(RoundedCornerShape(12.dp)).background(if (inLoop) look.accent.copy(alpha = .14f) else Color.Transparent)
                     .press({

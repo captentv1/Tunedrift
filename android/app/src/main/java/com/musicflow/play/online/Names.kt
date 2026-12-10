@@ -24,5 +24,5 @@ object Names {
         return t to a
     }
 
-    private fun norm(s: String) = Library.fold(s).replace(Regex("""[^\p{L}\p{N}]+"""), "")
+    private fun norm(s: String) = Library.compact(s)
 }

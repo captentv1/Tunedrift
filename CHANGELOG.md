@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.0.1.0 — 2026-12 (Android)
+
+- **Appli plus rapide et moins gourmande en batterie** :
+  - **Le fond animé** ne tourne plus trois fois en même temps quand le lecteur est ouvert, et ralentit tout seul
+    quand aucune musique ne joue (il bouge pareil, mais demande 4 fois moins au téléphone). Caché sous le lecteur, il
+    s'arrête.
+  - **Économiseur de batterie du téléphone** : quand il est allumé, Tunedrift passe tout seul en affichage léger (pas
+    d'animation de fond, pas de flou), et revient comme avant quand il est éteint.
+  - **Le lecteur** : seule la barre de temps se met à jour pendant la lecture, plus tout l'écran 5 fois par seconde.
+    Même chose pour la mini-barre en bas, les petites barres qui bougent à côté du morceau en cours et l'effet quand
+    on appuie sur un bouton.
+  - **Les paroles** : l'écran ne se redessine plus que quand la ligne change (avant, 20 fois par seconde).
+  - **Le son** : sans égaliseur ni effet, le son passe par un chemin court qui travaille beaucoup moins pendant toute
+    l'écoute. Le son est le même.
+  - **En pause**, l'appli réveille le téléphone 10 fois moins souvent.
+  - **Les pages d'artiste, d'album, de genre et de playlist** ne retrient plus leurs morceaux plusieurs fois par
+    seconde pendant un téléchargement.
+  - **Les grandes files d'attente** (milliers de morceaux) ne sont plus relues à chaque pause ou chargement.
+- **Téléchargements plus rapides** : une attente de moins au début de chaque morceau, le son est écrit directement dans
+  le fichier, et une coupure au milieu reprend là où elle s'est arrêtée. Vérifier si un morceau est déjà sur le
+  téléphone est bien plus rapide avec une grande bibliothèque.
+- **Pochettes et paroles plus rapides** : elles utilisent les mêmes connexions que le reste de l'appli, gardées
+  ouvertes, au lieu d'en ouvrir une nouvelle à chaque fois.
+- **Clip vidéo** : sur les données mobiles ou avec l'économiseur de batterie, le clip est en 480p (moins de données,
+  moins de travail pour le téléphone). Sur Wi-Fi, toujours jusqu'à 720p.
+- **Code en double regroupé** : la même façon de comparer les titres et les artistes était copiée dans 8 endroits ; il
+  n'y en a plus qu'une, plus rapide. Pareil pour la lecture d'une image choisie dans la galerie.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.0.0.0 — 2026-12 (Android et Windows)
 
 - **Vrai karaoké avec l'IA** : Tunedrift enlève vraiment la voix d'un morceau, directement sur le téléphone, sans

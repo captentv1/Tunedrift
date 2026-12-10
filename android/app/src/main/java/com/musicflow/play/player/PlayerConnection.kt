@@ -45,7 +45,8 @@ class PlayerConnection(private val ctx: Context) {
     val buffered: Long get() = controller?.bufferedPosition ?: 0L
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = refresh()
+        override fun onEvents(player: Player, events: Player.Events) = refresh(
+            events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION))
     }
 
     fun connect() {
@@ -85,18 +86,25 @@ class PlayerConnection(private val ctx: Context) {
         scope.launch { try { block(connecting!!.await()) } catch (e: Exception) { } }
     }
 
-    private fun refresh() {
+    /**
+     * [lists]: the queue or its order may have changed. Most events (play, pause, loading…) change neither, and
+     * reading a queue of thousands of songs again at each of them took time on every one.
+     */
+    private fun refresh(lists: Boolean = true) {
         val c = controller ?: return
         val n = c.mediaItemCount
-        val queue = List(n) { c.getMediaItemAt(it).mediaId }
-        val order = ArrayList<Int>()
-        val tl = c.currentTimeline
-        if (!tl.isEmpty) {
-            var i = tl.getFirstWindowIndex(c.shuffleModeEnabled)
-            var guard = 0
-            while (i != androidx.media3.common.C.INDEX_UNSET && guard++ < n) {
-                order.add(i)
-                i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled)
+        val old = _state.value
+        val same = !lists && old.queue.size == n
+        val queue = if (same) old.queue else List(n) { c.getMediaItemAt(it).mediaId }
+        val order = if (same) old.order else ArrayList<Int>().also { order ->
+            val tl = c.currentTimeline
+            if (!tl.isEmpty) {
+                var i = tl.getFirstWindowIndex(c.shuffleModeEnabled)
+                var guard = 0
+                while (i != androidx.media3.common.C.INDEX_UNSET && guard++ < n) {
+                    order.add(i)
+                    i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled)
+                }
             }
         }
         _state.value = PlayerState(
@@ -113,7 +121,7 @@ class PlayerConnection(private val ctx: Context) {
         )
         val lib = Td.repo.library.value
         val pos = order.indexOf(c.currentMediaItemIndex)
-        PlayerWidget.upNext = if (pos >= 0) order.drop(pos + 1).take(3).mapNotNull { lib.byUri[queue[it]] }.map { "${it.title} · ${it.artist}" } else emptyList()
+        PlayerWidget.upNext = if (pos >= 0) (pos + 1 until minOf(pos + 4, order.size)).map { order[it] }.mapNotNull { lib.byUri[queue[it]] }.map { "${it.title} · ${it.artist}" } else emptyList()
     }
 
     // ---- Commands ----

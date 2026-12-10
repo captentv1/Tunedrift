@@ -42,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -74,12 +76,17 @@ fun Modifier.glass(look: Look, shape: Shape, strong: Boolean = false, fill: Colo
 fun Modifier.press(onClick: () -> Unit, onLong: (() -> Unit)? = null, scaleTo: Float = .94f, enabled: Boolean = true): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) scaleTo else 1f, spring(stiffness = 900f), label = "press")
-    val m = this.scale(s)
-    return if (onLong == null) m.clickable(src, null, enabled = enabled, onClick = onClick)
-    else m.pointerInput(onClick, onLong) {
+    // The size is changed while drawing only: a press no longer rebuilds the row at every frame of its animation.
+    val s = animateFloatAsState(if (pressed) scaleTo else 1f, spring(stiffness = 900f), label = "press")
+    val m = this.graphicsLayer { val v = s.value; scaleX = v; scaleY = v }
+    if (onLong == null) return m.clickable(src, null, enabled = enabled, onClick = onClick)
+    // The newest actions, without restarting the touch detection each time the list is redrawn.
+    val tap = rememberUpdatedState(onClick)
+    val long = rememberUpdatedState<() -> Unit>(onLong)
+    val on = rememberUpdatedState(enabled)
+    return m.pointerInput(Unit) {
         detectTapGestures(onPress = { val p = androidx.compose.foundation.interaction.PressInteraction.Press(it); src.emit(p); tryAwaitRelease(); src.emit(androidx.compose.foundation.interaction.PressInteraction.Release(p)) },
-            onTap = { if (enabled) onClick() }, onLongPress = { if (enabled) onLong() })
+            onTap = { if (on.value) tap.value() }, onLongPress = { if (on.value) long.value() })
     }
 }
 

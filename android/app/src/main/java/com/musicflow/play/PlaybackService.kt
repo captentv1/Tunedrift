@@ -178,7 +178,14 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { Td.prefs.flipToPause.state.collect { flip.update() } }
         // Battery very low (not charging): the music fades out once, to keep enough to call. Settings → Playback.
         try { registerReceiver(battery, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) } catch (e: Exception) { }
-        scope.launch { while (isActive) { crossfade.tick(); delay(100) } }
+        // Often only while music plays with a fade or DJ transitions on: else once a second (the phone can rest).
+        scope.launch {
+            while (isActive) {
+                crossfade.tick()
+                val on = player.isPlaying && (Td.prefs.crossfadeSec.value > 0 || Td.prefs.djMix.value)
+                delay(if (on) 100 else 1000)
+            }
+        }
         karaoke = com.musicflow.play.player.KaraokeSwap(player, scope) { crossfade.busy }.also { it.start() }
         scope.launch { Td.prefs.skipSilence.state.collect { player.skipSilenceEnabled = it } }
         scope.launch { Td.prefs.pauseOnDisconnect.state.collect { player.setHandleAudioBecomingNoisy(it) } }

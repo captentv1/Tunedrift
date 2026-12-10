@@ -76,7 +76,7 @@ object Deezer {
 
     private fun tracks(a: JSONArray?, album: JSONObject? = null) = (0 until (a?.length() ?: 0)).map { track(a!!.getJSONObject(it), album) }
 
-    private fun words(s: String) = Library.fold(LyricsStore.cleanTitle(s)).replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+    private fun words(s: String) = Library.words(s)
 
     /** Same song? Title and artist alike, length within 4 s when known. */
     fun same(t: Track, title: String, artist: String, durationSec: Int): Boolean {

@@ -158,7 +158,8 @@ fun VideoView(m: AppModel) {
             same = own != null
             val page = own ?: com.musicflow.play.online.Online.findVideo(song?.title ?: com.musicflow.play.PlaybackService.title, song?.artist ?: com.musicflow.play.PlaybackService.artist)
                 ?: throw Exception("No video found for this song.")
-            val url = com.musicflow.play.online.Online.videoStream(page)
+            val saver = Td.prefs.batterySaver.value || (ctx.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
+            val url = com.musicflow.play.online.Online.videoStream(page, light = saver || com.musicflow.play.online.Online.onMobileData(ctx))
             exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
             exo.prepare()
             if (same) exo.seekTo(at)

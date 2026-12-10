@@ -81,8 +81,8 @@ object Remote {
     }
 
     fun key(title: String, artist: String): String {
-        val t = Library.fold(com.musicflow.play.media.LyricsStore.cleanTitle(title)).replace(Regex("[^\\p{L}\\p{N}]+"), "")
-        val a = Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist).replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        val t = Library.compact(com.musicflow.play.media.LyricsStore.cleanTitle(title))
+        val a = Library.compact(Library.mainArtistOf(artist))
         return "$a|$t"
     }
 
@@ -98,7 +98,7 @@ object Remote {
         }
         fun find(title: String, artist: String): Song? {
             byKey[key(title, artist)]?.let { return it }
-            val ta = Library.fold(Library.splitArtists(artist).firstOrNull() ?: artist)
+            val ta = Library.fold(Library.mainArtistOf(artist))
             return byTitle[Library.fold(title)]?.firstOrNull { ta.isEmpty() || Library.fold(it.artist).contains(ta) }
         }
     }

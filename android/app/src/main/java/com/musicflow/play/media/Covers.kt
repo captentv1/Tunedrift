@@ -30,7 +30,7 @@ object Covers {
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "covers").apply { mkdirs() }
 
-    private fun norm(s: String) = Library.fold(LyricsStore.cleanTitle(s)).replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+    private fun norm(s: String) = Library.words(s)
 
     /** The name of a song's cover on the phone: the same for the same title and artist, whatever the file. */
     fun key(title: String, artist: String): String {

@@ -112,10 +112,9 @@ object Artwork {
                     // A picture kept on the phone (a playlist's cover picked in the gallery).
                     if (url.startsWith("/")) return@withContext decodeBytes(File(url).readBytes(), size)?.also { cache.put(key, it); missing.remove(key) }
                     com.musicflow.play.online.Online.guard()
-                    val c = URL(url).openConnection() as HttpURLConnection
-                    c.connectTimeout = 8000; c.readTimeout = 10000
-                    c.setRequestProperty("User-Agent", "Tunedrift")
-                    val bytes = c.inputStream.use { it.readBytes() }
+                    // The app's shared connections (kept open: the next cover of the same site comes faster).
+                    val req = okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").build()
+                    val bytes = com.musicflow.play.online.Online.quick.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null } ?: throw java.io.IOException("cover")
                     decodeBytes(bytes, size)?.also { cache.put(key, it); missing.remove(key) }
                 } catch (e: Exception) { null } ?: run { missing.add(key); failedAt[key] = System.currentTimeMillis(); null }
             }

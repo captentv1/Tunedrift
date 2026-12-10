@@ -55,7 +55,7 @@ object PcLink {
         val repo = com.musicflow.play.Td.repo
         val lib = repo.library.value
         val fold = com.musicflow.play.data.Library.Companion::fold
-        fun key(title: String, artist: String) = fold(title).filter { it.isLetterOrDigit() } + "|" + fold(com.musicflow.play.data.Library.splitArtists(artist).firstOrNull() ?: artist).filter { it.isLetterOrDigit() }
+        fun key(title: String, artist: String) = fold(title).filter { it.isLetterOrDigit() } + "|" + fold(com.musicflow.play.data.Library.mainArtistOf(artist)).filter { it.isLetterOrDigit() }
         val col = get(pc, "/api/collections")
         val arr = get(pc, "/api/tracks").optJSONArray("tracks")
         // The songs both sides have: computer id ↔ phone song.
