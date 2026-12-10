@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.2.0 — 2026-12 (Android)
+
+- **Bouton « suivant » de retour** dans les commandes de musique du téléphone (panneau rapide, écran verrouillé) :
+  sur le dernier morceau de la liste (ou un morceau joué seul), Android enlevait le bouton suivant et mettait le cœur
+  à sa place. Maintenant, comme dans Samsung Music, il y a toujours : précédent, lecture/pause, suivant, plus le cœur
+  et le mélange (la répétition reste dans le lecteur de l'appli et dans Android Auto : Android ne permet que 5
+  boutons à cet endroit). Au bout de la liste, « suivant » repart au premier morceau.
+- Pareil pour le widget, Android Auto, les écouteurs (deux appuis) et le bouton suivant de l'appli.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.0.1.1 — 2026-12 (Android)
 
 - **Clips vidéo réparés** : YouTube ne donne presque plus l'image et le son dans un seul fichier, alors le clip ne se
