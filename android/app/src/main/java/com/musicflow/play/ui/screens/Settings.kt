@@ -148,7 +148,7 @@ private fun ColumnScope.SectionBody(m: AppModel, sec: String) {
     when (sec) {
         "look" -> LookSection()
         "playback" -> PlaybackSection()
-        "sound" -> SoundSection()
+        "sound" -> SoundSection(m)
         "library" -> LibrarySection(m)
         "lyrics" -> LyricsSection(m)
         "downloads" -> DownloadsSection(m)
@@ -377,9 +377,9 @@ private val PRESETS = linkedMapOf(
 )
 
 @Composable
-private fun SoundSection() {
+private fun SoundSection(m: AppModel) {
     Panel(title = "Volume") { SameVolume(); MuteRow() }
-    Panel(title = "Equalizer") { Equalizer() }
+    Panel(title = "Equalizer") { Equalizer(m) }
 }
 
 /** The sound panel of the player (the equalizer button): everything that changes the sound, in one place. */
@@ -399,7 +399,7 @@ fun SoundSheet(m: AppModel) {
         Spacer(Modifier.height(6.dp))
         BetweenSongs()
         Spacer(Modifier.height(10.dp))
-        Equalizer()
+        Equalizer(m)
         Spacer(Modifier.height(10.dp))
         Kicker("Sleep timer")
         Spacer(Modifier.height(6.dp))
@@ -465,10 +465,14 @@ private fun BetweenSongs() {
         Chip("No gap", xf == 0, { Td.prefs.crossfadeSec.value = 0 })
         for (v in listOf(2, 4, 6, 8, 12)) Chip("Crossfade $v s", xf == v, { Td.prefs.crossfadeSec.value = v })
     }
+    // DJ transitions (3.0): the mix starts where the song really ends, on the beat, at the tempo of the next song.
+    val dj by Td.prefs.djMix.state.collectAsStateWithLifecycle()
+    Spacer(Modifier.height(8.dp))
+    ToggleRow("DJ transitions", "Like a DJ: the next song comes in on the beat, at the same tempo, where the song really ends (songs on the phone; the others get a crossfade).", dj, Ic.dj) { Td.prefs.djMix.value = it }
 }
 
 @Composable
-fun Equalizer() {
+fun Equalizer(m: AppModel) {
     val look = LocalTd.current
     val p = Td.prefs
     val on by p.eqOn.state.collectAsStateWithLifecycle()
@@ -480,6 +484,25 @@ fun Equalizer() {
     ToggleRow("Equalizer", "Tunedrift's own equalizer (10 bands), the same on every phone.", on, Ic.eq) { p.eqOn.value = it; Td.applySound() }
     val kara by Td.player.karaoke.collectAsStateWithLifecycle()
     ToggleRow("Karaoke", "Lowers the voice in the middle of the song; the music and the bass stay.", kara, Ic.mic) { Td.player.setKaraoke(it) }
+    // AI karaoke (3.0): the voice removed by a small neural network on the phone (or the voice alone).
+    val vs = com.musicflow.play.audio.VoiceSplit
+    if (vs.supported) {
+        val aiMode by vs.mode.collectAsStateWithLifecycle()
+        val aiReady by vs.ready.collectAsStateWithLifecycle()
+        Txt("AI karaoke", Type.t2.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(top = 10.dp))
+        Txt("Really removes the voice of a downloaded song, on the phone, without internet. Each song is prepared once (about a minute).",
+            Type.t2.copy(fontSize = 13.sp), LocalTd.current.muted, maxLines = 3)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+            Chip("Off", aiMode == vs.OFF, { vs.setMode(vs.OFF) })
+            Chip("No voice", aiMode == vs.NO_VOICE, { com.musicflow.play.ui.aiKaraoke(m, vs.NO_VOICE) })
+            Chip("Voice alone", aiMode == vs.VOICE_ONLY, { com.musicflow.play.ui.aiKaraoke(m, vs.VOICE_ONLY) })
+        }
+        val used = remember(aiReady) { vs.usedBytes() }
+        if (used > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt("Prepared songs: ${used / (1024 * 1024)} MB", Type.t2.copy(fontSize = 13.sp), LocalTd.current.muted, Modifier.weight(1f))
+            Btn("Delete", { vs.clear() })
+        }
+    }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         items(PRESETS.keys.toList()) { k -> Chip(k.replaceFirstChar { it.uppercase() }, preset == k && on, { p.eqOn.value = true; save(PRESETS[k]!!.split(',').map { it.toFloat() }, k) }) }
     }

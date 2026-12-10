@@ -172,15 +172,23 @@ jobs:
 
       - name: Build MusicFlowPlay.exe (MusicFlow's search and download inside)
         run: |
-          python -m pip install -q -r requirements.txt -r musicflow/desktop/requirements.txt truststore certifi pyinstaller
+          python -m pip install -q -r requirements.txt -r musicflow/desktop/requirements.txt truststore certifi pyinstaller pywebview
           # MusicFlow's code (desktop/app.py, core/, yt-dlp, ffmpeg) is in the exe: nothing to install, no second page.
           $std = python ci/stdlib_args.py
-          python -m PyInstaller --noconfirm --onefile --name MusicFlowPlay --icon NONE --distpath dist --workpath build --specpath build `
+          # 3.0: its own window (pywebview + WebView2), no console window.
+          python -m PyInstaller --noconfirm --onefile --windowed --name MusicFlowPlay --icon NONE --distpath dist --workpath build --specpath build `
+            --collect-all webview --collect-all clr_loader --collect-all pythonnet --hidden-import clr --hidden-import window `
             --paths server --paths musicflow/core --paths musicflow/desktop --add-data "$PWD\web\*;web" --add-data "$PWD\CHANGELOG.md;web" `
             --collect-submodules mutagen --collect-submodules flask --collect-submodules werkzeug --collect-submodules certifi `
             --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all imageio_ffmpeg --collect-submodules selenium `
             --hidden-import truststore --hidden-import library --hidden-import app --hidden-import spotify_scan `
             --hidden-import downloads --hidden-import importer --hidden-import mf_bridge @std server/mfp_server.py
+
+      - name: The exe can open its own window (pywebview and WebView2 load)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\MusicFlowPlay.exe -ArgumentList "--check-window" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "the window part of the exe does not load (exit $($p.ExitCode))" }
 
       - name: Start the exe and load the page
         shell: pwsh

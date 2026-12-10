@@ -13,6 +13,14 @@ import kotlinx.coroutines.delay
  * log (tags TdDownload, TdUpdate, TdCovers), where the test script reads it.
  */
 object SelfTest {
+    /** AI karaoke (3.0): the voice remover downloads, loads and separates the first song of the library. */
+    suspend fun karaoke() {
+        val song = Td.repo.library.value.songs.firstOrNull()?.uri
+        Log.i("TdKaraoke", "start song=$song")
+        val r = try { com.musicflow.play.audio.VoiceSplit.selfTest(song) } catch (e: Throwable) { "result=error $e" }
+        Log.i("TdKaraoke", r)
+    }
+
     /** A song looked for on YouTube Music, downloaded with its info and cover, then checked in the file. */
     suspend fun download(ctx: Context) {
         val t0 = System.currentTimeMillis()

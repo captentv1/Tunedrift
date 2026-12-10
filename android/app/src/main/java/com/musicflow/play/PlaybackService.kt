@@ -176,9 +176,12 @@ class PlaybackService : MediaLibraryService() {
         // Battery very low (not charging): the music fades out once, to keep enough to call. Settings → Playback.
         try { registerReceiver(battery, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) } catch (e: Exception) { }
         scope.launch { while (isActive) { crossfade.tick(); delay(100) } }
+        karaoke = com.musicflow.play.player.KaraokeSwap(player, scope) { crossfade.busy }.also { it.start() }
         scope.launch { Td.prefs.skipSilence.state.collect { player.skipSilenceEnabled = it } }
         scope.launch { Td.prefs.pauseOnDisconnect.state.collect { player.setHandleAudioBecomingNoisy(it) } }
     }
+
+    private lateinit var karaoke: com.musicflow.play.player.KaraokeSwap
 
     private var batteryPaused = false
     private val battery = object : android.content.BroadcastReceiver() {
@@ -205,7 +208,9 @@ class PlaybackService : MediaLibraryService() {
     private fun streams(): androidx.media3.datasource.DataSource.Factory =
         androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)) { spec ->
             val t = com.musicflow.play.online.Remote.parse(spec.uri.toString())
-            if (t == null) spec else {
+            // AI karaoke: the song without its voice (or its voice alone), once it is ready.
+            val split = if (t == null && ::karaoke.isInitialized) karaoke.resolve(spec.uri) else null
+            if (split != null) spec.withUri(split) else if (t == null) spec else {
                 val url = try {
                     kotlinx.coroutines.runBlocking { com.musicflow.play.online.Remote.streamUrl(t) }
                 } catch (e: Exception) { throw java.io.IOException(e.message ?: "“${t.title}” was not found online.", e) }
@@ -433,6 +438,7 @@ class PlaybackService : MediaLibraryService() {
                 if (at > 0) player.seekTo(at)
             }
             prefetchNext()
+            if (::karaoke.isInitialized) karaoke.songChanged()
             if (sleepAt.value == -1L && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 sleepAt.value = 0L
                 player.pause()
@@ -951,6 +957,7 @@ class PlaybackService : MediaLibraryService() {
             "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
             "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }
             "covtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.covers(this@PlaybackService) }
+            "aitest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.karaoke() }
             // Automatic test of what Android Auto sees and does (see AutoSelfTest).
             "autotest" -> com.musicflow.play.auto.AutoSelfTest.run(this, scope)
             else -> when {

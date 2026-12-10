@@ -47,27 +47,98 @@ class Crossfade(
     var busy = false
         private set
 
+    /**
+     * DJ transitions (Settings → Sound, 3.0): where the mix starts in the song, where the next song comes in, and the
+     * speed that puts the end of the song at the tempo of the next one. Found from the DJ mode's analysis (tempo,
+     * first beat, waveform) of both songs, in the background, before the end.
+     */
+    private class Plan(val cur: String, val next: String, val startAt: Long, val lenMs: Long, val nextFrom: Long,
+                       val ratio: Float, val outA: com.musicflow.play.dj.Analysis?, val inA: com.musicflow.play.dj.Analysis?)
+    private var plan: Plan? = null
+    private var planning: String = ""
+
+    private fun local(uri: String) = uri.startsWith("content://") || uri.startsWith("file://") || uri.startsWith("/")
+
+    private fun nextId(): String? {
+        val i = main.nextMediaItemIndex
+        return if (i == C.INDEX_UNSET || i >= main.mediaItemCount) null else main.getMediaItemAt(i).mediaId
+    }
+
+    /** Plans the mix of the playing song into the next one (once per pair of songs). */
+    private fun planFor(cur: String, next: String) {
+        val key = "$cur\n$next"
+        if (planning == key || (plan?.cur == cur && plan?.next == next)) return
+        planning = key
+        plan = null
+        if (!local(cur) || !local(next)) return
+        scope.launch {
+            val a = com.musicflow.play.dj.Analyzer.get(ctx, cur)
+            val b = com.musicflow.play.dj.Analyzer.get(ctx, next)
+            if (planning != key || a == null || b == null) return@launch
+            plan = makePlan(cur, next, a, b)
+        }
+    }
+
+    private fun makePlan(cur: String, next: String, a: com.musicflow.play.dj.Analysis, b: com.musicflow.play.dj.Analysis): Plan {
+        val loud = 0.08f
+        // Where the song really ends (not its silence or the last fading echo), and where the next one really starts.
+        val lastLoud = a.peaks.indexOfLast { it > loud }.let { if (it < 0) a.peaks.size else it + 1 }
+        val endMs = minOf(a.durationMs, (lastLoud * a.blockMs).toLong())
+        val firstLoud = b.peaks.indexOfFirst { it > loud }.coerceAtLeast(0)
+        var nextFrom = (firstLoud * b.blockMs).toLong()
+        // 16 beats of the song (about 8 s at 120 BPM), between 6 and 14 s.
+        val lenMs = (if (a.bpm > 0) a.beatMs * 16 else 8000f).toLong().coerceIn(6000, 14000)
+        var startAt = (endMs - lenMs).coerceAtLeast(a.durationMs / 2)
+        // On the beat: the mix starts on a beat of the song, the next one comes in on one of its own beats.
+        if (a.bpm > 0) startAt = a.snap(startAt)
+        if (b.bpm > 0) { val s = b.snap(nextFrom); nextFrom = if (s < nextFrom - 60) s + b.beatMs.toLong() else s }
+        // Same tempo: the end of the song is played a little faster or slower (up to 8 %), not the next song.
+        var ratio = 1f
+        if (a.bpm > 0 && b.bpm > 0) {
+            var r = b.bpm / a.bpm
+            while (r > 1.5f) r /= 2f
+            while (r < 0.75f) r *= 2f
+            if (kotlin.math.abs(r - 1f) <= 0.08f) ratio = r
+        }
+        return Plan(cur, next, startAt, lenMs, nextFrom.coerceAtLeast(0), ratio, a.takeIf { it.bpm > 0 }, b.takeIf { it.bpm > 0 })
+    }
+
     /** Called often (every 100 ms) by the player service. */
     fun tick() {
-        val sec = Td.prefs.crossfadeSec.value
+        val dj = Td.prefs.djMix.value
+        val sec = Td.prefs.crossfadeSec.value.let { if (it <= 0 && dj) 6 else it }
         if (sec <= 0 || busy) return
         if (!main.isPlaying || main.repeatMode == Player.REPEAT_MODE_ONE || !main.hasNextMediaItem()) return
         if (PlaybackService.sleepAt.value == -1L) return
         val id = main.currentMediaItem?.mediaId ?: return
         if (AbLoop.playing?.first == id) return
         val dur = main.duration
-        if (dur == C.TIME_UNSET || dur <= 0 || dur < (sec * 2 + 10) * 1000L) return
+        if (dur == C.TIME_UNSET || dur <= 0) return
+        if (dj) {
+            val next = nextId()
+            if (next != null) planFor(id, next)
+            val p = plan
+            if (p != null && p.cur == id && p.next == next && dur >= p.lenMs * 2 + 10_000) {
+                val pos = main.currentPosition
+                if (pos < p.startAt - 50) return
+                if (pos < p.startAt + 1500) { start(((p.lenMs + 999) / 1000).toInt(), p); return }
+                // Gone past the mix point by hand: a plain crossfade at the end.
+            }
+        }
+        if (dur < (sec * 2 + 10) * 1000L) return
         val speed = main.playbackParameters.speed.coerceAtLeast(0.25f)
         val left = ((dur - main.currentPosition) / speed).toLong()
         if (left in 300..sec * 1000L) start(sec)
     }
 
-    private fun start(sec: Int) {
+    private fun start(sec: Int, p: Plan? = null) {
         val item = main.currentMediaItem ?: return
         busy = true
         val t = tail ?: build().also { tail = it }
         t.setMediaItem(item, main.currentPosition + 60)
-        t.playbackParameters = main.playbackParameters
+        val base = main.playbackParameters
+        // DJ transition: the end of the song at the tempo of the next one.
+        t.playbackParameters = if (p != null && p.ratio != 1f) PlaybackParameters(base.speed * p.ratio, base.pitch) else base
         t.volume = 1f
         t.prepare()
         t.play()
@@ -77,7 +148,17 @@ class Crossfade(
             while (!t.isPlaying && System.currentTimeMillis() - t0 < 1500) delay(20)
             if (!t.isPlaying || !main.playWhenReady) { stopTail(); busy = false; return@launch }
             main.volume = 0f
-            main.seekToNextMediaItem()
+            if (p != null) {
+                // On the beat: the next song starts at the same place in its bar as the end of this one.
+                val outA = p.outA; val inA = p.inA
+                var from = p.nextFrom
+                if (outA != null && inA != null) {
+                    val since = (t.currentPosition - outA.firstBeatMs).toFloat()
+                    val phase = ((since % outA.beatMs) + outA.beatMs) % outA.beatMs / outA.beatMs
+                    from += (phase * inA.beatMs).toLong()
+                }
+                main.seekTo(main.nextMediaItemIndex, from)
+            } else main.seekToNextMediaItem()
             val now = main.currentMediaItem?.mediaId
             val len = sec * 1000L
             val begin = System.currentTimeMillis()
@@ -93,6 +174,7 @@ class Crossfade(
             stopTail()
             main.volume = 1f
             busy = false
+            plan = null
         }
     }
 

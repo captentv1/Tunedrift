@@ -18,6 +18,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths
 
+# The Windows app has no console window (3.0): what would be printed goes to a log file instead of failing.
+if sys.stdout is None or sys.stderr is None:
+    try:
+        _log = open(paths.data_dir() / "tunedrift.log", "a", encoding="utf-8", buffering=1)
+    except OSError:
+        _log = open(os.devnull, "w")
+    sys.stdout = sys.stdout or _log
+    sys.stderr = sys.stderr or _log
+
 paths.use_core()
 
 from flask import Flask, jsonify, redirect, request, send_file
@@ -28,12 +37,13 @@ import downloads
 import importer
 import lyrics
 import mf_bridge
+import window
 from collections_store import Collections, JsonStore, Plays
 from library_index import LibraryIndex, cover_bytes, file_lyrics, plain_from_synced
 
 PORT = 5091
 RELEASES = "https://github.com/captentv1/tunedrift/releases"
-VERSION = "2.16.0.0"
+VERSION = "3.0.0.0"
 DATA_DIR = paths.data_dir()
 DEFAULT_FOLDERS = [f for f in os.environ.get("MFP_DEFAULT_FOLDERS", "").split(os.pathsep) if f] or [str(Path.home() / "Music")]
 BROWSE_ROOTS = [f for f in os.environ.get("MFP_BROWSE_ROOTS", "").split(os.pathsep) if f]
@@ -930,13 +940,19 @@ def _inside(path: Path, folder: Path) -> bool:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Tunedrift")
     parser.add_argument("--lan", action="store_true", help="let phones on the same Wi-Fi open the player")
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--no-browser", action="store_true", help="open no window and no browser (server only)")
+    parser.add_argument("--browser", action="store_true", help="open the player in the browser instead of its own window")
     parser.add_argument("--no-musicflow", action="store_true", help="don't start MusicFlow (search and download)")
+    parser.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.check_window:
+        sys.exit(window.check())
     url = f"http://127.0.0.1:{PORT}"
+    use_window = not args.no_browser and not args.browser and window.available()
     with socket.socket() as s:
         if s.connect_ex(("127.0.0.1", PORT)) == 0:
-            if not args.no_browser:
+            # Already running: one more window (or a browser tab) on it.
+            if not args.no_browser and not (use_window and window.open_window(url, paths.data_dir())):
                 import webbrowser
                 webbrowser.open(url)
             return
@@ -954,12 +970,22 @@ def main(argv=None):
     print(f"Tunedrift {VERSION} on {url}")
     if args.lan:
         print(f"On your phone (same Wi-Fi): http://{_lan_address()}:{PORT}/?t={CONFIG['token']}")
-    if not args.no_browser:
-        import webbrowser
-        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     from werkzeug.serving import make_server
     server = make_server(host, PORT, app, threaded=True)
     server.socket.set_inheritable(False)
+    if use_window:
+        # Its own window (3.0): the server runs beside it, and closing the window quits Tunedrift.
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        if window.open_window(url, paths.data_dir()):
+            server.shutdown()
+            os._exit(0)
+        import webbrowser
+        webbrowser.open(url)
+        while True:
+            time.sleep(3600)
+    if not args.no_browser:
+        import webbrowser
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     server.serve_forever()
 
 

@@ -31,6 +31,8 @@ Tunedrift is a **local music player** (MP3, FLAC, M4A, Opus, OGG, WAV) with **sy
 - **Library** by songs, artists and albums, subfolders included; search without accents
 - **Player**: play/pause, previous/next, shuffle, repeat, queue (play next, reorder, remove)
 - **Background playback** with lock-screen, notification and headphone controls (Android), media keys (PC)
+- **AI karaoke**: the voice removed (or kept alone) by a small neural network on the phone, without internet
+- **DJ transitions**: the next song comes in on the beat, at the same tempo
 - **Synced lyrics** (`.lrc` or tags), tap a line to jump; search online on LRCLIB when a song has none
 - **Playlists and favorites**
 - **Edit song info** (title, artist, album…), fix albums online from their track list, song details
@@ -52,7 +54,7 @@ In **Import**, choose the root folder (e.g. `Music/MusicFlow`) and allow access 
 
 **Windows 10/11**
 1. Download [`Tunedrift.exe`](https://github.com/captentv1/tunedrift/releases/latest/download/Tunedrift.exe).
-2. Double-click it: the player opens in your browser. (If Windows shows “Windows protected your PC”: *More info › Run anyway*.)
+2. Double-click it: the player opens in its own window (`--browser` opens it in the browser instead). (If Windows shows “Windows protected your PC”: *More info › Run anyway*.)
 
 Search, download and **Import** come from MusicFlow's code inside the player. From source they need
 MusicFlow's packages: `pip install -r musicflow/desktop/requirements.txt`.

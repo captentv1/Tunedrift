@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.0.0.0 — 2026-12 (Android et Windows)
+
+- **Vrai karaoké avec l'IA** : Tunedrift enlève vraiment la voix d'un morceau, directement sur le téléphone, sans
+  internet. Dans le menu ⋮ du morceau : « AI karaoke: remove the voice » (la musique sans la voix) ou « AI: the voice
+  alone » (la voix seule). Aussi dans Réglages → Son → Égaliseur.
+  - La première fois, l'appli télécharge l'outil qui sépare la voix (environ 45 Mo, une seule fois). Elle te le demande avant.
+  - Chaque morceau est préparé une fois (environ une minute), puis il est gardé. Le morceau suivant se prépare pendant
+    que tu écoutes. Ton fichier de musique n'est jamais modifié.
+  - Marche avec les morceaux téléchargés sur le téléphone. L'ancien karaoké rapide (« lower the voice ») est toujours là.
+- **Enchaînement DJ** (Réglages → Son → Entre les morceaux → « DJ transitions ») : le morceau suivant arrive sur le
+  temps, au même rythme, là où le morceau finit vraiment (sans le silence de la fin), comme si un DJ mixait.
+- **Vraie appli Windows** : sur PC, Tunedrift s'ouvre dans sa propre fenêtre, comme une appli, et plus dans le
+  navigateur. Fermer la fenêtre quitte Tunedrift. (Si la fenêtre ne peut pas s'ouvrir, le navigateur prend le relais.)
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 2.16.0.0 — 2026-12-09 (Android)
 
 - **Nouvelle interface, plus simple** : moins de boutons partout, comme Spotify ou Apple Music.
