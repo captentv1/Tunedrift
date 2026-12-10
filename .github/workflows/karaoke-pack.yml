@@ -1,0 +1,72 @@
+# AI karaoke (Tunedrift 3.0): the voice remover the app downloads once, the first time it is used.
+# For each phone type: sherpa-onnx's native code (runtime + C API, from its official Android library), the small
+# bridge ci/karaoke/tdsep.c built with the NDK, and the Spleeter 2-stem model (fp16). Published as the pre-release
+# "karaoke-ai-1" (a pre-release: it is never "the latest Tunedrift", phones never take it as an update, and
+# "Hide old releases" leaves it alone). Change PACK and the app's PACK_URL together to publish a new pack.
+name: Karaoke AI pack
+
+on:
+  push:
+    paths: ['ci/karaoke/**', '.github/workflows/karaoke-pack.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PACK: karaoke-ai-1
+  SHERPA: "2.0.3"
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download sherpa-onnx (Android library, C header) and the model
+        run: |
+          set -e
+          mkdir -p dl && cd dl
+          curl -fsSL -o sherpa.aar "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$SHERPA/sherpa-onnx-$SHERPA.aar"
+          unzip -q sherpa.aar -d aar
+          curl -fsSL -o c-api.h "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$SHERPA/sherpa-onnx/c-api/c-api.h"
+          curl -fsSL -o model.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems-fp16.tar.bz2"
+          tar xjf model.tar.bz2
+          ls -la aar/jni/* sherpa-onnx-spleeter-2stems-fp16
+
+      - name: Build the bridge for each phone type and zip the packs
+        run: |
+          set -e
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p out
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            case $abi in
+              arm64-v8a) cc="$BIN/aarch64-linux-android26-clang" ;;
+              armeabi-v7a) cc="$BIN/armv7a-linux-androideabi26-clang" ;;
+              x86_64) cc="$BIN/x86_64-linux-android26-clang" ;;
+            esac
+            d="pack/$abi"; mkdir -p "$d"
+            cp "dl/aar/jni/$abi/libonnxruntime.so" "dl/aar/jni/$abi/libsherpa-onnx-c-api.so" "$d/"
+            "$cc" -shared -fPIC -O2 -Wall -Idl ci/karaoke/tdsep.c -L"$d" -lsherpa-onnx-c-api -Wl,-z,max-page-size=16384 -o "$d/libtdsep.so"
+            cp dl/sherpa-onnx-spleeter-2stems-fp16/*.onnx "$d/"
+            (cd "$d" && zip -q -9 "$GITHUB_WORKSPACE/out/karaoke-ai-$abi.zip" *)
+          done
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: karaoke-ai-pack
+          path: out/
+
+      - name: Publish the pack (pre-release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$PACK" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$PACK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Karaoke AI pack 1 (not an app version)" \
+              --notes "Downloaded by Tunedrift 3.0 and newer the first time AI karaoke is used. Not an app to install. Spleeter 2-stem model (MIT, Deezer) run by sherpa-onnx (Apache-2.0)."
+          fi
+          gh release upload "$PACK" out/*.zip --clobber --repo "$GITHUB_REPOSITORY"

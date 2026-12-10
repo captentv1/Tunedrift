@@ -78,6 +78,8 @@ class Prefs(ctx: Context) {
     // Playback
     /** Between two songs, the end of one fades into the start of the next for this many seconds (0: off). */
     val crossfadeSec = Pref("crossfade", 0)
+    /** DJ transitions (3.0): the next song comes in on the beat, at the same tempo, where the song really ends. */
+    val djMix = Pref("dj_mix", false)
     /** Headphones plugged in or a Bluetooth headset connected: the music starts again by itself. */
     val resumeOnHeadset = Pref("resume_headset", false)
     /** The button of wired or Bluetooth headphones: 1 press play/pause, 2 next, 3 previous. */

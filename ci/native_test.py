@@ -154,6 +154,19 @@ for _ in range(110):
 print(dl)
 print(("OK   " if "result=done" in dl else "WARN ") + "a real song downloads from YouTube Music")
 
+# 7. AI karaoke (3.0): the voice remover downloads, loads from the app's folder and separates a song (reported only:
+# the pack is published by the "Karaoke AI pack" workflow).
+adb("logcat", "-c", check=False)
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "aitest", check=False)
+ai = ""
+for _ in range(100):
+    time.sleep(3)
+    ai = adb("logcat", "-d", "-s", "TdKaraoke:I", check=False)
+    if "result=" in ai:
+        break
+print(ai)
+print(("OK   " if "result=ok" in ai else "WARN ") + "AI karaoke removes the voice of a song")
+
 c = crashes()
 for b in c:
     print(b[:4000])

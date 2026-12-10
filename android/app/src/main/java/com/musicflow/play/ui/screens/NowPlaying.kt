@@ -326,6 +326,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
                 IconBtn(Ic.next, { com.musicflow.play.online.Radios.step(ps.uri, 1)?.let { playRadio(m, it) } ?: m.say("No other radio in this list") }, plain = true, size = 52.dp)
             }
         } else {
+        AiKaraokeLine(ps.uri)
         Spacer(Modifier.height(14.dp))
         val v = seeking ?: if (dur > 0) pos.toFloat() / dur else 0f
         Slide(v, { seeking = it }, onEnd = { Td.player.seekTo((it * dur).toLong()); pos = (it * dur).toLong(); seeking = null })
@@ -859,5 +860,30 @@ fun PlayerMoreSheet(m: AppModel) {
         com.musicflow.play.ui.MenuItem(Ic.queue, "Up next") { close(); m.nowPane = "queue" }
         val target = song ?: com.musicflow.play.online.Remote.parse(ps.uri)?.asSong()
         if (target != null) com.musicflow.play.ui.MenuItem(Ic.more, "Song options") { close(); m.menu(target) }
+    }
+}
+
+/** AI karaoke on (3.0): what it is doing for this song (downloading, removing the voice…), with a button to stop it. */
+@Composable
+private fun AiKaraokeLine(uri: String) {
+    val look = LocalTd.current
+    val VS = com.musicflow.play.audio.VoiceSplit
+    val mode by VS.mode.collectAsStateWithLifecycle()
+    val status by VS.status.collectAsStateWithLifecycle()
+    val ready by VS.ready.collectAsStateWithLifecycle()
+    if (mode == VS.OFF) return
+    val text = remember(mode, status, ready, uri) {
+        when {
+            status.isNotEmpty() -> status
+            !VS.canSplit(uri) -> "AI karaoke works on the songs downloaded on the phone"
+            VS.isReady(uri) -> if (mode == VS.NO_VOICE) "AI karaoke: the voice is removed" else "AI karaoke: the voice alone"
+            else -> "AI karaoke: getting ready…"
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Ico(Ic.mic, look.accent, 18.dp)
+        Txt(text, Type.t2.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), look.muted, Modifier.weight(1f), maxLines = 2)
+        Btn("Off", { VS.setMode(VS.OFF) })
     }
 }

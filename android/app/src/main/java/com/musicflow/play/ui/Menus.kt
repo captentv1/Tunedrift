@@ -187,6 +187,14 @@ fun Overlays(m: AppModel) {
             if (live.album.isNotBlank()) MenuItem(Ic.search, "Fix the album online", fileInk, onFile { close(); m.fixAlbum = Td.repo.library.value.album(live.albumKey)?.songs ?: listOf(live) })
             if (live.uri == Td.player.state.value.uri) {
                 MenuItem(Ic.mic, if (Td.player.karaoke.value) "Karaoke off" else "Karaoke (lower the voice)") { close(); Td.player.setKaraoke(!Td.player.karaoke.value) }
+                // AI karaoke (3.0): the voice really removed (or kept alone), on the phone.
+                val vs = com.musicflow.play.audio.VoiceSplit
+                if (vs.supported) {
+                    val aiMode = vs.mode.value
+                    if (aiMode != vs.NO_VOICE) MenuItem(Ic.mic, "AI karaoke: remove the voice") { close(); aiKaraoke(m, vs.NO_VOICE) }
+                    if (aiMode != vs.VOICE_ONLY) MenuItem(Ic.mic, "AI: the voice alone") { close(); aiKaraoke(m, vs.VOICE_ONLY) }
+                    if (aiMode != vs.OFF) MenuItem(Ic.mic, "AI karaoke off") { close(); vs.setMode(vs.OFF) }
+                }
                 MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
             }
             MenuItem(Ic.info, "Song details") { close(); m.infoSong = live }
@@ -611,6 +619,17 @@ private fun ColumnScope.PlaylistCoverEditor(id: Long, m: AppModel) {
 }
 
 /** "Album (Original Motion Picture Soundtrack)" → "Album": removes the endings that only describe the release. */
+/**
+ * Turns the AI karaoke on (no voice, or the voice alone). The first time, the voice remover is downloaded once
+ * (about 45 MB): asked first.
+ */
+fun aiKaraoke(m: AppModel, mode: Int) {
+    val vs = com.musicflow.play.audio.VoiceSplit
+    if (vs.installed()) { vs.setMode(mode); return }
+    m.confirm = Confirm("Download the voice remover?", "Once, about 45 MB. Then it works without internet: Tunedrift separates the voice " +
+        "and the music of a downloaded song on the phone (about a minute for a song, then it is kept). Your song files are never changed.", "Download", false) { vs.setMode(mode) }
+}
+
 fun shortAlbum(a: String): String = com.musicflow.play.media.AlbumNames.short(a)
 
 
