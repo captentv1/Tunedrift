@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.musicflow.play.Beta
 import com.musicflow.play.BuildConfig
 import com.musicflow.play.PlaybackService
 import com.musicflow.play.Td
@@ -97,6 +99,7 @@ private fun sections() = buildList {
     if (!Td.isPlay) add(Sec("downloads", "Downloads", Ic.download))
     add(Sec("dj", "DJ mode", Ic.dj))
     add(Sec("storage", "Storage", Ic.storage))
+    add(Sec("help", "Help", Ic.info))
     add(Sec("about", "About", Ic.info))
 }
 
@@ -154,6 +157,7 @@ private fun ColumnScope.SectionBody(m: AppModel, sec: String) {
         "downloads" -> DownloadsSection(m)
         "dj" -> DjSection(m)
         "storage" -> StorageSection(m)
+        "help" -> HelpSection(m)
         else -> AboutSection(m)
     }
 }
@@ -1267,7 +1271,21 @@ private fun AboutSection(m: AppModel) {
     Panel {
         com.musicflow.play.ui.Wordmark()
         Spacer(Modifier.height(8.dp))
-        Txt("Version ${BuildConfig.VERSION_NAME}" + if (Td.isPlay) " · Google Play" else "", Type.body, look.muted)
+        // 7 taps on the version: beta test (hidden, for the developer).
+        var taps by remember { mutableStateOf(0) }
+        var tapAt by remember { mutableStateOf(0L) }
+        Txt("Version ${BuildConfig.VERSION_NAME}" + (if (Td.isPlay) " · Google Play" else "") + (if (Td.prefs.betaMode.state.collectAsStateWithLifecycle().value) " · beta test" else ""), Type.body, look.muted,
+            Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
+                if (Td.isPlay) return@clickable
+                val now = System.currentTimeMillis()
+                taps = if (now - tapAt < 1500) taps + 1 else 1
+                tapAt = now
+                if (Td.prefs.betaMode.value) { if (taps == 3) m.say("Beta test is already on") }
+                else if (taps >= Beta.TAPS) {
+                    Td.prefs.betaMode.value = true; taps = 0
+                    m.say("Beta test on: test versions and new functions")
+                } else if (taps >= 3) m.say("${Beta.TAPS - taps} more taps for the beta test")
+            })
         Txt("Your music, on your phone. 100 % native Android.", Type.t2, look.muted)
         if (!Td.isPlay) {
             val auto by Td.prefs.autoUpdates.state.collectAsStateWithLifecycle()
@@ -1287,9 +1305,84 @@ private fun AboutSection(m: AppModel) {
             Btn(label, { Updates.checkInBackground(ctx) }, icon = Ic.refresh, enabled = pct == null && status != "Checking…")
             if (pct != null && pct!! >= 0) com.musicflow.play.ui.Slide(pct!! / 100f, {}, Modifier.padding(top = 8.dp))
         }
+        Spacer(Modifier.height(6.dp))
+        SettingRow("Something does not work?", "Tell the developer: GitHub opens with your version and phone already written.", Ic.info, trailing = {
+            Btn("Report a bug", { Beta.reportBug(ctx) }, kind = BtnKind.Ghost)
+        })
     }
+    if (!Td.isPlay && Td.prefs.betaMode.state.collectAsStateWithLifecycle().value) BetaPanel(m)
     if (news.isNotEmpty()) Panel(title = "What's new") { Txt(news.lines().drop(1).joinToString("\n").trim(), Type.t2, look.ink, maxLines = 60) }
     Panel(title = "Gestures") {
         Txt("Mini player: swipe up to open, left or right for the next or previous song.\nCover: swipe left or right for the next or previous song, up for the lyrics, down to close the player; one tap for the next song, two taps for the lyrics.\nA long press on a song opens its menu.", Type.t2, look.muted, maxLines = 10)
+    }
+}
+
+// ---------------- Beta test (hidden: 7 taps on the version) ----------------
+
+@Composable
+private fun BetaPanel(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    var test by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) { test = Beta.isTestVersion() }
+    Panel(title = "Beta test") {
+        Txt("You get the test versions before everyone. A new version stays on your phone only until you confirm it; then it goes to everyone.", Type.t2, look.muted, maxLines = 4)
+        Spacer(Modifier.height(10.dp))
+        SettingRow("Version ${BuildConfig.VERSION_NAME}", when (test) {
+            true -> "Test version: waiting for your OK."
+            false -> "Confirmed: everyone has it."
+            else -> "Not known (no internet?)."
+        }, Ic.check, trailing = {
+            Btn(if (test == true) "Confirm" else "Confirm…", { Beta.confirm(ctx) }, kind = if (test == true) BtnKind.Primary else BtnKind.Ghost)
+        })
+        SettingRow("Something is wrong in this version?", "GitHub opens with the version and the phone already written.", Ic.info, trailing = {
+            Btn("Report a bug", { Beta.reportBug(ctx) }, kind = BtnKind.Ghost)
+        })
+        Spacer(Modifier.height(8.dp))
+        Txt("New functions in test", Type.t1, look.ink)
+        val off by Td.prefs.betaOff.state.collectAsStateWithLifecycle()
+        if (Beta.features.isEmpty()) Txt("None in this version.", Type.t2, look.muted)
+        for (f in Beta.features) ToggleRow(f.title, f.text, f.key !in off, Ic.bolt) {
+            Td.prefs.betaOff.value = if (it) off - f.key else off + f.key
+        }
+        Spacer(Modifier.height(8.dp))
+        ToggleRow("Beta test", "Turned off: the app stays on this version and waits for the next confirmed one (never goes back, so nothing is lost).", true, Ic.refresh) {
+            if (!it) { Td.prefs.betaMode.value = false; m.say("Beta test off") }
+        }
+    }
+}
+
+// ---------------- Help ----------------
+
+private val helpTopics = listOf(
+    "Écouter ta musique" to "Onglet Library : tous les morceaux du téléphone, par titre, artiste, album ou dossier. Touche un morceau pour le lancer. En bas, la mini-barre : glisse vers le haut pour ouvrir le lecteur.",
+    "Trouver et télécharger" to "Onglet Explore ou la loupe : cherche un morceau, un artiste ou un album. Le bouton de téléchargement le garde sur le téléphone, pour l'écouter sans internet. Onglet Import : une playlist Spotify ou YouTube entière.",
+    "Playlists et favoris" to "Le cœur garde un morceau dans tes favoris. Appui long sur un morceau, puis « Add to a playlist ». Tes playlists sont dans Library (première catégorie).",
+    "Paroles et karaoké" to "Dans le lecteur, glisse la pochette vers le haut (ou deux appuis) pour les paroles. Le karaoké est dans le menu ⋮ du morceau en cours : « Karaoke » baisse la voix.",
+    "Radios" to "Onglet Explore, puis « iRadio » en haut : plus de 50 000 radios gratuites en direct. Le cœur garde une radio en favori.",
+    "En voiture" to "Tunedrift marche avec Android Auto. Il y a aussi un mode voiture avec de gros boutons : bouton ⊞ en haut de l'accueil, puis « Car mode ».",
+    "Mises à jour" to "L'appli cherche toute seule une nouvelle version (Réglages → About). Après une mise à jour, une petite fenêtre dit ce qui a changé. Ta bibliothèque, tes playlists et tes réglages restent.",
+    "Sauvegarde" to "Réglages → Storage → Backup : une sauvegarde est faite chaque jour. « Save a backup » la garde dans un fichier, « Restore » la remet.",
+    "Un problème ?" to "Réglages → About → « Report a bug » : GitHub s'ouvre avec ta version et ton téléphone déjà écrits, il reste à dire ce qui s'est passé.",
+)
+
+@Composable
+private fun HelpSection(m: AppModel) {
+    val look = LocalTd.current
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(-1) }
+    Panel(title = "Help") {
+        helpTopics.forEachIndexed { i, (q, a) ->
+            SettingRow(q, null, Ic.info, onClick = { open = if (open == i) -1 else i })
+            if (open == i) Txt(a, Type.t2, look.muted, Modifier.padding(start = 52.dp, end = 4.dp, bottom = 8.dp), maxLines = 12)
+        }
+    }
+    Panel(title = "Gestures") {
+        Txt("Mini player: swipe up to open, left or right for the next or previous song.\nCover: swipe left or right for the next or previous song, up for the lyrics, down to close the player; one tap for the next song, two taps for the lyrics.\nA long press on a song opens its menu.", Type.t2, look.muted, maxLines = 10)
+    }
+    if (!Td.isPlay) Panel {
+        SettingRow("Still stuck?", "Tell the developer what happened.", Ic.info, trailing = {
+            Btn("Report a bug", { Beta.reportBug(ctx) }, kind = BtnKind.Ghost)
+        })
     }
 }

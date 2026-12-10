@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.1.0.0 — 2026-12 (Android)
+
+- **Ce qui est nouveau, après chaque mise à jour** : une petite fenêtre s'ouvre une fois et dit ce qui a changé.
+- **Nouvelle page d'aide** (Réglages → Help) : comment écouter, télécharger, faire des playlists, les paroles, les
+  radios, la voiture, les mises à jour et la sauvegarde, en quelques mots.
+- **Signaler un bug** (Réglages → About, et dans la fenêtre des nouveautés) : GitHub s'ouvre avec la version et le
+  téléphone déjà écrits, il reste juste à dire ce qui s'est passé.
+- **Mode bêta caché, pour la développeuse** : toucher 7 fois « Version » dans Réglages → About. Le téléphone reçoit
+  alors les nouvelles versions avant tout le monde, voit les nouvelles fonctions en test (chacune avec son
+  interrupteur) et a deux boutons : « Confirm » (la version part pour tout le monde) ou « Report a bug ». Si une
+  version n'est pas confirmée, un rappel revient tous les 3 jours. Quitter la bêta ne revient jamais en arrière :
+  l'appli attend juste la prochaine version confirmée, rien n'est perdu.
+- **Les prochaines versions restent privées jusqu'à confirmation** : la famille ne les reçoit qu'après le « Confirm ».
+- Aucune fonction n'a été retirée (les gestes sont aussi dans l'aide). Ta bibliothèque, tes playlists, tes favoris
+  et tes réglages restent comme avant.
+
 ## 3.0.2.0 — 2026-12 (Android)
 
 - **Bouton « suivant » de retour** dans les commandes de musique du téléphone (panneau rapide, écran verrouillé) :

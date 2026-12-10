@@ -47,6 +47,9 @@ data class Prompt(val title: String, val value: String, val ok: String, val hint
 /** A smart playlist in the rules editor: [id] null for a new one. */
 data class SmartEdit(val id: Long?, val name: String, val rules: com.musicflow.play.data.SmartRules)
 /** [other]: a second choice next to [ok] (Cancel then closes only with back). */
+/** The window after an update: what is new in [version]; [test]: a test version to confirm (beta test). */
+data class News(val version: String, val text: String, val test: Boolean)
+
 data class Confirm(val title: String, val text: String, val ok: String, val danger: Boolean, val other: String = "", val onOther: () -> Unit = {}, val onOk: () -> Unit)
 
 /** What the whole app shows: the page stack, the player screen, menus and dialogs. */
@@ -70,6 +73,7 @@ class AppModel(val scope: CoroutineScope) {
     var ringSong by mutableStateOf<Song?>(null)
     var prompt by mutableStateOf<Prompt?>(null)
     var confirm by mutableStateOf<Confirm?>(null)
+    var news by mutableStateOf<News?>(null)
     var soundOpen by mutableStateOf(false)
     var toast by mutableStateOf<String?>(null)
     private var toastJob: Job? = null
@@ -128,6 +132,7 @@ class AppModel(val scope: CoroutineScope) {
             castOpen -> castOpen = false
             videoOpen -> videoOpen = false
             confirm != null -> confirm = null
+            news != null -> news = null
             menuSong != null -> menuSong = null
             smartEdit != null -> smartEdit = null
             addTo != null -> addTo = null
