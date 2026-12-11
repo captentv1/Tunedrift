@@ -67,6 +67,7 @@ jobs:
           chmod +x osv
           set +e
           ./osv scan source -r --format markdown . > osv.md
+          cat osv.md
           code=$?
           set -e
           { echo "### Libraries (osv-scanner)"; if [ $code -eq 0 ]; then echo "No known security hole ✅"; else cat osv.md; fi; } >> "$GITHUB_STEP_SUMMARY"
