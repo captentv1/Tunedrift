@@ -12,6 +12,9 @@
   interrupteur) et a deux boutons : « Confirm » (la version part pour tout le monde) ou « Report a bug ». Si une
   version n'est pas confirmée, un rappel revient tous les 3 jours. Quitter la bêta ne revient jamais en arrière :
   l'appli attend juste la prochaine version confirmée, rien n'est perdu.
+- **Mises à jour passives** : une fois par jour, même appli fermée, la nouvelle version se télécharge toute seule
+  (en Wi-Fi si « Updates on Wi-Fi only » est allumé). Une notification dit qu'elle est prête : un seul appui pour
+  l'installer (Android ne laisse pas une appli hors Play Store s'installer sans cet appui).
 - **Les prochaines versions restent privées jusqu'à confirmation** : la famille ne les reçoit qu'après le « Confirm ».
 - Aucune fonction n'a été retirée (les gestes sont aussi dans l'aide). Ta bibliothèque, tes playlists, tes favoris
   et tes réglages restent comme avant.

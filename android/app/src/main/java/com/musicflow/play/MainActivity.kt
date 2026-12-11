@@ -331,6 +331,8 @@ class MainActivity : ComponentActivity() {
             kotlinx.coroutines.delay(3000)
             // New releases of the followed artists: looked for in the background; the ones waiting download now.
             try { com.musicflow.play.online.Releases.schedule(applicationContext) } catch (e: Exception) { }
+            // Passive updates: a new version downloaded once a day in the background, even with the app closed.
+            try { UpdateWorker.schedule(applicationContext) } catch (e: Exception) { }
             try { com.musicflow.play.online.Releases.downloadWaiting() } catch (e: Exception) { }
             // Songs heard often from the internet that waited for Wi-Fi.
             try { Online.keepWaiting() } catch (e: Exception) { }
