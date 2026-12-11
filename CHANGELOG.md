@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.3.1 — 2026-12 (Android)
+
+- **Le vrai nom du morceau quand on l'ouvre depuis Mes fichiers** : avant, un morceau ouvert depuis une autre appli
+  (par exemple Mes fichiers) s'affichait avec un simple numéro comme « 5696 », sans artiste, dans le lecteur et la
+  notification. Maintenant le titre, l'artiste et l'album du fichier s'affichent (ou, à défaut, le nom du fichier).
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.0.3.0 — 2026-12 (Android)
 
 - **Notification quand la musique part du widget** : avant, la musique jouait mais la notification n'apparaissait pas
