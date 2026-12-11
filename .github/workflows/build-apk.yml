@@ -182,7 +182,7 @@ jobs:
             --collect-submodules mutagen --collect-submodules flask --collect-submodules werkzeug --collect-submodules certifi `
             --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all imageio_ffmpeg --collect-submodules selenium `
             --hidden-import truststore --hidden-import library --hidden-import app --hidden-import spotify_scan `
-            --hidden-import downloads --hidden-import importer --hidden-import mf_bridge @std server/mfp_server.py
+            --hidden-import downloads --hidden-import pair --hidden-import segno --hidden-import importer --hidden-import mf_bridge @std server/mfp_server.py
 
       - name: The exe can open its own window (pywebview and WebView2 load)
         shell: pwsh

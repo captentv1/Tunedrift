@@ -729,9 +729,10 @@ async function api(path, body, method) {
 }
 const isOnl = id => String(id || "").startsWith("o_");
 const audioUrl = id => { const o = isOnl(id) && (L.tracks.get(id) || {}).online;
+  if (o && o.phone) return `/api/phone/audio/${encodeURIComponent(o.phone)}?t=${encodeURIComponent(TOKEN)}`;
   return o ? `/api/online/stream?t=${encodeURIComponent(TOKEN)}&` + new URLSearchParams(/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//.test(o.url || "") ? {url: o.url} : {title: o.title || "", artist: o.uploader || "", duration: o.duration || ""})
     : `/api/audio/${id}?t=${encodeURIComponent(TOKEN)}`; };
-const coverUrl = id => isOnl(id) ? ((L.tracks.get(id) || {}).online || {}).thumbnail || "" : `/api/cover/${id}?t=${encodeURIComponent(TOKEN)}&v=${(L.tracks.get(id) || {}).mtime || 0}`;
+const coverUrl = id => isOnl(id) ? (o => o.phone ? `/api/phone/cover/${encodeURIComponent(o.phone)}?t=${encodeURIComponent(TOKEN)}` : o.thumbnail || "")((L.tracks.get(id) || {}).online || {}) : `/api/cover/${id}?t=${encodeURIComponent(TOKEN)}&v=${(L.tracks.get(id) || {}).mtime || 0}`;
 // DJ mixer (Settings): two decks, crossfader, tempo, cue, saved mixes
 const DJ = {
   d: [0, 1].map(() => ({a: new Audio(), id: "", vol: 1, cue: 0})), xf: 0.5,
@@ -1070,7 +1071,7 @@ const Player = {
     clearTimeout(this.watchdog);
     // Some Android WebViews never start a streamed M4A/FLAC/OGG file: if nothing is playable after a few
     // seconds, read the whole file and play it from memory instead (what MusicFlow does on Android).
-    if (autoplay && t.online) toast(`Loading “${t.title}” online…`);
+    if (autoplay && t.online) toast(t.online.phone ? `Loading “${t.title}” from the phone…` : `Loading “${t.title}” online…`);
     if (autoplay && !t.online) { const id = t.id; this.watchdog = setTimeout(() => { if (this.currentId() === id && audio.readyState < 3 && !audio.error) this.playFromMemory(id, "stalled"); }, 5000); }
     if (autoplay) audio.play().catch(err => { if (err.name !== "AbortError") toast("Tap play to start"); });
     if (autoplay) store.set("recent", [t.id, ...store.get("recent", []).filter(x => x !== t.id)].slice(0, 40));
@@ -1204,7 +1205,7 @@ function countPlay() {
 audio.addEventListener("error", () => {
   if (!audio.getAttribute("src")) return;
   const t = Player.current();
-  if (t && t.online) { toast(`“${t.title}” can't be played online right now. Download it instead.`); return; }
+  if (t && t.online) { toast(t.online.phone ? `“${t.title}” can't be read from the phone. Is its “Play on your computer” window still open?` : `“${t.title}” can't be played online right now. Download it instead.`); return; }
   if (t && !audio.src.startsWith("blob:") && Player.blobTried !== t.id) {
     console.log("MFP_ERROR", t.format, t.title, audio.error ? audio.error.code + " " + (audio.error.message || "") : "", "→ trying from memory");
     Player.playFromMemory(t.id, "error"); return;
@@ -1508,7 +1509,7 @@ async function loadLyrics(t) {
   Ly.id = t ? t.id : null; Ly.lines = []; Ly.cur = -1; Ly.data = null;
   box.className = ""; box.innerHTML = `<div class="note">Loading lyrics…</div>`;
   if (!t) { box.innerHTML = `<div class="note">Nothing playing</div>`; return; }
-  if (t.online) { box.innerHTML = `<div class="note">Playing online. Download the song to get its lyrics.</div>`; return; }
+  if (t.online) { box.innerHTML = `<div class="note">${t.online.phone ? "Playing from your phone. Copy the song to this computer to get its lyrics." : "Playing online. Download the song to get its lyrics."}</div>`; return; }
   try {
     const d = await api("lyrics/" + t.id);
     if (Ly.id !== t.id) return;
@@ -1940,6 +1941,8 @@ async function songDetails(id) {
 }
 function trackMenu(anchor, id, ctx) {
   const t = L.tracks.get(id); if (!t) return;
+  if (t.online && t.online.phone) return menu(anchor, [{label: "Play next", icon: "playnext", run: () => Player.playNext([id])},
+    {label: "Add to queue", icon: "queue", run: () => Player.addToQueue([id])}, {label: "Go to your phone's songs", icon: "library", run: () => closeNowAndGo("phone")}]);
   const items = [
     {label: "Play next", icon: "playnext", run: () => Player.playNext([id])},
     {label: "Add to queue", icon: "queue", run: () => Player.addToQueue([id])},
@@ -2343,7 +2346,7 @@ const GROUP = {folder: "folders", artist: "artists", album: "albums", playlist: 
 const navItem = n => `<div class="nav" data-r="${n.r}">${ico(n.icon)}${n.label}</div>`;
 $("#side").innerHTML = $("#topbar .logo").outerHTML + navItem({r: "home", label: "Home", icon: "home"}) +
   `<div class="nav-h">Library</div>` + LIB.map(navItem).join("") +
-  `<div class="nav-h">Your music</div>` + [{r: "playlists", label: "Playlists", icon: "list"}, {r: "stats", label: "Your listening", icon: "chart"}, {r: "queue", label: "Queue", icon: "queue"}, {r: "download", label: "Import", icon: "download"}].map(navItem).join("") +
+  `<div class="nav-h">Your music</div>` + [{r: "playlists", label: "Playlists", icon: "list"}, {r: "stats", label: "Your listening", icon: "chart"}, {r: "queue", label: "Queue", icon: "queue"}, {r: "phone", label: "Your phone", icon: "library"}, {r: "download", label: "Import", icon: "download"}].map(navItem).join("") +
   `<div class="mf-only">${navItem({r: "browse", label: "Browse online", icon: "search"})}</div>` +
   `<div class="spacer"></div>` + navItem({r: "settings", label: "Settings", icon: "gear"});
 $("#bottomnav").innerHTML = [{r: "home", label: "Home", icon: "home"}, {r: "folders", label: "Library", icon: "library", lib: 1}, {r: "playlists", label: "Playlists", icon: "list"},
@@ -2378,8 +2381,8 @@ function rowsHtml(tracks, opt = {}) {
     ${opt.numbers ? `<div class="no">${t.track_no || "–"}</div>` : `<div class="art">${t.cover ? artHtml(t.id) : ico("note")}</div>`}
     <div class="txt"><div class="t1"><span class="eq"></span>${esc(t.title)}</div><div class="t2">${opt.albumArtist !== undefined ? (norm(t.artist) !== norm(opt.albumArtist) ? artistLink(t) : "") : artistLink(t) + (t.album ? " · " + esc(t.album) : "")}</div></div>
     <span class="dur">${fmt(t.length_s)}</span>
-    <button class="rb" data-fav="${t.id}" title="Favorite">${ico(isFav(t.id) ? "heart-f" : "heart")}</button>
-    <button class="rb" data-more title="More">${ico("more")}</button>
+    ${opt.remote ? "" : `<button class="rb" data-fav="${t.id}" title="Favorite">${ico(isFav(t.id) ? "heart-f" : "heart")}</button>
+    <button class="rb" data-more title="More">${ico("more")}</button>`}
   </div>`).join("");
 }
 function artistLink(t) {
@@ -2509,7 +2512,7 @@ const DL = {
   async set(conf) { try { this.snap = await api("dl/settings", conf); IMP.drawRoot(); } catch (e) { toast(e.message); } },
 };
 
-const SOURCES = [["link", "Link"], ["spotify", "Spotify"], ["radio", "Radio"], ["youtube", "YouTube"], ["server", "Computer (local server)"], ["file", "File or list"]];
+const SOURCES = [["link", "Link"], ["spotify", "Spotify"], ["radio", "Radio"], ["youtube", "YouTube"], ["server", "Computer or phone"], ["file", "File or list"]];
 const FORMATS = [["mp3-320", "MP3 320 kbps"], ["mp3-192", "MP3 192 kbps"], ["mp3-128", "MP3 128 kbps"], ["flac", "FLAC (lossless)"], ["opus", "Opus"], ["aac", "AAC (m4a)"]];
 const IMP = {
   src: store.get("impsrc", "link"), st: null, lists: {}, preview: null,
@@ -2610,12 +2613,14 @@ const IMP = {
       if (ch) this.drawLists("youtube", {kind: "youtube", address: ch});
     } else if (k === "server") {
       const servers = st.servers || [];
-      box.innerHTML = `<p>Copy the playlists of Tunedrift on your computer to this device, over Wi-Fi: the files are copied as they are (nothing is searched or downloaded again).
-          On the computer, start <code>run_lan.bat</code> (or <code>mfp_server.py --lan</code>) and paste the link it shows.</p>
+      box.innerHTML = `<p>Copy the playlists of Tunedrift on another computer or on your phone to this device, over Wi-Fi: the files are copied as they are (nothing is searched or downloaded again).
+          On a computer, start <code>run_lan.bat</code> (or <code>mfp_server.py --lan</code>); on the phone, open Tools › Play on your computer. Then paste the link it shows.</p>
         <div class="addrow"><input class="text" id="srv-addr" placeholder="http://192.168.1.20:5091/?t=…" inputmode="url"><button class="btn primary" id="srv-go">Connect</button></div>
         ${servers.filter(x => x.token).length ? `<div class="chips" style="margin:10px 0 0">${servers.filter(x => x.token).map(x => `<button class="chip" data-srv="${esc(x.base)}">${esc(x.base.replace(/^https?:\/\//, ""))}</button>`).join("")}</div>` : ""}
         <div id="pl-list"></div><div id="pv"></div>`;
       $("#srv-go").onclick = () => { const v = $("#srv-addr").value.trim(); if (v) this.drawLists("server", {kind: "server", address: v}); };
+      const ws = this.wantServer; this.wantServer = null;
+      if (ws) { $("#srv-addr").value = ws; $("#srv-go").click(); }
       for (const b of $$("[data-srv]", box)) b.onclick = () => this.drawLists("server", {kind: "server", base: b.dataset.srv});
     } else {
       box.innerHTML = `<p>A playlist file (<code>.m3u</code>, <code>.m3u8</code>, <code>.csv</code> exported from Spotify with Exportify, <code>.txt</code>), or a list of titles: one “Artist - Title” per line.</p>
@@ -2746,6 +2751,69 @@ const IMP = {
       : `<p class="muted" style="margin:0">Nothing imported yet.</p>`;
   },
 };
+// Your phone: the songs downloaded on the phone, played here over the Wi-Fi (the phone app's “Play on your computer”
+// shows the link). They are read from the phone as they play; “Copy to this computer” keeps them for good.
+const PHONE = {d: null};
+// Sync with your phone: the QR code the phone scans once; then both sides are put together by themselves on the same Wi-Fi.
+async function drawPair(box) {
+  if (!box) return;
+  let p; try { p = await api("pair"); } catch (e) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="set"><h3>Sync with your phone</h3>
+    <p>Scan this code once with the phone's camera. Then, each time the phone and this computer are on the same Wi-Fi, your playlists, favorites, ratings and songs are put together on both sides, by themselves (nothing is deleted).</p>
+    ${p.on ? `<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><div style="width:190px;background:#fff;border-radius:14px;padding:6px">${p.qr || ""}</div>
+      <div style="flex:1;min-width:220px"><p class="muted" style="font-size:13px">${p.qr ? "" : "No QR code here: type this link on the phone, in Import › From your computer. "}<code>${esc(p.link)}</code></p>
+      <p class="muted" style="font-size:13px">If Windows asks whether Tunedrift may use the network, allow it on private networks: that is how the phone reaches this computer.</p>
+      <div class="actions" style="margin:0;flex-wrap:wrap"><button class="btn" id="pair-new">New code (forget the phone)</button><button class="btn" id="pair-off">Stop the sync</button></div></div></div>`
+    : `${p.error ? `<div class="note">${ico("close")}<span>${esc(p.error)}</span></div>` : ""}<div class="actions" style="margin:0"><button class="btn primary" id="pair-on">Show the QR code</button></div>`}</div>`;
+  const set = async body => { try { await api("pair", body); } catch (e) { toast(e.message); } drawPair(box); };
+  if ($("#pair-on")) $("#pair-on").onclick = () => set({on: true});
+  if ($("#pair-off")) $("#pair-off").onclick = () => set({on: false});
+  if ($("#pair-new")) $("#pair-new").onclick = () => dialog("New code?", `<p class="muted" style="margin:0">The phone will no longer sync until it scans the new code.</p>`, "New code", () => set({on: true, renew: true}));
+  const svg = $("svg", box); if (svg) { svg.removeAttribute("width"); svg.removeAttribute("height"); svg.style.width = "100%"; svg.style.height = "auto"; svg.style.display = "block"; }
+}
+async function phoneView(main) {
+  const draw = () => {
+    if (route().name !== "phone") return;
+    const d = PHONE.d || {};
+    const tracks = (d.tracks || []).map(x => {
+      const id = "o_ph_" + x.id;
+      const t = {id, title: x.title || "", artist: x.artist || "", artists: [x.artist || ""], album: x.album || "", cover: true,
+        length_s: +x.length_s || 0, format: x.format || "", mtime: 0, online: {phone: x.id}};
+      L.tracks.set(id, t); return t;
+    });
+    main.innerHTML = `<div class="head"><div class="grow"><div class="sub">Over the Wi-Fi</div><h1>Your phone</h1>
+        <div class="sub">${d.connected && !d.error ? plural(tracks.length, "song") + " · " + totalTime(tracks) : "Play here the songs downloaded on your phone"}</div></div></div>
+      ${NATIVE ? "" : `<div id="pair-box"></div>`}
+      ${d.connected && !d.error ? `<div class="actions" style="flex-wrap:wrap"><button class="btn primary" id="ph-play">${ico("play")} Play</button><button class="btn" id="ph-shuf">${ico("shuffle")} Shuffle</button>
+        <button class="btn" id="ph-copy">${ico("download")} Copy to this computer</button><button class="btn" id="ph-off">${ico("close")} Disconnect</button></div><div id="list"></div>`
+      : `<p>On the phone, open Tunedrift › <b>Tools</b> › <b>Play on your computer</b>, then paste here the link it shows (the phone and this computer on the same Wi-Fi). Keep that window open on the phone while you listen.</p>
+        ${d.error ? `<div class="note">${ico("close")}<span>${esc(d.error)}</span></div>` : ""}
+        <div class="addrow"><input class="text" id="ph-addr" placeholder="http://192.168.1.20:…/?t=…" inputmode="url" value="${esc(d.address || "")}"><button class="btn primary" id="ph-go">Connect</button></div>`}`;
+    drawPair($("#pair-box"));
+    if (d.connected && !d.error) {
+      const ids = tracks.map(t => t.id);
+      $("#ph-play").onclick = () => ids.length ? Player.playList(ids, 0, false) : toast("No song on the phone");
+      $("#ph-shuf").onclick = () => ids.length ? Player.playList(ids, 0, true) : toast("No song on the phone");
+      $("#ph-copy").onclick = () => { IMP.src = "server"; store.set("impsrc", "server"); IMP.wantServer = d.address; go("download"); };
+      $("#ph-off").onclick = async () => { await api("phone", null, "DELETE").catch(() => {}); PHONE.d = {connected: false}; draw(); };
+      if (tracks.length) mountRows($("#list"), tracks, {list: tracks, remote: true});
+      else $("#list").innerHTML = `<div class="empty">${ico("note")}No song on the phone yet.</div>`;
+    } else {
+      const connect = async () => {
+        const address = $("#ph-addr").value.trim(); if (!address) return;
+        $("#ph-go").disabled = true;
+        try { PHONE.d = await api("phone", {address}); } catch (e) { PHONE.d = {connected: false, error: e.message, address}; }
+        draw();
+      };
+      $("#ph-go").onclick = connect;
+      $("#ph-addr").onkeydown = e => { if (e.key === "Enter") connect(); };
+    }
+  };
+  if (!PHONE.d) main.innerHTML = `<div class="empty">Looking for your phone…<div class="progress-line"><div></div></div></div>`;
+  else draw();
+  try { PHONE.d = await api("phone"); } catch (e) { PHONE.d = {connected: false, error: e.message}; }
+  draw();
+}
 async function importView(main) {
   main.innerHTML = `<div class="head"><div class="grow"><h1>Import</h1><div class="sub">Your playlists from Spotify, YouTube, a link, your computer or a file, downloaded into one folder</div></div></div>
     <div class="set"><h3>Downloads</h3><div id="dl-box"><div class="progress-line"><div></div></div></div></div>
@@ -2862,6 +2930,7 @@ const albumCard = al => ({go: "album/" + encodeURIComponent(al.key), cover: al.c
 const shelf = (title, items, round) => items.length ? `<h2 class="sec">${title}</h2>` + cardsHtml(items, round).replace('class="grid"', 'class="grid shelf"') : "";
 const VIEWS = {
   download(main) { importView(main); },
+  phone(main) { phoneView(main); },
   // An artist found online (search › Online › Artists): everything of theirs, to listen to what you have and
   // download the rest.
   async oartist(main, arg) {

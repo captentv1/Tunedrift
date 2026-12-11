@@ -267,6 +267,23 @@ class MainActivity : ComponentActivity() {
             if (Online.supported) m.tab(Route.Import)
             i.data = null
         }
+        // Paired with the computer (its QR code): remembered, then synced now and every hour on the same Wi-Fi.
+        if (i.action == Intent.ACTION_VIEW && i.data?.scheme == "tunedrift" && i.data?.host == "pair") {
+            val l = i.data?.getQueryParameter("l").orEmpty()
+            i.data = null
+            val ok = try { com.musicflow.play.online.PcLink.parse(l); true } catch (e: Exception) { false }
+            if (!ok) m.say("This QR code is not a Tunedrift computer.")
+            else {
+                Td.prefs.pcLink.value = l.trim(); Td.prefs.pcPaired.value = true; Td.prefs.pcPaused.value = false; Td.prefs.pcStatus.value = ""
+                com.musicflow.play.online.PcSync.schedule(applicationContext)
+                m.tab(Route.Import)
+                m.say("Computer paired: syncing…")
+                lifecycleScope.launch {
+                    val msg = try { com.musicflow.play.online.PcLink.syncAll() } catch (e: Exception) { e.message ?: "The computer did not answer." }
+                    m.say(msg)
+                }
+            }
+        }
         if (i.action == Intent.ACTION_VIEW && i.data?.scheme == "tunedrift") {
             val l = i.data?.getQueryParameter("l").orEmpty()
             if (!Online.supported) m.say("Receiving is in the GitHub version: use the download links of the page.")
@@ -348,8 +365,9 @@ class MainActivity : ComponentActivity() {
             // The daily mixes of the day (once a day).
             try { com.musicflow.play.online.DailyMix.refresh() } catch (e: Exception) { }
             // Phone ↔ computer (favorites, stars, playlists), when a computer is linked and on: once an hour at most.
-            if (Td.prefs.pcLink.value.isNotBlank() && System.currentTimeMillis() - Td.prefs.pcSynced.value > 3600_000L)
-                try { com.musicflow.play.online.PcLink.sync() } catch (e: Exception) { }
+            com.musicflow.play.online.PcSync.schedule(applicationContext)
+            if (Td.prefs.pcLink.value.isNotBlank() && !Td.prefs.pcPaused.value && System.currentTimeMillis() - Td.prefs.pcSynced.value > 3600_000L)
+                try { com.musicflow.play.online.PcLink.syncAll() } catch (e: Exception) { }
         }
         checkUpdate()
     }
