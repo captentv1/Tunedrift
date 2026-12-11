@@ -331,6 +331,8 @@ class MainActivity : ComponentActivity() {
             kotlinx.coroutines.delay(3000)
             // New releases of the followed artists: looked for in the background; the ones waiting download now.
             try { com.musicflow.play.online.Releases.schedule(applicationContext) } catch (e: Exception) { }
+            // Passive updates: a new version downloaded once a day in the background, even with the app closed.
+            try { UpdateWorker.schedule(applicationContext) } catch (e: Exception) { }
             try { com.musicflow.play.online.Releases.downloadWaiting() } catch (e: Exception) { }
             // Songs heard often from the internet that waited for Wi-Fi.
             try { Online.keepWaiting() } catch (e: Exception) { }
@@ -352,6 +354,36 @@ class MainActivity : ComponentActivity() {
                 try { com.musicflow.play.online.PcLink.sync() } catch (e: Exception) { }
         }
         checkUpdate()
+        showNews()
+    }
+
+    /**
+     * Once after each update: a short window with what is new in this version (and where the help is). In beta test,
+     * the same window offers to confirm the test version or report a bug; then, every 3 days while a test version is
+     * not confirmed, it comes back as a reminder.
+     */
+    private fun showNews() {
+        if (BuildConfig.CI_TEST) return
+        val v = BuildConfig.VERSION_NAME
+        val updated = try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            info.lastUpdateTime > info.firstInstallTime + 1000
+        } catch (e: Exception) { false }
+        val seen = Td.prefs.newsSeen.value
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(1500)
+            val test = if (Beta.active) Beta.isTestVersion() == true else false
+            if (seen != v && (seen.isNotEmpty() || updated)) {
+                Td.prefs.newsSeen.value = v
+                Td.prefs.betaRemindedAt.value = System.currentTimeMillis()
+                m.news = com.musicflow.play.ui.News(v, withContext(Dispatchers.IO) { Beta.news(this@MainActivity) }, test)
+            } else if (seen != v) {
+                Td.prefs.newsSeen.value = v  // a new install: nothing new to tell
+            } else if (test && System.currentTimeMillis() - Td.prefs.betaRemindedAt.value > 3 * 86400_000L) {
+                Td.prefs.betaRemindedAt.value = System.currentTimeMillis()
+                m.news = com.musicflow.play.ui.News(v, "", true)
+            }
+        }
     }
 
     /** An update offered once in this opening of the app (not again at each return to it). */

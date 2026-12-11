@@ -193,6 +193,14 @@ class Prefs(ctx: Context) {
     val pcSynced = Pref("pc_synced", 0L)
     /** Look for a new version of Tunedrift once a day (GitHub version). */
     val autoUpdates = Pref("auto_updates", true)
+    /** Beta test (hidden, 7 taps on the version): updates to test versions too, and shows the functions in test. */
+    val betaMode = Pref("beta_mode", false)
+    /** Functions in test turned off by their switch (Beta.features keys). */
+    val betaOff = Pref("beta_off", emptySet<String>())
+    /** The version whose "What's new" was shown (the window comes once after each update). */
+    val newsSeen = Pref("news_seen", "")
+    /** When the beta reminder "confirm or report a bug" was last shown. */
+    val betaRemindedAt = Pref("beta_reminded_at", 0L)
 
     // DJ
     val djKeyLock = Pref("dj_keylock", true)
