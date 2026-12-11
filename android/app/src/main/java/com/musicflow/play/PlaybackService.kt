@@ -155,6 +155,9 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(open)
             .setBitmapLoader(CoverLoader(this))
             .build()
+        // Added at once, not only when the app's screen connects: started from a widget with the app closed, Android's
+        // player notification did not show (the music played with no notification).
+        session?.let { addSession(it) }
         setMediaNotificationProvider(PhoneNotification(this).apply { setSmallIcon(R.drawable.ic_stat_note) })
         updateButtons()
         restoreQueue()
@@ -969,7 +972,9 @@ class PlaybackService : MediaLibraryService() {
     private val releaseHold = Runnable {
         // The player shows its own notification while it plays; otherwise the simple one is taken away (the player's
         // notification of a paused song stays where it is).
+        // A paused song: the player's notification stays 10 minutes (like Samsung Music), then can be swiped away.
         if (player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)) return@Runnable
+        if (player.mediaItemCount > 0) session?.let { try { onUpdateNotification(it, false); return@Runnable } catch (e: Exception) { } }
         try { stopForeground(if (player.mediaItemCount > 0) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE) } catch (e: Exception) { }
     }
 

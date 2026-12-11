@@ -88,7 +88,17 @@ adb("shell", "mkdir", "-p", "/sdcard/Music/Tests")
 for f in sorted(SONGS.iterdir()):
     adb("push", str(f), f"/sdcard/Music/Tests/{f.name}")
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file:///sdcard/Music/Tests/{f.name}", check=False)
-time.sleep(8)
+# Android 11+ ignores that broadcast: the test songs were often not in Android's music list yet (the app then saw no
+# song and nothing played). The whole storage is read again, and the test waits until the songs are listed.
+adb("shell", "content", "call", "--method", "scan_volume", "--uri", "content://media", "--arg", "external_primary", check=False, timeout=180)
+want = len(list(SONGS.iterdir()))
+for _ in range(30):
+    listed = adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_data", check=False).count("/Music/Tests/")
+    if listed >= want:
+        break
+    time.sleep(2)
+print(f"songs listed by Android: {listed}/{want}")
+time.sleep(2)
 
 # 2. The app opens and finds the songs.
 adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
