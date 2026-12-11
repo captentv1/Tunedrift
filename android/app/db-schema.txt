@@ -1,0 +1,2 @@
+# Versions of the library database (android/app/src/main/java/com/musicflow/play/data/Db.kt) and their
+# fingerprint from Room. Checked by ci/db_guard.py at each build: see there before changing a table.

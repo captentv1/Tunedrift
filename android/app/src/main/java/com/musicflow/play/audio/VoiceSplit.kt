@@ -98,7 +98,11 @@ object VoiceSplit {
     /** Turns the AI karaoke on or off. On: the playing song (then the next one) is prepared if needed. */
     fun setMode(m: Int) {
         mode.value = m
-        if (m == OFF) { job?.cancel(); status.value = "" }
+        if (m == OFF) {
+            job?.cancel(); status.value = ""
+            // The voice remover (its models, more than 45 MB) leaves the memory once the song being prepared stops.
+            scope.launch { lock.withLock { if (mode.value == OFF) release() } }
+        }
         ready.value++
     }
 
@@ -176,6 +180,15 @@ object VoiceSplit {
             handle = 0L
         }
         return handle
+    }
+
+    /** Frees the voice remover; [engine] loads it again the next time it is needed. */
+    @Synchronized
+    private fun release() {
+        val h = handle
+        if (h == 0L) return
+        handle = 0L
+        try { nDestroy(h) } catch (e: Throwable) { }
     }
 
     /**

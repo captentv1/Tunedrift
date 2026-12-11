@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.1.1.0 — 2026-12 (Android)
+
+- **Ta bibliothèque protégée pour les prochaines versions** : avant, si une future version changeait la façon de
+  ranger la bibliothèque, l'appli effaçait tout (playlists, favoris, statistiques). Ce n'est plus possible : la
+  bibliothèque est toujours gardée, et GitHub refuse de publier une version qui risquerait de la perdre.
+- **APK plus léger** : environ 37 Mo au lieu de 60 Mo. Il contenait une partie pour ordinateurs (23,5 Mo) qui ne
+  servait qu'au téléphone de test de GitHub. Mise à jour plus rapide, moins de données mobiles.
+- **Karaoké IA** : quand on l'éteint, il libère la mémoire du téléphone (plus de 45 Mo). Il se recharge tout seul si
+  on le rallume.
+- **Moins de batterie avec les widgets** pendant la musique, **pochettes en mémoire** adaptées aux petits téléphones,
+  **écran Réglages** qui s'ouvre sans à-coup.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.0.3.0 — 2026-12 (Android)
 
 - **Notification quand la musique part du widget** : avant, la musique jouait mais la notification n'apparaissait pas
