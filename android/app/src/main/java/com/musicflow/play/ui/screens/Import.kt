@@ -44,6 +44,7 @@ import com.musicflow.play.ui.Field
 import com.musicflow.play.ui.Head
 import com.musicflow.play.ui.Ic
 import com.musicflow.play.ui.Ico
+import com.musicflow.play.ui.ToggleRow
 import com.musicflow.play.ui.IconBtn
 import com.musicflow.play.ui.Panel
 import com.musicflow.play.ui.Route
@@ -147,7 +148,15 @@ fun ImportScreen(m: AppModel) {
         if (pcLink.isBlank()) return
         pcBusy = true; pcError = null
         scope.launch {
-            try { pcLists = PcLink.lists(pcLink); Td.prefs.pcLink.value = pcLink.trim() } catch (e: Exception) { pcError = e.message ?: "The computer did not answer." }
+            try {
+                pcLists = PcLink.lists(pcLink)
+                if (pcLink.trim() != Td.prefs.pcLink.value) {
+                    Td.prefs.pcLink.value = pcLink.trim()
+                    // The link of the QR code (the sync's own port) pairs the computer, songs included.
+                    Td.prefs.pcPaired.value = PcLink.isPairLink(pcLink)
+                    com.musicflow.play.online.PcSync.schedule(ctx)
+                }
+            } catch (e: Exception) { pcError = e.message ?: "The computer did not answer." }
             pcBusy = false
         }
     }
@@ -352,7 +361,7 @@ fun ImportScreen(m: AppModel) {
         item {
             Section("From your computer")
             Panel {
-                Txt("On the computer, start Tunedrift with run_lan.bat and paste here the link it shows (same Wi-Fi). The songs the phone does not have are copied from the computer.", Type.t2, look.muted, maxLines = 4)
+                Txt("On the computer, open Tunedrift › Your phone › Show the QR code, and scan it with this phone's camera (same Wi-Fi). Or paste here the link it shows.", Type.t2, look.muted, maxLines = 4)
                 Spacer(Modifier.height(10.dp))
                 Field(pcLink, { pcLink = it }, "http://192.168.…:5091/?t=…", icon = Ic.storage, onDone = { pcRead() })
                 Spacer(Modifier.height(10.dp))
@@ -360,13 +369,23 @@ fun ImportScreen(m: AppModel) {
                 if (pcError != null) Txt(pcError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
                 // Phone ↔ computer: favorites, stars and playlists on both sides (also each time the app opens).
                 if (Td.prefs.pcLink.value.isNotBlank()) {
-                    var syncMsg by remember { mutableStateOf<String?>(null) }
+                    val paired by Td.prefs.pcPaired.state.collectAsStateWithLifecycle()
+                    val paused by Td.prefs.pcPaused.state.collectAsStateWithLifecycle()
+                    val withSongs by Td.prefs.pcSongs.state.collectAsStateWithLifecycle()
+                    val status by Td.prefs.pcStatus.state.collectAsStateWithLifecycle()
+                    val synced by Td.prefs.pcSynced.state.collectAsStateWithLifecycle()
                     Spacer(Modifier.height(8.dp))
-                    Btn(if (pcBusy) "Syncing…" else "Sync with my computer", {
-                        pcBusy = true; syncMsg = null
-                        scope.launch { syncMsg = try { PcLink.sync() } catch (e: Exception) { e.message ?: "The computer did not answer." }; pcBusy = false }
+                    Btn(if (pcBusy) "Syncing…" else "Sync now", {
+                        pcBusy = true
+                        scope.launch { try { PcLink.syncAll() } catch (e: Exception) { }; pcBusy = false }
                     }, icon = Ic.refresh, enabled = !pcBusy)
-                    Txt(syncMsg ?: "Favorites, stars and playlists, both ways. Also done each time the app opens, when the computer is on.", Type.t2, look.muted, Modifier.padding(top = 6.dp), maxLines = 3)
+                    Txt((if (synced > 0) "Last sync: " + android.text.format.DateUtils.getRelativeTimeSpanString(synced) + ". " else "") + status.ifEmpty {
+                        if (paired) "Playlists, favorites, stars and songs, both ways." else "Favorites, stars and playlists, both ways." },
+                        Type.t2, if (status.startsWith("Error")) look.p.err else look.muted, Modifier.padding(top = 6.dp), maxLines = 4)
+                    if (paired) ToggleRow("Songs too", "The computer's songs are copied here, this phone's songs are sent there. Nothing is deleted.", withSongs) { Td.prefs.pcSongs.value = it }
+                    ToggleRow("By itself, every hour", "On Wi-Fi only, when the battery is not low. Also when the app opens.", !paused) {
+                        Td.prefs.pcPaused.value = !it; com.musicflow.play.online.PcSync.schedule(ctx)
+                    }
                 }
                 pcLists?.forEach { l ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { PcLink.preview(pcLink, l.id) } }.padding(vertical = 7.dp),
