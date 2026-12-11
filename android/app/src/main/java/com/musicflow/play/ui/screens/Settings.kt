@@ -1137,12 +1137,13 @@ private fun StorageSection(m: AppModel) {
     val scope = rememberCoroutineScope()
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     var lyricsSize by remember { mutableStateOf(0L) }
-    LaunchedEffect(Unit) { lyricsSize = File(ctx.filesDir, "lyrics").listFiles()?.sumOf { it.length() } ?: 0L }
+    // Counted in the background: thousands of small files would stop the screen for a moment.
+    LaunchedEffect(Unit) { lyricsSize = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { File(ctx.filesDir, "lyrics").listFiles()?.sumOf { it.length() } ?: 0L } }
     Panel(title = "On the phone") {
         SettingRow("Music", "%.1f GB · %s".format(lib.songs.sumOf { it.size } / 1e9, plural(lib.songs.size, "song")), Ic.note)
         SettingRow("Saved lyrics", "%.1f MB".format(lyricsSize / 1e6), Ic.lyrics, trailing = {
             Btn("Clear", { m.confirm = Confirm("Delete the saved lyrics?", "Lyrics found online are searched again when needed. Files next to the songs stay.", "Delete", true) {
-                File(ctx.filesDir, "lyrics").listFiles()?.forEach { it.delete() }; lyricsSize = 0; m.say("Saved lyrics deleted")
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) { File(ctx.filesDir, "lyrics").listFiles()?.forEach { it.delete() } }; lyricsSize = 0; m.say("Saved lyrics deleted")
             } }, kind = BtnKind.Ghost)
         })
         SettingRow("Covers in memory", "Loaded again when needed", Ic.album, trailing = { Btn("Clear", { com.musicflow.play.media.Artwork.clear(); m.say("Done") }, kind = BtnKind.Ghost) })
