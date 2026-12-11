@@ -7,7 +7,9 @@
   Ensuite, chaque fois que le téléphone et le PC sont sur le même Wi-Fi, tout se met ensemble tout seul (toutes les
   heures, et à l'ouverture de l'appli) : playlists, favoris, étoiles, et les morceaux. Un morceau ou un album
   téléchargé sur le téléphone arrive sur le PC (dossier « From your phone »), et ceux du PC arrivent sur le téléphone.
-  Rien n'est jamais supprimé, ni d'un côté ni de l'autre. Une sauvegarde est faite avant la première synchro.
+  La synchro ne supprime aucun fichier. Mais ce que tu enlèves d'une playlist ou des favoris d'un côté est enlevé de
+  l'autre aussi, et un morceau que tu supprimes d'un côté ne revient pas tout seul. Une sauvegarde est faite avant la
+  première synchro.
 - **Écouter sur le PC les morceaux du téléphone, sans les copier** : sur le téléphone, **Outils › Jouer sur
   l'ordinateur** donne un lien ; sur le PC, colle-le dans **Votre téléphone** et la musique du téléphone se joue sur le PC.
 - Dans Import (téléphone) : dernière synchro, « Synchroniser maintenant », pause de la synchro auto, et choix

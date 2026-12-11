@@ -104,6 +104,13 @@ object PcLink {
             if (!pcKeys.add(k)) continue
             if (k !in phoneKeys && t.optString("title").isNotBlank()) pcOnly.add(t)
         }
+        // The songs both sides had at the last sync: one now missing on a side was deleted there on purpose, so it is
+        // not brought back (and it stays on the other side: nothing is deleted by the sync).
+        val prefs = com.musicflow.play.Td.prefs
+        val lastBoth = try { JSONObject(prefs.pcBoth.value.ifEmpty { "{}" }).optJSONArray("k") } catch (e: Exception) { null }
+            .let { a -> (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.toHashSet() }
+        pcOnly.removeAll { key(it.optString("title"), it.optString("artist")) in lastBoth }
+        val both = pcKeys.filter { it in phoneKeys }.toHashSet()
         var got = 0; var sent = 0; var full = 0
         // The computer's songs → the phone (the files as they are), as many as fit with 1 GB kept free.
         if (Online.supported && pcOnly.isNotEmpty()) {
@@ -123,7 +130,7 @@ object PcLink {
             var free = hello.optLong("free", Long.MAX_VALUE) - 500L * 1024 * 1024
             for (s in lib.songs) {
                 if (sent >= SEND_AT_ONCE) break
-                if (Remote.isRemote(s.uri) || s.path.isEmpty() || key(s.title, s.artist) in pcKeys) continue
+                if (Remote.isRemote(s.uri) || s.path.isEmpty() || key(s.title, s.artist) in pcKeys || key(s.title, s.artist) in lastBoth) continue
                 val f = java.io.File(s.path)
                 val size = if (f.canRead()) f.length() else s.size
                 if (size <= 0 || size > free) continue
@@ -140,9 +147,10 @@ object PcLink {
                     Online.http.newBuilder().writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
                         .newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").put(body).build()).execute().use { it.isSuccessful }
                 } catch (e: Exception) { false }
-                if (ok) { sent++; free -= size; pcKeys.add(key(s.title, s.artist)) }
+                if (ok) { sent++; free -= size; pcKeys.add(key(s.title, s.artist)); both.add(key(s.title, s.artist)) }
             }
         }
+        prefs.pcBoth.value = JSONObject().put("k", org.json.JSONArray(both.toList())).toString()
         return listOfNotNull(if (got > 0) "$got songs coming from the computer" else null, if (sent > 0) "$sent songs sent to the computer" else null,
             if (full > 0) "$full songs wait: not enough space on the phone" else null).joinToString(" · ")
     }
@@ -166,10 +174,31 @@ object PcLink {
         }
         if (toPhone.isEmpty()) throw Exception("No song in common with the computer yet.")
         var favs = 0; var stars = 0; var lists = 0
-        // Favorites: the union.
+        // What both sides had at the last sync (song keys): a song in it that is now missing on one side was removed
+        // there on purpose, so it is removed on the other side too, instead of coming back.
+        val last = try { JSONObject(com.musicflow.play.Td.prefs.pcLast.value.ifEmpty { "{}" }) } catch (e: Exception) { JSONObject() }
+        fun keys(a: org.json.JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.toSet()
+        val lastFavs = keys(last.optJSONArray("favs"))
+        val lastLists = last.optJSONObject("lists") ?: JSONObject()
+        val keyOfPc = HashMap<String, String>()
+        for ((id, s) in toPhone) keyOfPc[id] = key(s.title, s.artist)
+        // Favorites: the union, less the hearts taken off on one side since the last sync.
         val pcFavs = (0 until (col.optJSONArray("favorites")?.length() ?: 0)).map { col.getJSONArray("favorites").optString(it) }.toSet()
-        for (id in pcFavs) toPhone[id]?.let { if (!it.favorite) { repo.setFavorite(it.uri, true); favs++ } }
-        for (s in lib.songs) if (s.favorite) toPc[s.uri]?.let { if (it !in pcFavs) { post(pc, "/api/favorites", JSONObject().put("id", it).put("on", true)); favs++ } }
+        val favNow = HashSet<String>()
+        for ((id, s) in toPhone) {
+            val k = keyOfPc[id]!!
+            val there = id in pcFavs
+            if (there == s.favorite) { if (there) favNow.add(k); continue }
+            val removedHere = !s.favorite && k in lastFavs
+            val removedThere = !there && k in lastFavs
+            if (there && !s.favorite) {
+                if (removedHere) post(pc, "/api/favorites", JSONObject().put("id", id).put("on", false)) else { repo.setFavorite(s.uri, true); favNow.add(k) }
+                favs++
+            } else if (s.favorite && !there) {
+                if (removedThere) repo.setFavorite(s.uri, false) else { post(pc, "/api/favorites", JSONObject().put("id", id).put("on", true)); favNow.add(k) }
+                favs++
+            }
+        }
         // Stars: the highest.
         val pcStars = col.optJSONObject("ratings")
         for ((id, s) in toPhone) {
@@ -177,29 +206,44 @@ object PcLink {
             if (p > s.rating) { repo.setRating(s.uri, p); stars++ }
             else if (s.rating > p) { post(pc, "/api/ratings", JSONObject().put("id", id).put("stars", s.rating)); stars++ }
         }
-        // Playlists made by hand: matched by name; the songs missing on one side are added (in the common songs).
+        // Playlists made by hand: matched by name; the songs added on one side are added on the other, the songs
+        // removed on one side since the last sync are removed on the other.
         val pcLists = col.optJSONArray("playlists")
         val pcByName = HashMap<String, JSONObject>()
         for (i in 0 until (pcLists?.length() ?: 0)) pcLists!!.getJSONObject(i).let { if (!it.has("rules")) pcByName[fold(it.optString("name"))] = it }
         val mine = repo.playlists.value.filter { it.row.source.isEmpty() && it.smart == null }
+        val nowLists = JSONObject()
         for (p in mine) {
             val ids = p.songs.mapNotNull { toPc[it.uri] }
             val other = pcByName.remove(fold(p.name))
             if (other == null) {
                 if (ids.isNotEmpty() && post(pc, "/api/playlists", JSONObject().put("name", p.name).put("tracks", org.json.JSONArray(ids))) != null) lists++
+                nowLists.put(fold(p.name), org.json.JSONArray(ids.mapNotNull { keyOfPc[it] }))
                 continue
             }
+            val before = keys(lastLists.optJSONArray(fold(p.name)))
             val theirs = other.optJSONArray("tracks").let { a -> (0 until (a?.length() ?: 0)).map { a!!.optString(it) } }
-            val missingThere = ids.filter { it !in theirs }
-            if (missingThere.isNotEmpty() && post(pc, "/api/playlists/" + other.optString("id"), JSONObject().put("add", org.json.JSONArray(missingThere))) != null) lists++
-            val missingHere = theirs.mapNotNull { toPhone[it]?.uri }.filter { u -> p.songs.none { it.uri == u } }
+            val mineIds = ids.toSet()
+            // Removed here (was in both last time, still on the computer): taken off the computer's playlist.
+            val goneHere = theirs.filter { it !in mineIds && keyOfPc[it] in before }.toSet()
+            // Removed on the computer: taken off here.
+            val goneThere = ids.filter { it !in theirs && keyOfPc[it] in before }.toSet()
+            for (id in goneThere) toPhone[id]?.let { repo.removeFromPlaylist(p.id, it.uri) }
+            val pcNow = theirs.filter { it !in goneHere } + ids.filter { it !in theirs && it !in goneThere }
+            if (pcNow != theirs && post(pc, "/api/playlists/" + other.optString("id"), JSONObject().put("tracks", org.json.JSONArray(pcNow))) != null) lists++
+            val missingHere = theirs.filter { it !in goneHere }.mapNotNull { toPhone[it]?.uri }.filter { u -> p.songs.none { it.uri == u } }
             if (missingHere.isNotEmpty()) { repo.addToPlaylist(p.id, missingHere); lists++ }
+            if (goneThere.isNotEmpty()) lists++
+            nowLists.put(fold(p.name), org.json.JSONArray(pcNow.mapNotNull { keyOfPc[it] }))
         }
         // The computer's playlists the phone does not have.
         for (other in pcByName.values) {
             val uris = other.optJSONArray("tracks").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { toPhone[a!!.optString(it)]?.uri } }
             if (uris.isNotEmpty()) { repo.createPlaylist(other.optString("name").ifEmpty { "Playlist" }, uris); lists++ }
+            nowLists.put(fold(other.optString("name")), org.json.JSONArray(uris.mapNotNull { u -> lib.byUri[u]?.let { key(it.title, it.artist) } }))
         }
+        // Remembered for the next sync: the hearts and the playlists as they are now on both sides.
+        com.musicflow.play.Td.prefs.pcLast.value = JSONObject().put("favs", org.json.JSONArray(favNow.toList())).put("lists", nowLists).toString()
         com.musicflow.play.Td.prefs.pcSynced.value = System.currentTimeMillis()
         if (favs + stars + lists == 0) "Already in sync with the computer." else
             listOfNotNull(if (favs > 0) "$favs favorites" else null, if (stars > 0) "$stars ratings" else null, if (lists > 0) "$lists playlists" else null).joinToString(", ") + " synced."
