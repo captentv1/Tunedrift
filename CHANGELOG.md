@@ -18,6 +18,13 @@
 - **Les prochaines versions restent privées jusqu'à confirmation** : la famille ne les reçoit qu'après le « Confirm ».
 - Aucune fonction n'a été retirée (les gestes sont aussi dans l'aide). Ta bibliothèque, tes playlists, tes favoris
   et tes réglages restent comme avant.
+## 3.0.3.0 — 2026-12 (Android)
+
+- **Notification quand la musique part du widget** : avant, la musique jouait mais la notification n'apparaissait pas
+  (ni le lecteur dans le panneau rapide). Maintenant elle s'affiche tout de suite, comme quand on lance depuis l'appli.
+- **Le lecteur reste un moment après la pause** : comme dans Samsung Music, la notification et le lecteur du panneau
+  rapide restent 10 minutes après la pause, sans pouvoir être balayés par erreur. Après, on peut les enlever.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
 
 ## 3.0.2.0 — 2026-12 (Android)
 

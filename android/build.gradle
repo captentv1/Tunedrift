@@ -2,7 +2,7 @@ buildscript {
     ext {
         kotlin_version = '2.2.20'
         ksp_version = '2.2.20-2.0.2'
-        media3_version = '1.5.1'
+        media3_version = '1.6.1'
         room_version = '2.7.2'
         compose_bom_version = '2025.02.00'
     }
