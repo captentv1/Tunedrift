@@ -1,0 +1,142 @@
+# Security checks, run on their own all the time (Dorra, 11 Dec 2026). They report; they never stop a release.
+# - gitleaks: no secret key or password in the code or in any commit (every push and pull request).
+# - osv-scanner: libraries used by the app or the server with known security holes (every push, pull request, and Mondays).
+# - MobSF: looks at the built APK like an attacker would (permissions, links, data sent online), after each build on main.
+# Reports are in Actions › Security › the run › Summary, and as downloadable files.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_run:
+    workflows: [Build APK]
+    branches: [main]
+    types: [completed]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GITLEAKS: "8.30.0"
+  OSV: "2.3.0"
+
+jobs:
+  secrets:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks - no secret in the code or the history
+        run: |
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz" | tar xz gitleaks
+          if ./gitleaks git --redact --no-banner -v --report-path gitleaks.json .; then
+            echo "### Secrets (gitleaks): none found ✅" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Secrets (gitleaks): something that looks like a secret was found ❌ (see gitleaks.json)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitleaks-report
+          path: gitleaks.json
+          if-no-files-found: ignore
+
+  libraries:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: osv-scanner - libraries with known security holes
+        run: |
+          curl -fsSL -o osv "https://github.com/google/osv-scanner/releases/download/v$OSV/osv-scanner_linux_amd64"
+          chmod +x osv
+          set +e
+          ./osv scan source -r --format markdown . > osv.md
+          code=$?
+          set -e
+          { echo "### Libraries (osv-scanner)"; if [ $code -eq 0 ]; then echo "No known security hole ✅"; else cat osv.md; fi; } >> "$GITHUB_STEP_SUMMARY"
+          # 1 = holes found (reported above, not blocking); anything else = the scan itself failed.
+          [ $code -eq 0 ] || [ $code -eq 1 ] || [ $code -eq 128 ]
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: osv-report
+          path: osv.md
+          if-no-files-found: ignore
+
+  apk:
+    # After each successful APK build on main (or by hand: then the latest release's APK is checked).
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mobsf:
+        image: opensecurity/mobile-security-framework-mobsf:latest
+        ports: ["8000:8000"]
+        env:
+          MOBSF_API_KEY: ci-local-only-not-a-secret
+    steps:
+      - name: Get the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          if [ -n "$RUN_ID" ]; then
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name MusicFlowPlay-apk
+            mv MusicFlowPlay.apk Tunedrift.apk
+          else
+            gh release download --repo "$GITHUB_REPOSITORY" --pattern Tunedrift.apk
+          fi
+          ls -la Tunedrift.apk
+
+      - name: MobSF - check the APK like an attacker
+        env:
+          KEY: ci-local-only-not-a-secret
+        run: |
+          for i in $(seq 1 60); do curl -fs -o /dev/null http://127.0.0.1:8000/login/ && break; sleep 5; done
+          up=$(curl -fsS -H "Authorization: $KEY" -F "file=@Tunedrift.apk" http://127.0.0.1:8000/api/v1/upload)
+          hash=$(echo "$up" | jq -r .hash)
+          curl -fsS -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/scan -o /dev/null
+          curl -fsS -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/report_json -o mobsf.json
+          curl -fsS -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/scorecard -o scorecard.json || true
+          curl -fsS -H "Authorization: $KEY" --data "hash=$hash" http://127.0.0.1:8000/api/v1/download_pdf -o mobsf.pdf || true
+          {
+            echo "### APK (MobSF)"
+            echo "Security score: $(jq -r '.security_score // "?"' scorecard.json 2>/dev/null)/100"
+            echo
+            echo "**High risk:**"
+            jq -r '.high[]? | "- \(.title)"' scorecard.json 2>/dev/null || true
+            echo
+            echo "**Warnings:**"
+            jq -r '.warning[]? | "- \(.title)"' scorecard.json 2>/dev/null || true
+            echo
+            echo "Full report: mobsf-report (PDF and JSON) below."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobsf-report
+          path: |
+            mobsf.json
+            mobsf.pdf
+            scorecard.json
+          if-no-files-found: ignore
