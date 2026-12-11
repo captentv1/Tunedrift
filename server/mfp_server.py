@@ -37,13 +37,14 @@ import downloads
 import importer
 import lyrics
 import mf_bridge
+import pair
 import window
 from collections_store import Collections, JsonStore, Plays
 from library_index import LibraryIndex, cover_bytes, file_lyrics, plain_from_synced
 
 PORT = 5091
 RELEASES = "https://github.com/captentv1/tunedrift/releases"
-VERSION = "3.0.3.0"
+VERSION = "3.2.0.0"
 DATA_DIR = paths.data_dir()
 DEFAULT_FOLDERS = [f for f in os.environ.get("MFP_DEFAULT_FOLDERS", "").split(os.pathsep) if f] or [str(Path.home() / "Music")]
 BROWSE_ROOTS = [f for f in os.environ.get("MFP_BROWSE_ROOTS", "").split(os.pathsep) if f]
@@ -62,6 +63,7 @@ queue = downloads.Queue(DATA_DIR / "downloads.json", index, settings)
 importer.init(queue, collections, settings, DATA_DIR, PORT)
 app.register_blueprint(importer.bp)
 
+PAIRING = None  # set below, once _lan_address exists
 CONFIG = {"lan": False, "token": secrets.token_urlsafe(32), "token_in_page": True}
 _LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
@@ -74,6 +76,8 @@ def _is_local_request() -> bool:
 # local Hosts are served (blocks other sites and DNS rebinding); with --lan the token is the only key.
 @app.before_request
 def _protect_api():
+    if request.environ.get("td.pair"):  # the phone, through the sync's own server (key and addresses checked there)
+        return None
     if not CONFIG["lan"] and request.host not in _LOCAL_HOSTS:
         return "Forbidden", 403
     if request.path.startswith("/api/"):
@@ -898,6 +902,49 @@ def api_playlist(pid):
     return jsonify({"playlist": p})
 
 
+# ---- Sync with your phone (see pair.py): the QR code, then the phone's own calls ----
+
+@app.route("/api/pair", methods=["GET", "POST"])
+def api_pair():
+    if not _is_local_request():
+        return jsonify({"error": "Only on the computer itself."}), 403
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        return jsonify(PAIRING.set(bool(d.get("on")), renew=bool(d.get("renew"))))
+    return jsonify(PAIRING.state())
+
+
+def _sync_folder() -> Path:
+    root = (settings.data.get("dl") or {}).get("root") or mf_bridge.default_dest() or next(iter(settings.data["folders"]), "")
+    return Path(root) if root else Path.home() / "Music"
+
+
+@app.route("/api/sync/hello")
+def api_sync_hello():
+    import platform
+    return jsonify({"name": platform.node() or "Computer", "version": VERSION, "free": pair.free_bytes(_sync_folder()),
+                    "count": len(index.tracks)})
+
+
+@app.route("/api/sync/upload", methods=["PUT", "POST"])
+def api_sync_upload():
+    """A song of the phone that this computer does not have (the file as it is, tags and cover inside)."""
+    name = request.args.get("name", "")
+    size = int(request.headers.get("Content-Length") or 0)
+    folder = _sync_folder()
+    if size and pair.free_bytes(folder) < size + 500 * 1024 ** 2:
+        return jsonify({"error": "Not enough space on the computer."}), 507
+    try:
+        f = pair.save_upload(request.stream, folder, name, size)
+    except OSError as exc:
+        return jsonify({"error": str(exc)}), 500
+    if not f:
+        return jsonify({"error": "Not a song."}), 400
+    use_folder(folder)
+    t = index.add_file(f)
+    return jsonify({"ok": True, "id": t["id"] if t else ""})
+
+
 def _lan_address() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -967,6 +1014,7 @@ def main(argv=None):
     if not args.no_musicflow:
         start_musicflow()
     _scan_async()
+    PAIRING.start_if_on()
     print(f"Tunedrift {VERSION} on {url}")
     if args.lan:
         print(f"On your phone (same Wi-Fi): http://{_lan_address()}:{PORT}/?t={CONFIG['token']}")
@@ -988,6 +1036,8 @@ def main(argv=None):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     server.serve_forever()
 
+
+PAIRING = pair.Pairing(settings, app, _lan_address)
 
 if __name__ == "__main__":
     main()

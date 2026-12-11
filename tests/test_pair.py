@@ -1,0 +1,36 @@
+import io
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "server"))
+import pair  # noqa: E402
+
+
+def test_names_stay_in_the_folder():
+    assert pair.safe_file_name("../../x - y.mp3") == "x - y.mp3"
+
+    assert not pair.safe_file_name("evil.exe").endswith(".exe")
+
+
+def test_upload_written_once(tmp_path):
+    data = b"ID3" + b"0" * 2000
+    f = pair.save_upload(io.BytesIO(data), tmp_path, "../Song - A.mp3", len(data))
+    assert f == tmp_path / pair.FROM_PHONE / "Song - A.mp3" and f.read_bytes() == data
+    again = pair.save_upload(io.BytesIO(data), tmp_path, "Song - A.mp3", len(data))
+    assert again == f and len(list((tmp_path / pair.FROM_PHONE).iterdir())) == 1
+    assert pair.save_upload(io.BytesIO(b"x"), tmp_path, "virus.exe", 1) is None
+
+
+def test_cut_upload_leaves_nothing(tmp_path):
+    try:
+        pair.save_upload(io.BytesIO(b"abc"), tmp_path, "Cut.mp3", 10)
+    except OSError:
+        pass
+    assert not any((tmp_path / pair.FROM_PHONE).iterdir())
+
+
+def test_only_sync_addresses():
+    ok = ["/", "/api/tracks", "/api/audio/abc", "/api/sync/upload", "/api/playlists/p1"]
+    no = ["/api/state", "/api/pair", "/api/backup", "/api/tracks/abc", "/api/mf/search"]
+    assert all(pair.ALLOWED.match(p) for p in ok) and not any(pair.ALLOWED.match(p) for p in no)

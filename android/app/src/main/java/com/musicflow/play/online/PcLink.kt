@@ -25,16 +25,19 @@ object PcLink {
         return Pc("${u.scheme}://${u.encodedAuthority}", t)
     }
 
+    /** The link of the computer's QR code (its sync port), not run_lan.bat's. */
+    fun isPairLink(link: String): Boolean = try { Uri.parse(parse(link).base).port == 5092 } catch (e: Exception) { false }
+
     private fun get(pc: Pc, path: String): JSONObject {
         val url = pc.base + path + (if ("?" in path) "&" else "?") + "t=" + Uri.encode(pc.token)
         try {
             Online.http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").build()).execute().use { r ->
-                if (r.code == 403) throw Exception("The computer refused (wrong key?). Copy its link again.")
+                if (r.code == 403) throw Exception("The computer refused (new code?). Scan its QR code again.")
                 if (!r.isSuccessful) throw Exception("Error ${r.code} from the computer.")
                 return JSONObject(r.body!!.string())
             }
         } catch (e: java.io.IOException) {
-            throw Exception("Cannot reach the computer. Same Wi-Fi? Is Tunedrift started with run_lan.bat?")
+            throw Exception("Cannot reach the computer. Same Wi-Fi? Is Tunedrift open on it? If its address changed, scan its QR code again.")
         }
     }
 
@@ -49,13 +52,107 @@ object PcLink {
      * Phone ↔ computer: the favorites, the stars and the playlists (made by hand) are put together on both sides.
      * The songs are matched by title and artist; nothing is removed on either side. Returns what changed.
      */
+    private val running = kotlinx.coroutines.sync.Mutex()
+
+    /** The same song on both sides: its title and main artist, without accents, spaces or signs. */
+    private fun key(title: String, artist: String): String {
+        val fold = com.musicflow.play.data.Library.Companion::fold
+        return fold(title).filter { it.isLetterOrDigit() } + "|" + fold(com.musicflow.play.data.Library.mainArtistOf(artist)).filter { it.isLetterOrDigit() }
+    }
+
+    /**
+     * The whole sync with the paired computer (QR code): the songs first (with [songs]: the computer's songs that the
+     * phone does not have are copied here, the phone's songs that the computer does not have are sent there), then the
+     * favorites, the stars and the playlists. Nothing is deleted on either side. A backup is written before the first one.
+     * The result (or the error) is kept for the Import screen.
+     */
+    suspend fun syncAll(link: String = com.musicflow.play.Td.prefs.pcLink.value, songs: Boolean = com.musicflow.play.Td.prefs.pcSongs.value && com.musicflow.play.Td.prefs.pcPaired.value): String =
+        withContext(Dispatchers.IO) {
+            val p = com.musicflow.play.Td.prefs
+            if (link.isBlank()) throw Exception("Scan the QR code of the computer first (Tunedrift on the computer › Your phone).")
+            if (!running.tryLock()) return@withContext "A sync is already running."
+            try {
+                if (p.pcSynced.value == 0L) try { com.musicflow.play.data.Backup.autoSave(com.musicflow.play.Td.app, 0L) } catch (e: Exception) { }
+                val parts = ArrayList<String>()
+                if (songs) moveSongs(link).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+                val meta = try { sync(link) } catch (e: Exception) { if (parts.isEmpty()) throw e else "" }
+                if (meta.isNotEmpty() && !meta.startsWith("Already")) parts.add(meta.removeSuffix(" synced."))
+                p.pcSynced.value = System.currentTimeMillis()
+                val msg = if (parts.isEmpty()) "Already in sync with the computer." else parts.joinToString(" · ")
+                p.pcStatus.value = msg
+                msg
+            } catch (e: Exception) {
+                p.pcStatus.value = "Error: " + (e.message ?: "the computer did not answer.")
+                throw e
+            } finally { running.unlock() }
+        }
+
+    /** At most this many songs sent to the computer in one sync (the next sync goes on). */
+    private const val SEND_AT_ONCE = 60
+
+    private suspend fun moveSongs(link: String): String {
+        val pc = parse(link)
+        val hello = try { get(pc, "/api/sync/hello") } catch (e: Exception) { null }
+        val lib = com.musicflow.play.Td.repo.library.value
+        val arr = get(pc, "/api/tracks").optJSONArray("tracks")
+        val pcKeys = HashSet<String>()
+        val pcOnly = ArrayList<JSONObject>()
+        val phoneKeys = lib.songs.filter { !Remote.isRemote(it.uri) }.map { key(it.title, it.artist) }.toHashSet()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val t = arr!!.getJSONObject(i)
+            val k = key(t.optString("title"), t.optString("artist"))
+            if (!pcKeys.add(k)) continue
+            if (k !in phoneKeys && t.optString("title").isNotBlank()) pcOnly.add(t)
+        }
+        var got = 0; var sent = 0; var full = 0
+        // The computer's songs → the phone (the files as they are), as many as fit with 1 GB kept free.
+        if (Online.supported && pcOnly.isNotEmpty()) {
+            var room = try { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes - 1024L * 1024 * 1024 } catch (e: Exception) { 0L }
+            val q = Uri.encode(pc.token)
+            val list = pcOnly.takeWhile { t -> room -= t.optLong("size_bytes", 10L * 1024 * 1024); room > 0 }.map { t ->
+                val tid = t.optString("id")
+                OnlineSong(id = "pc:$tid", title = t.optString("title"), artist = t.optString("artist"), album = t.optString("album"),
+                    durationSec = t.optDouble("length_s", 0.0).toInt(), cover = "${pc.base}/api/cover/$tid?t=$q",
+                    url = "${pc.base}/api/audio/$tid?t=$q", ext = t.optString("format").ifEmpty { "mp3" })
+            }
+            if (list.isNotEmpty()) { Online.download(list); got = list.size }
+            full = pcOnly.size - list.size
+        }
+        // The phone's songs → the computer (only a computer paired with the QR code takes them).
+        if (hello != null) {
+            var free = hello.optLong("free", Long.MAX_VALUE) - 500L * 1024 * 1024
+            for (s in lib.songs) {
+                if (sent >= SEND_AT_ONCE) break
+                if (Remote.isRemote(s.uri) || s.path.isEmpty() || key(s.title, s.artist) in pcKeys) continue
+                val f = java.io.File(s.path)
+                val size = if (f.canRead()) f.length() else s.size
+                if (size <= 0 || size > free) continue
+                val body = object : okhttp3.RequestBody() {
+                    override fun contentType() = (s.mime.ifEmpty { "audio/mpeg" }).toMediaType()
+                    override fun contentLength() = size
+                    override fun writeTo(sink: okio.BufferedSink) {
+                        val input = if (f.canRead()) f.inputStream() else com.musicflow.play.Td.app.contentResolver.openInputStream(Uri.parse(s.uri)) ?: throw java.io.IOException("Unreadable")
+                        input.use { i -> val buf = ByteArray(64 * 1024); while (true) { val n = i.read(buf); if (n <= 0) break; sink.write(buf, 0, n) } }
+                    }
+                }
+                val url = pc.base + "/api/sync/upload?t=" + Uri.encode(pc.token) + "&name=" + Uri.encode(f.name.ifEmpty { "${s.artist} - ${s.title}.${s.ext}" })
+                val ok = try {
+                    Online.http.newBuilder().writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
+                        .newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").put(body).build()).execute().use { it.isSuccessful }
+                } catch (e: Exception) { false }
+                if (ok) { sent++; free -= size; pcKeys.add(key(s.title, s.artist)) }
+            }
+        }
+        return listOfNotNull(if (got > 0) "$got songs coming from the computer" else null, if (sent > 0) "$sent songs sent to the computer" else null,
+            if (full > 0) "$full songs wait: not enough space on the phone" else null).joinToString(" · ")
+    }
+
     suspend fun sync(link: String = com.musicflow.play.Td.prefs.pcLink.value): String = withContext(Dispatchers.IO) {
         if (link.isBlank()) throw Exception("Connect the computer first (Import → From your computer).")
         val pc = parse(link)
         val repo = com.musicflow.play.Td.repo
         val lib = repo.library.value
         val fold = com.musicflow.play.data.Library.Companion::fold
-        fun key(title: String, artist: String) = fold(title).filter { it.isLetterOrDigit() } + "|" + fold(com.musicflow.play.data.Library.mainArtistOf(artist)).filter { it.isLetterOrDigit() }
         val col = get(pc, "/api/collections")
         val arr = get(pc, "/api/tracks").optJSONArray("tracks")
         // The songs both sides have: computer id ↔ phone song.

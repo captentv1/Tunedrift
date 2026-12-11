@@ -233,6 +233,7 @@ fun ToolsSheet(m: AppModel) {
         MenuItem(Ic.chart, "Your stats") { close(); m.go(Route.Stats) }
         if (djShow) MenuItem(Ic.dj, "DJ mode") { close(); m.openDj(null, 0) }
         MenuItem(Ic.send, "Party mode") { close(); m.openParty() }
+        MenuItem(Ic.send, "Play on your computer") { close(); m.openToPc() }
         MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
         MenuItem(Ic.check, "Library check-up") { close(); m.go(Route.Health) }
         MenuItem(Ic.album, if (lib.duplicates.isEmpty()) "Duplicates" else "Duplicates · ${lib.duplicates.size}") { close(); m.go(Route.Duplicates) }

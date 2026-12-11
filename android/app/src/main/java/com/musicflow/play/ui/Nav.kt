@@ -107,7 +107,10 @@ class AppModel(val scope: CoroutineScope) {
     var toolsOpen by mutableStateOf(false)
     /** The ⋮ of the player: mute, music video, full-screen lyrics, then the song's own menu. */
     var playerMore by mutableStateOf(false)
-    fun openParty() { party = true; sendSongs = "Party" to com.musicflow.play.Td.repo.library.value.songs }
+    fun openParty() { party = true; toPc = false; sendSongs = "Party" to com.musicflow.play.Td.repo.library.value.songs }
+    /** Play on your computer: the same window, the songs of the phone are listened to from Tunedrift on a computer. */
+    var toPc by mutableStateOf(false)
+    fun openToPc() { party = false; toPc = true; sendSongs = "Your phone" to com.musicflow.play.Td.repo.library.value.songs }
 
     fun go(r: Route) {
         nowOpen = false
