@@ -205,8 +205,10 @@ object VoiceSplit {
         if (!one) return "result=noprocess"
         if (uri == null) return "result=ok song=none sec=${(System.currentTimeMillis() - t0) / 1000}"
         val t1 = System.currentTimeMillis()
+        // NO_VOICE makes the player prepare the playing song too (KaraokeSwap → want): one song at a time, under the
+        // same lock, else both share the work folder and wipe each other's files.
         mode.value = NO_VOICE
-        val ok = try { split(uri) } catch (e: Throwable) { false }
+        val ok = lock.withLock { try { split(uri) } catch (e: Throwable) { false } }
         val r = redirect(uri)
         mode.value = OFF
         return "result=${if (ok && r != null) "ok" else "nosong"} install=${(t1 - t0) / 1000}s split=${(System.currentTimeMillis() - t1) / 1000}s status=${status.value}"
