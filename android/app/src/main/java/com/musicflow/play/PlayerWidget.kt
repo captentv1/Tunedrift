@@ -138,11 +138,25 @@ open class PlayerWidget : AppWidgetProvider() {
         @Synchronized private fun drawNow(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             for (k in KINDS) {
-                val ids = try { manager.getAppWidgetIds(ComponentName(context, k.cls)) } catch (e: Exception) { continue }
+                val ids = idsOf(context, manager, k.cls, fresh = true) ?: continue
                 for (id in ids) try {
                     manager.updateAppWidget(id, views(context, manager, id, k))
                 } catch (e: Exception) { }
             }
+        }
+
+        /**
+         * The widgets of each kind on the home screen. Every second, asking Android for the 11 kinds cost 11 calls:
+         * the answer is kept 30 s (and asked again at each full redraw: new song, widget added).
+         */
+        private val idsCache = java.util.concurrent.ConcurrentHashMap<Class<*>, Pair<Long, IntArray>>()
+
+        private fun idsOf(context: Context, manager: AppWidgetManager, cls: Class<*>, fresh: Boolean): IntArray? {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (!fresh) idsCache[cls]?.let { (at, ids) -> if (now - at < 30_000L) return ids }
+            val ids = try { manager.getAppWidgetIds(ComponentName(context, cls)) } catch (e: Exception) { return null }
+            idsCache[cls] = now to ids
+            return ids
         }
 
         /** Every second while it plays: only the progress bar and the times change. */
@@ -151,7 +165,7 @@ open class PlayerWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             for (k in KINDS) {
                 if (k.layout == R.layout.widget_shortcuts) continue
-                val ids = try { manager.getAppWidgetIds(ComponentName(context, k.cls)) } catch (e: Exception) { continue }
+                val ids = idsOf(context, manager, k.cls, fresh = false) ?: continue
                 if (ids.isEmpty()) continue
                 if (k.layout == R.layout.widget_recent || k.layout == R.layout.widget_lists) continue
                 val v = RemoteViews(context.packageName, k.layout)

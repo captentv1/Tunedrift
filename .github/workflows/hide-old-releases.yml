@@ -1,13 +1,14 @@
 # Keeps only the latest release public.
 # - Releases from before the name Tunedrift (MusicFlow Play, Playwave) are deleted, with their files and tags.
 # - Older Tunedrift releases become drafts: visible only to the repository owner and collaborators.
-# - Pre-releases (a new version being checked on a phone) stay public.
+# - Test versions (pre-releases) newer than the latest confirmed one stay public (the beta test updates to them);
+#   older ones are hidden like the rest.
 # Runs after each build on main, and can be started by hand (Actions › Hide old releases › Run workflow).
 name: Hide old releases
 
 on:
   workflow_run:
-    workflows: [Build APK]
+    workflows: [Build APK, Confirm a test version]
     branches: [main]
     types: [completed]
   workflow_dispatch:
@@ -26,11 +27,13 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           latest=$(gh api "repos/$REPO/releases/latest" --jq .id)
+          latestTag=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
           echo "Latest release kept public: $(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
           gh api "repos/$REPO/releases" --paginate --jq '.[] | "\(.id)\t\(.tag_name)\t\(.draft)\t\(.prerelease)\t\(.name)"' |
           while IFS=$'\t' read -r id tag draft pre name; do
             [ "$id" = "$latest" ] && continue
-            [ "$pre" = "true" ] && [ "$draft" = "false" ] && continue
+            # A test version newer than the confirmed one: kept for the beta test.
+            if [ "$pre" = "true" ] && [ "$draft" = "false" ] && [ "$(printf '%s\n%s\n' "${latestTag#v}" "${tag#v}" | sort -V | tail -1)" = "${tag#v}" ]; then continue; fi
             case "$name" in
               Tunedrift*)
                 [ "$draft" = "true" ] && continue

@@ -26,22 +26,53 @@ object Updates {
         return false
     }
 
-    /** The latest release on GitHub: its version and the address of its Tunedrift.apk ("" when it has none). */
-    suspend fun latest(): Pair<String, String> = withContext(Dispatchers.IO) {
-        com.musicflow.play.online.Online.guard()
-        val c = URL(LATEST).openConnection() as HttpURLConnection
+    private const val ALL = "https://api.github.com/repos/captentv1/Tunedrift/releases?per_page=20"
+
+    private fun get(url: String): Pair<Int, String> {
+        val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10000; c.readTimeout = 15000
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "Tunedrift")
-        if (c.responseCode != 200) throw Exception("error ${c.responseCode}")
-        val o = JSONObject(c.inputStream.bufferedReader().readText())
+        val code = c.responseCode
+        return code to (if (code == 200) c.inputStream.bufferedReader().readText() else "")
+    }
+
+    private fun apkOf(o: JSONObject): String {
         val assets = o.optJSONArray("assets")
-        var url = ""
         for (i in 0 until (assets?.length() ?: 0)) {
             val a = assets!!.getJSONObject(i)
-            if (a.optString("name") == "Tunedrift.apk") url = a.optString("browser_download_url")
+            if (a.optString("name") == "Tunedrift.apk") return a.optString("browser_download_url")
         }
-        o.optString("tag_name").trim('v') to url
+        return ""
+    }
+
+    /**
+     * The release to update to: the latest confirmed one; in beta test (Beta), the newest one with an APK, test
+     * versions (pre-releases) included. Throws "error N" when GitHub does not answer.
+     */
+    private fun pick(): JSONObject {
+        if (!Beta.active) {
+            val (code, text) = get(LATEST)
+            if (code != 200) throw Exception("error $code")
+            return JSONObject(text)
+        }
+        val (code, text) = get(ALL)
+        if (code != 200) throw Exception("error $code")
+        val list = org.json.JSONArray(text)
+        var best: JSONObject? = null
+        for (i in 0 until list.length()) {
+            val o = list.getJSONObject(i)
+            if (o.optBoolean("draft") || apkOf(o).isEmpty()) continue
+            if (best == null || newer(o.optString("tag_name"), best.optString("tag_name"))) best = o
+        }
+        return best ?: throw Exception("no release")
+    }
+
+    /** The release to update to (see pick): its version and the address of its Tunedrift.apk ("" when it has none). */
+    suspend fun latest(): Pair<String, String> = withContext(Dispatchers.IO) {
+        com.musicflow.play.online.Online.guard()
+        val o = pick()
+        o.optString("tag_name").trim('v') to apkOf(o)
     }
 
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
@@ -60,20 +91,10 @@ object Updates {
         if (Td.isPlay) return@withContext "Updates come from Google Play"
         if (Td.prefs.offline.value) return@withContext "Offline mode is on"
         try {
-            val c = URL(LATEST).openConnection() as HttpURLConnection
-            c.connectTimeout = 10000; c.readTimeout = 15000
-            c.setRequestProperty("Accept", "application/vnd.github+json")
-            c.setRequestProperty("User-Agent", "Tunedrift")
-            if (c.responseCode != 200) return@withContext "Could not check (error ${c.responseCode})"
-            val o = JSONObject(c.inputStream.bufferedReader().readText())
+            val o = try { pick() } catch (e: Exception) { return@withContext "Could not check (${e.message})" }
             val tag = o.optString("tag_name").trim('v')
             if (!newer(tag, BuildConfig.VERSION_NAME)) return@withContext "Up to date (${BuildConfig.VERSION_NAME})"
-            val assets = o.optJSONArray("assets")
-            var url = ""
-            for (i in 0 until (assets?.length() ?: 0)) {
-                val a = assets!!.getJSONObject(i)
-                if (a.optString("name") == "Tunedrift.apk") url = a.optString("browser_download_url")
-            }
+            val url = apkOf(o)
             if (url.isEmpty()) return@withContext "Tunedrift $tag is out"
             if (!install) return@withContext "Tunedrift $tag is available"
             // Already downloaded (a quiet check before, or a try that was not installed): not downloaded again.

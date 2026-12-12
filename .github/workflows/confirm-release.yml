@@ -1,0 +1,35 @@
+# A new version is first a test version (pre-release), only for the phones in beta test.
+# This makes it the version for everyone: Run workflow (leave "version" empty for the newest test version).
+# The beta test in the app opens this page with its "Confirm" button.
+name: Confirm a test version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to confirm (empty: the newest test version)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  confirm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the test version the version for everyone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WANT: ${{ inputs.version }}
+        run: |
+          if [ -n "$WANT" ]; then
+            TAG="v${WANT#v}"
+          else
+            TAG=$(gh api "repos/$REPO/releases?per_page=30" --jq '.[] | select(.prerelease and (.draft | not)) | .tag_name' | sort -V | tail -1)
+          fi
+          [ -n "$TAG" ] || { echo "No test version waiting."; exit 1; }
+          gh release view "$TAG" --repo "$REPO" > /dev/null
+          gh release edit "$TAG" --prerelease=false --draft=false --latest --repo "$REPO"
+          echo "Tunedrift ${TAG#v} confirmed: everyone gets it now." >> "$GITHUB_STEP_SUMMARY"

@@ -72,7 +72,16 @@ jobs:
           ./gradlew assembleRelease bundlePlay --no-daemon --stacktrace \
             -PciVersionCode="$((GITHUB_RUN_NUMBER + 1))" \
             -PciVersionName="${{ steps.version.outputs.version }}" -PciKeystore="$HOME/.android/debug.keystore"
+          # The emulator of the tests is x86_64: it gets this build. The phones get the same build without the
+          # x86_64 part (23.5 MB they never use), made right after from the same compiled code.
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/MusicFlowPlay-test.apk"
+          ./gradlew assembleRelease --no-daemon --stacktrace \
+            -PciVersionCode="$((GITHUB_RUN_NUMBER + 1))" -PciAbis=arm64-v8a,armeabi-v7a \
+            -PciVersionName="${{ steps.version.outputs.version }}" -PciKeystore="$HOME/.android/debug.keystore"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/MusicFlowPlay.apk"
+          python3 "$GITHUB_WORKSPACE/ci/same_apk.py" "$GITHUB_WORKSPACE/MusicFlowPlay-test.apk" "$GITHUB_WORKSPACE/MusicFlowPlay.apk"
+          # The base of the library must not change without its migration (playlists, favorites, plays kept).
+          python3 "$GITHUB_WORKSPACE/ci/db_guard.py" app/build/generated "$GITHUB_WORKSPACE/android/app/db-schema.txt"
           # The APK must be signed with the cached key, or it will not install over the previous version.
           want=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | tr -d ': ' | tr A-F a-f)
           got=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$GITHUB_WORKSPACE/MusicFlowPlay.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
@@ -85,6 +94,11 @@ jobs:
         with:
           name: MusicFlowPlay-apk
           path: MusicFlowPlay.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicFlowPlay-test-apk
+          path: MusicFlowPlay-test.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -122,7 +136,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: MusicFlowPlay-apk
+          name: MusicFlowPlay-test-apk
 
       - uses: actions/setup-python@v5
         with:
@@ -149,7 +163,7 @@ jobs:
           disk-size: 6G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: python3 ci/native_test.py MusicFlowPlay.apk out songs
+          script: python3 ci/native_test.py MusicFlowPlay-test.apk out songs
 
       - name: Upload screenshots and logs
         if: always()
@@ -239,7 +253,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: src
-          sparse-checkout: android/PRERELEASE
+          sparse-checkout: CHANGELOG.md
 
       - name: Publish the release
         env:
@@ -251,17 +265,21 @@ jobs:
           FILES="Tunedrift.apk Tunedrift-play.aab"
           # x.y.z.0 is a full release; x.y.z.N (N > 0) is a test build.
           if [ "$(echo "${TAG#v}" | tr -cd . | wc -c)" -lt 3 ] || [ "${TAG##*.}" = "0" ]; then cp MusicFlowPlay.exe Tunedrift.exe; FILES="$FILES Tunedrift.exe"; fi
-          # android/PRERELEASE in the repository: published as a pre-release (phones do not update to it on their own).
-          PRE=""; [ -f src/android/PRERELEASE ] && PRE="--prerelease"
+          # Every new version is first a test version (pre-release): only phones in beta test (7 taps on the version
+          # in Settings → About) update to it. It goes to everyone when it is confirmed (Actions › Confirm a test
+          # version, or the "Confirm" button of the beta test in the app).
+          PRE="--prerelease"
+          # The notes: what is new in this version (its part of CHANGELOG.md), then how to install.
+          awk -v v="${TAG#v}" '/^## /{on = index($0, "## " v " ") == 1; next} on' src/CHANGELOG.md > notes.md
+          printf '\n---\nAndroid: download Tunedrift.apk below, open it and allow installing from this source. Windows: download Tunedrift.exe and double-click it (if Windows warns: More info, Run anyway).\n' >> notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY"
             # Made a draft by "Hide old releases" (it used to hide pre-releases too): public again.
             if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true" ]; then
               gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
             fi
-            if [ -z "$PRE" ]; then gh release edit "$TAG" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"; fi
           else
             gh release create "$TAG" $FILES $PRE --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "Tunedrift ${TAG#v}" \
-              --notes "Android: download Tunedrift.apk below, open it and allow installing from this source. Windows: download Tunedrift.exe and double-click it (if Windows warns: More info, Run anyway). Changes: see CHANGELOG.md."
+              --notes-file notes.md
           fi

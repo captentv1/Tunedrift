@@ -98,7 +98,11 @@ object VoiceSplit {
     /** Turns the AI karaoke on or off. On: the playing song (then the next one) is prepared if needed. */
     fun setMode(m: Int) {
         mode.value = m
-        if (m == OFF) { job?.cancel(); status.value = "" }
+        if (m == OFF) {
+            job?.cancel(); status.value = ""
+            // The voice remover (its models, more than 45 MB) leaves the memory once the song being prepared stops.
+            scope.launch { lock.withLock { if (mode.value == OFF) release() } }
+        }
         ready.value++
     }
 
@@ -178,6 +182,15 @@ object VoiceSplit {
         return handle
     }
 
+    /** Frees the voice remover; [engine] loads it again the next time it is needed. */
+    @Synchronized
+    private fun release() {
+        val h = handle
+        if (h == 0L) return
+        handle = 0L
+        try { nDestroy(h) } catch (e: Throwable) { }
+    }
+
     /**
      * Emulator test (ci/native_test.py, "aitest"): downloads the remover, loads it, separates one second of sound,
      * then a whole song of the library. Returns a line for the log.
@@ -192,8 +205,10 @@ object VoiceSplit {
         if (!one) return "result=noprocess"
         if (uri == null) return "result=ok song=none sec=${(System.currentTimeMillis() - t0) / 1000}"
         val t1 = System.currentTimeMillis()
+        // NO_VOICE makes the player prepare the playing song too (KaraokeSwap → want): one song at a time, under the
+        // same lock, else both share the work folder and wipe each other's files.
         mode.value = NO_VOICE
-        val ok = try { split(uri) } catch (e: Throwable) { false }
+        val ok = lock.withLock { try { split(uri) } catch (e: Throwable) { false } }
         val r = redirect(uri)
         mode.value = OFF
         return "result=${if (ok && r != null) "ok" else "nosong"} install=${(t1 - t0) / 1000}s split=${(System.currentTimeMillis() - t1) / 1000}s status=${status.value}"

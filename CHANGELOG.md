@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.3.0.0 — 2026-12 (Android)
+
+- **Ce qui est nouveau, après chaque mise à jour** : une petite fenêtre s'ouvre une fois et dit ce qui a changé.
+- **Nouvelle page d'aide** (Réglages → Help) : comment écouter, télécharger, faire des playlists, les paroles, les
+  radios, la voiture, les mises à jour et la sauvegarde, en quelques mots.
+- **Signaler un bug** (Réglages → About, et dans la fenêtre des nouveautés) : GitHub s'ouvre avec la version et le
+  téléphone déjà écrits, il reste juste à dire ce qui s'est passé.
+- **Mode bêta caché, pour la développeuse** : toucher 7 fois « Version » dans Réglages → About. Le téléphone reçoit
+  alors les nouvelles versions avant tout le monde, voit les nouvelles fonctions en test (chacune avec son
+  interrupteur) et a deux boutons : « Confirm » (la version part pour tout le monde) ou « Report a bug ». Si une
+  version n'est pas confirmée, un rappel revient tous les 3 jours. Quitter la bêta ne revient jamais en arrière :
+  l'appli attend juste la prochaine version confirmée, rien n'est perdu.
+- **Mises à jour passives** : une fois par jour, même appli fermée, la nouvelle version se télécharge toute seule
+  (en Wi-Fi si « Updates on Wi-Fi only » est allumé). Une notification dit qu'elle est prête : un seul appui pour
+  l'installer (Android ne laisse pas une appli hors Play Store s'installer sans cet appui).
+- **Les prochaines versions restent privées jusqu'à confirmation** : la famille ne les reçoit qu'après le « Confirm ».
+- **Ta bibliothèque protégée pour les prochaines versions** : avant, si une future version changeait la façon de
+  ranger la bibliothèque, l'appli effaçait tout (playlists, favoris, statistiques). Ce n'est plus possible : la
+  bibliothèque est toujours gardée, et GitHub refuse de publier une version qui risquerait de la perdre.
+- **APK plus léger** : environ 37 Mo au lieu de 60 Mo. Il contenait une partie pour ordinateurs (23,5 Mo) qui ne
+  servait qu'au téléphone de test de GitHub. Mise à jour plus rapide, moins de données mobiles.
+- **Karaoké IA** : quand on l'éteint, il libère la mémoire du téléphone (plus de 45 Mo). Il se recharge tout seul si
+  on le rallume.
+- **Moins de batterie avec les widgets** pendant la musique, **pochettes en mémoire** adaptées aux petits téléphones,
+  **écran Réglages** qui s'ouvre sans à-coup.
+- Aucune fonction n'a été retirée (les gestes sont aussi dans l'aide). Ta bibliothèque, tes playlists, tes favoris
+  et tes réglages restent comme avant.
 ## 3.2.0.0 — 2026-12 (Android et Windows)
 
 - **Téléphone et PC synchronisés avec un QR code** : sur le PC, ouvre **Votre téléphone › Afficher le QR code**, puis

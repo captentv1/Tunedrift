@@ -1,0 +1,97 @@
+# Every morning: are downloads still working? (YouTube changes often; this tells the same day, before anyone sees it.)
+# - Android: the app's way (NewPipeExtractor, same version as the app) searches 3 songs and reads their first bytes.
+# - Windows / PC: the same with yt-dlp, which the PC app uses.
+# - A newer NewPipeExtractor is out: it is tried too, and an issue says so (a new app version is needed to use it:
+#   Android does not let an app change its own code without an update).
+# A failed run sends the usual GitHub "Run failed" email. Can be started by hand: Actions › Daily download check.
+name: Daily download check
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Download 3 songs the way the Android app does
+        working-directory: ci/daily-download
+        run: gradle -q run --no-daemon
+
+  pc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Download 3 songs the way the PC app does (yt-dlp)
+        run: |
+          python -m pip install -q -U yt-dlp
+          ok=0
+          for q in "Daft Punk Get Lucky" "Queen Bohemian Rhapsody" "Stromae Alors on danse"; do
+            url=$(yt-dlp -q --no-warnings -f bestaudio -g "ytsearch1:$q" 2>/dev/null | head -1)
+            n=$([ -n "$url" ] && curl -s -r 0-262143 -o part "$url" && stat -c %s part || echo 0)
+            if [ "$n" -gt 10000 ]; then echo "OK   $q ($((n / 1024)) KB read)"; ok=$((ok + 1)); else echo "FAIL $q"; fi
+          done
+          echo "$ok / 3 songs downloaded"
+          [ "$ok" -ge 2 ]
+
+  newer-extractor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is a newer NewPipeExtractor out?
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mine=$(sed -n "s/.*NewPipeExtractor:\([^'\"]*\).*/\1/p" android/app/build.gradle)
+          latest=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest --jq .tag_name)
+          echo "App: $mine, latest: $latest"
+          newer=$([ "$(printf '%s\n%s\n' "${mine#v}" "${latest#v}" | sort -V | tail -1)" != "${mine#v}" ] && echo yes || echo no)
+          echo "mine=$mine" >> "$GITHUB_OUTPUT"; echo "latest=$latest" >> "$GITHUB_OUTPUT"; echo "newer=$newer" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.v.outputs.newer == 'yes'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.v.outputs.newer == 'yes'
+        with:
+          gradle-version: "8.14.3"
+      - name: Try the newer one
+        id: t
+        if: steps.v.outputs.newer == 'yes'
+        continue-on-error: true
+        working-directory: ci/daily-download
+        run: gradle -q run --no-daemon -PnewpipeVersion=${{ steps.v.outputs.latest }} | tee ../../newer.txt
+      - name: Say it in an issue (once per version)
+        if: steps.v.outputs.newer == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.v.outputs.latest }}
+          MINE: ${{ steps.v.outputs.mine }}
+          WORKS: ${{ steps.t.outcome }}
+        run: |
+          title="NewPipeExtractor $LATEST is out (the app has $MINE)"
+          if [ -n "$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"$title\" in:title" --json number --jq '.[0].number')" ]; then exit 0; fi
+          { echo "A newer version of the tool that reads YouTube on Android is out. Daily check with it: **$WORKS**."
+            echo; echo '```'; cat newer.txt 2>/dev/null; echo '```'
+            echo; echo "To use it: change its version in android/app/build.gradle, then a new test version of the app."; } > body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file body.md

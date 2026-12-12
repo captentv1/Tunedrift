@@ -367,6 +367,31 @@ fun Overlays(m: AppModel) {
         }
     }
 
+    // ---- What's new (once after an update; in beta test, confirm the version or report a bug) ----
+    val nw = m.news
+    var lastNews by remember { mutableStateOf<News?>(null) }
+    if (nw != null) lastNews = nw
+    Dialog(nw != null, { m.news = null }) {
+        val n = lastNews ?: return@Dialog
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        Txt(if (n.text.isEmpty()) "Test version ${n.version}" else "What's new in ${n.version}", Type.h2, maxLines = 2)
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+            if (n.text.isNotEmpty()) Txt(n.text, Type.t2, look.ink, maxLines = 200)
+            if (n.test) Txt((if (n.text.isNotEmpty()) "\n" else "") + "Beta test: this version is only on your phone. Is everything all right? Confirm it and it goes to everyone, or report a bug.", Type.t2, look.muted, maxLines = 6)
+            Txt("\nHelp: Settings → Help.", Type.t2, look.muted, maxLines = 2)
+        }
+        Spacer(Modifier.height(16.dp))
+        if (n.test) {
+            Btn("Confirm this version", { m.news = null; com.musicflow.play.Beta.confirm(ctx) }, Modifier.fillMaxWidth(), icon = Ic.check, kind = BtnKind.Primary)
+            Spacer(Modifier.height(10.dp))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+            Btn("Report a bug", { m.news = null; com.musicflow.play.Beta.reportBug(ctx) }, kind = BtnKind.Ghost)
+            Btn("OK", { m.news = null }, kind = if (n.test) BtnKind.Normal else BtnKind.Primary)
+        }
+    }
+
     // ---- Toast ----
     Box(Modifier.fillMaxSize().padding(bottom = 170.dp).navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(m.toast != null, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
@@ -380,7 +405,7 @@ fun Overlays(m: AppModel) {
         }
     }
 
-    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null || m.smartEdit != null || m.playlistCover != null) { m.back() }
+    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null || m.news != null || m.smartEdit != null || m.playlistCover != null) { m.back() }
 }
 
 @Composable

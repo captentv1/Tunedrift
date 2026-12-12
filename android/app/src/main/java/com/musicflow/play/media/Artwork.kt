@@ -19,7 +19,8 @@ import java.net.URL
 
 /** Covers: the picture in the file, else cover.jpg / folder.jpg next to it, else found online. Kept in memory once loaded. */
 object Artwork {
-    private val cache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+    // At most 48 MB, and an eighth of the app's memory on small phones (it was 48 MB everywhere).
+    private val cache = object : LruCache<String, Bitmap>(minOf(48L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
