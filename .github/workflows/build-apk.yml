@@ -6,7 +6,7 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**', '.github/workflows/hide-old-releases.yml', '.github/workflows/securite.yml', '.gitleaksignore']
+    paths-ignore: ['**.md', 'docs/**', '.github/workflows/hide-old-releases.yml', '.github/workflows/securite.yml', '.gitleaksignore', '.github/workflows/daily-download.yml', '.github/workflows/confirm-release.yml', 'ci/daily-download/**']
   pull_request:
   workflow_dispatch:
 
