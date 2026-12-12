@@ -64,6 +64,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="tunedrift" android:host="receive" />
+                <!-- Pairing with the computer (the page of the QR code shown by Tunedrift on the computer). -->
+                <data android:scheme="tunedrift" android:host="pair" />
                 <!-- Back from Spotify's sign-in page in the browser. -->
                 <data android:scheme="tunedrift" android:host="spotify" />
             </intent-filter>

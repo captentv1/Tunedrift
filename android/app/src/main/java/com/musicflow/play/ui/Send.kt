@@ -52,7 +52,8 @@ fun SendSheet(m: AppModel) {
     var last by remember { mutableStateOf<Pair<String, List<Song>>?>(null) }
     if (req != null) last = req
     val party = m.party
-    val close = { m.sendSongs = null; m.party = false }
+    val toPc = m.toPc
+    val close = { m.sendSongs = null; m.party = false; m.toPc = false }
     Dialog(req != null, close) {
         val (name, songs) = last ?: return@Dialog
         var link by remember(last) { mutableStateOf<String?>(null) }
@@ -64,8 +65,8 @@ fun SendSheet(m: AppModel) {
         val sent by FriendLink.sent.collectAsStateWithLifecycle()
         val added by FriendLink.added.collectAsStateWithLifecycle()
         val count = songs.count { it.path.isNotEmpty() }
-        Txt(if (party) "Party mode" else "Send to a friend", Type.h2)
-        Txt(if (party) "Your friends add songs to the queue from their phone" else if (count == 1) songs.first().title else "$name · ${plural(count, "song")}", Type.t2, look.muted, maxLines = 2)
+        Txt(if (party) "Party mode" else if (toPc) "Play on your computer" else "Send to a friend", Type.h2)
+        Txt(if (party) "Your friends add songs to the queue from their phone" else if (toPc) "The songs of this phone, listened to on your computer · ${plural(count, "song")}" else if (count == 1) songs.first().title else "$name · ${plural(count, "song")}", Type.t2, look.muted, maxLines = 2)
         Spacer(Modifier.height(14.dp))
         val l = link
         if (l != null) {
@@ -74,12 +75,13 @@ fun SendSheet(m: AppModel) {
                 Image(qr, "QR code", Modifier.size(230.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(6.dp), filterQuality = FilterQuality.None)
             }
             Spacer(Modifier.height(12.dp))
-            Txt(if (party) "Your friends scan it with the phone's camera, on the same Wi-Fi or on your hotspot. They search your music and tap + Add: the song plays after the others. Nothing is downloaded."
+            Txt(if (toPc) "On the computer, open Tunedrift › Your phone and paste this link (same Wi-Fi as the phone). The songs play there from the phone; “Copy to this computer” keeps them. In a browser, the link also shows the songs to download."
+                else if (party) "Your friends scan it with the phone's camera, on the same Wi-Fi or on your hotspot. They search your music and tap + Add: the song plays after the others. Nothing is downloaded."
                 else "Your friend scans it with the phone's camera, on the same Wi-Fi or on your hotspot. With Tunedrift, “Open in Tunedrift” brings the songs into the app, with their covers and lyrics; without it, each song downloads from the page.",
                 Type.t2, look.muted, maxLines = 6)
             Spacer(Modifier.height(8.dp))
             Txt(l, Type.t2, look.accent, maxLines = 2)
-            if (!party && sent > 0) Txt("${plural(sent, "song")} sent", Type.t1, look.accent, Modifier.padding(top = 8.dp))
+            if (!party && !toPc && sent > 0) Txt("${plural(sent, "song")} sent", Type.t1, look.accent, Modifier.padding(top = 8.dp))
             if (party && added.isNotEmpty()) Txt("${plural(added.size, "song")} added · last: ${added.last()}", Type.t1, look.accent, Modifier.padding(top = 8.dp), maxLines = 2)
             Txt("Keep this window open until it is done.", Type.t2, look.muted, Modifier.padding(top = 6.dp), maxLines = 2)
         } else if (error != null) {

@@ -191,6 +191,19 @@ class Prefs(ctx: Context) {
     val pcLink = Pref("pc_link", "")
     /** When the phone and the computer were last synced (favorites, stars, playlists). */
     val pcSynced = Pref("pc_synced", 0L)
+    /** Sync with the paired computer: the songs too (both ways), not only favorites, stars and playlists. */
+    val pcSongs = Pref("pc_songs", true)
+    /** The computer was paired with its QR code (3.2): only then are songs copied both ways. A link pasted before
+     *  (run_lan.bat) keeps syncing only favorites, stars and playlists, as it did. */
+    val pcPaired = Pref("pc_paired", false)
+    /** The automatic sync with the computer is paused (the button still syncs). */
+    val pcPaused = Pref("pc_paused", false)
+    /** What the last sync with the computer did, or its error. */
+    val pcStatus = Pref("pc_status", "")
+    /** What both sides had at the last sync (hearts and playlists, by song), to carry removals over. */
+    val pcLast = Pref("pc_last", "")
+    /** The songs both sides had at the last sync: a song deleted on one side is not brought back from the other. */
+    val pcBoth = Pref("pc_both", "")
     /** Look for a new version of Tunedrift once a day (GitHub version). */
     val autoUpdates = Pref("auto_updates", true)
 
