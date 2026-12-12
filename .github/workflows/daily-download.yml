@@ -42,14 +42,19 @@ jobs:
       - name: Download 3 songs the way the PC app does (yt-dlp)
         run: |
           python -m pip install -q -U yt-dlp
-          ok=0
+          ok=0; blocked=0
           for q in "Daft Punk Get Lucky" "Queen Bohemian Rhapsody" "Stromae Alors on danse"; do
-            url=$(yt-dlp -q --no-warnings -f bestaudio -g "ytsearch1:$q" 2>/dev/null | head -1)
+            url=$(yt-dlp -q --no-warnings -f bestaudio -g "ytsearch1:$q" 2> err.txt | head -1)
             n=$([ -n "$url" ] && curl -s -r 0-262143 -o part "$url" && stat -c %s part || echo 0)
-            if [ "$n" -gt 10000 ]; then echo "OK   $q ($((n / 1024)) KB read)"; ok=$((ok + 1)); else echo "FAIL $q"; fi
+            if [ "$n" -gt 10000 ]; then echo "OK   $q ($((n / 1024)) KB read)"; ok=$((ok + 1))
+            # GitHub's machines are often refused by YouTube: not a sign that downloads are broken.
+            elif grep -qiE "not a bot|sign in to confirm" err.txt; then echo "SKIP $q (YouTube refuses GitHub's machine)"; blocked=$((blocked + 1))
+            else echo "FAIL $q: $(head -c 300 err.txt)"; fi
           done
-          echo "$ok / 3 songs downloaded"
-          [ "$ok" -ge 2 ]
+          echo "$ok / 3 songs downloaded, $blocked refused to GitHub's machine"
+          tried=$((3 - blocked))
+          [ "$tried" -eq 0 ] && echo "::warning::YouTube refused GitHub's machine today: the download could not be tried"
+          [ "$tried" -eq 0 ] || [ "$ok" -ge $(( tried < 2 ? tried : 2 )) ]
 
   newer-extractor:
     runs-on: ubuntu-latest
