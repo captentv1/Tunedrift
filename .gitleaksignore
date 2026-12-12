@@ -1,0 +1,3 @@
+# Fausses alertes de gitleaks (pas de vrais secrets).
+# Clé de test bidon "ci-test-key-0123456789" dans un ancien fichier de test supprimé depuis.
+c5fb020270bc04223148df571e8f4994272ea55a:ci/pc_server.py:generic-api-key:15

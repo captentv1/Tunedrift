@@ -306,9 +306,42 @@ class MainActivity : ComponentActivity() {
             Td.player.connect()
             val lib = Td.repo.library.value
             val s = lib.byUri[uri.toString()]
-            if (s != null) Td.player.play(listOf(s), 0) else Td.player.playUri(uri)
+            if (s != null) Td.player.play(listOf(s), 0)
+            else {
+                val (title, artist, album) = withContext(Dispatchers.IO) { fileInfo(uri) }
+                Td.player.playUri(uri, title, artist, album)
+            }
             m.nowOpen = true
         }
+    }
+
+    /** Title, artist and album of a file opened from another app: its tags, else its name ("Artist - Title.m4a").
+     *  Without this a file from the Files app showed only a number (its id in Android's media index) and no artist. */
+    private fun fileInfo(uri: Uri): Triple<String, String, String> {
+        var title = ""; var artist = ""; var album = ""
+        try {
+            android.media.MediaMetadataRetriever().apply {
+                try {
+                    setDataSource(this@MainActivity, uri)
+                    title = extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+                    artist = extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
+                    album = extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim()
+                } finally { release() }
+            }
+        } catch (e: Exception) { }
+        var name = ""
+        try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) name = c.getString(0).orEmpty()
+            }
+        } catch (e: Exception) { }
+        val base = name.substringBeforeLast('.').trim()
+        if (title.isEmpty() && base.isNotEmpty()) {
+            if (artist.isEmpty() && base.contains(" - ")) { artist = base.substringBefore(" - ").trim(); title = base.substringAfter(" - ").trim() }
+            else title = base
+        }
+        if (artist == "<unknown>") artist = ""
+        return Triple(title, artist, album)
     }
 
     private fun askAndStart() {

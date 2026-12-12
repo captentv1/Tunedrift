@@ -148,10 +148,12 @@ class PlayerConnection(private val ctx: Context) {
     }
 
     /** A file opened from another app ("Open with"), maybe not in the library. */
-    fun playUri(uri: android.net.Uri) = withPlayer { c ->
+    fun playUri(uri: android.net.Uri, title: String = "", artist: String = "", album: String = "") = withPlayer { c ->
         val item = androidx.media3.common.MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
             .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')).build())
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                .setTitle(title.ifBlank { uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') })
+                .setArtist(artist.ifBlank { null }).setAlbumTitle(album.ifBlank { null }).build())
             .build()
         c.setMediaItem(item); c.prepare(); c.play()
     }
