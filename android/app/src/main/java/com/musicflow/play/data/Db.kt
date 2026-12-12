@@ -236,9 +236,13 @@ abstract class TdDatabase : RoomDatabase() {
     abstract fun dj(): DjDao
 
     companion object {
+        /**
+         * No "destructive" fallback: a new version of the base without its migration would have wiped every playlist,
+         * favorite and play count. Changing a table now needs version + 1 and a Migration that keeps the data;
+         * ci/db_guard.py stops the build otherwise.
+         */
         fun build(ctx: Context): TdDatabase =
             Room.databaseBuilder(ctx, TdDatabase::class.java, "tunedrift.db")
-                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }
 }

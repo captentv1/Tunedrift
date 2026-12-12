@@ -68,8 +68,9 @@ android {
         // Only the emulator test build turns this on (-PciTest=true): it opens screens from the test script.
         buildConfigField "boolean", "CI_TEST", (project.findProperty('ciTest') ?: 'false').toString()
         manifestPlaceholders = [netConfig: '@xml/network_security_config']
-        // FFmpeg is native code: phones (64 and 32 bit ARM) and the x86_64 emulator of the tests.
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        // FFmpeg is native code: phones (64 and 32 bit ARM) and the x86_64 emulator of the tests. The published APK
+        // is built with -PciAbis=arm64-v8a,armeabi-v7a: the x86_64 part (23.5 MB) is only for the test emulator.
+        ndk { abiFilters.addAll((project.findProperty('ciAbis') ?: 'arm64-v8a,armeabi-v7a,x86_64').toString().split(',') as List) }
     }
 
     buildTypes {
