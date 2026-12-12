@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.0.0 — 2026-12 (Android)
+## 3.3.0.0 — 2026-12 (Android)
 
 - **Ce qui est nouveau, après chaque mise à jour** : une petite fenêtre s'ouvre une fois et dit ce qui a changé.
 - **Nouvelle page d'aide** (Réglages → Help) : comment écouter, télécharger, faire des playlists, les paroles, les
@@ -27,6 +27,23 @@
   **écran Réglages** qui s'ouvre sans à-coup.
 - Aucune fonction n'a été retirée (les gestes sont aussi dans l'aide). Ta bibliothèque, tes playlists, tes favoris
   et tes réglages restent comme avant.
+## 3.2.0.0 — 2026-12 (Android et Windows)
+
+- **Téléphone et PC synchronisés avec un QR code** : sur le PC, ouvre **Votre téléphone › Afficher le QR code**, puis
+  scanne-le avec l'appareil photo du téléphone et touche « Ouvrir dans Tunedrift ». C'est fait une seule fois.
+  Ensuite, chaque fois que le téléphone et le PC sont sur le même Wi-Fi, tout se met ensemble tout seul (toutes les
+  heures, et à l'ouverture de l'appli) : playlists, favoris, étoiles, et les morceaux. Un morceau ou un album
+  téléchargé sur le téléphone arrive sur le PC (dossier « From your phone »), et ceux du PC arrivent sur le téléphone.
+  La synchro ne supprime aucun fichier. Mais ce que tu enlèves d'une playlist ou des favoris d'un côté est enlevé de
+  l'autre aussi, et un morceau que tu supprimes d'un côté ne revient pas tout seul. Une sauvegarde est faite avant la
+  première synchro.
+- **Écouter sur le PC les morceaux du téléphone, sans les copier** : sur le téléphone, **Outils › Jouer sur
+  l'ordinateur** donne un lien ; sur le PC, colle-le dans **Votre téléphone** et la musique du téléphone se joue sur le PC.
+- Dans Import (téléphone) : dernière synchro, « Synchroniser maintenant », pause de la synchro auto, et choix
+  « les morceaux aussi ».
+- Un seul téléphone par PC : « Nouveau code » sur le PC oublie l'ancien téléphone.
+- Limite : les deux doivent être sur le même Wi-Fi (sur deux Wi-Fi différents, ils ne peuvent pas se parler sans un
+  serveur sur Internet). Sur Windows, accepte l'accès « réseaux privés » si Windows le demande.
 ## 3.0.3.1 — 2026-12 (Android)
 
 - **Le vrai nom du morceau quand on l'ouvre depuis Mes fichiers** : avant, un morceau ouvert depuis une autre appli

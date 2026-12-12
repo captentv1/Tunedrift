@@ -844,3 +844,86 @@ def api_one(iid):
         return _err(exc, 502 if exc.code else 400)
     except Exception as exc:
         return _err(f"{type(exc).__name__}: {exc}", 502)
+
+
+# ---------------------------------------------------------------- the phone's songs, played on this computer
+# The phone app's "Play on your computer" shows a link (the same form as run_lan.bat's): pasted here, its songs are
+# listed and played through this server, which fetches each file from the phone as it plays (nothing is copied).
+# Only addresses of the local network are reached, so this server cannot be used to fetch anything else.
+
+PHONE: dict = {"base": "", "token": ""}
+
+
+def _local_base(base: str) -> bool:
+    import ipaddress
+    host = urllib.parse.urlsplit(base).hostname or ""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (ip.is_private or ip.is_link_local) and not ip.is_loopback
+
+
+@bp.route("/api/phone", methods=["GET", "POST", "DELETE"])
+def api_phone():
+    if request.method == "DELETE":
+        PHONE.update(base="", token="")
+        return jsonify({"ok": True})
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        try:
+            base, token = parse_server(d.get("address", ""))
+        except ImportError_ as exc:
+            return _err(exc)
+        if not _local_base(base):
+            return _err("Paste the link shown by the phone (an address of your Wi-Fi, like http://192.168.1.20:…/?t=…).")
+        PHONE.update(base=base, token=token)
+    if not PHONE["base"]:
+        return jsonify({"connected": False, "tracks": []})
+    try:
+        tracks = _remote(PHONE["base"], PHONE["token"], "/api/tracks").get("tracks") or []
+    except ImportError_ as exc:
+        return jsonify({"connected": True, "base": PHONE["base"], "error": str(exc), "tracks": []})
+    keep = ("id", "title", "artist", "album", "length_s", "format")
+    return jsonify({"connected": True, "base": PHONE["base"], "address": f"{PHONE['base']}/?t={PHONE['token']}",
+                    "tracks": [{k: t.get(k) for k in keep} for t in tracks if t.get("id")]})
+
+
+def _phone_proxy(kind: str, tid: str):
+    from flask import Response
+    if not PHONE["base"] or not re.fullmatch(r"[\w-]{1,40}", tid or ""):
+        return _err("The phone is not connected.", 404)
+    url = f"{PHONE['base']}/api/{kind}/{tid}?t={urllib.parse.quote(PHONE['token'])}"
+    headers = {"User-Agent": "Tunedrift"}
+    if request.headers.get("Range"):
+        headers["Range"] = request.headers["Range"]
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20)
+    except urllib.error.HTTPError as e:
+        return _err("The phone refused (its window was closed?)." if e.code == 403 else f"Error {e.code} from the phone.", 404 if e.code == 404 else 502)
+    except OSError:
+        return _err("Cannot reach the phone. Same Wi-Fi? Is its “Play on your computer” window open?", 502)
+
+    def body():
+        with r:
+            while True:
+                chunk = r.read(64 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+    out = Response(body(), status=r.status, mimetype=r.headers.get("Content-Type") or "application/octet-stream")
+    for h in ("Content-Length", "Content-Range", "Accept-Ranges"):
+        if r.headers.get(h):
+            out.headers[h] = r.headers[h]
+    out.headers["Cache-Control"] = "private, max-age=3600" if kind == "cover" else "no-store"
+    return out
+
+
+@bp.route("/api/phone/audio/<tid>")
+def api_phone_audio(tid):
+    return _phone_proxy("audio", tid)
+
+
+@bp.route("/api/phone/cover/<tid>")
+def api_phone_cover(tid):
+    return _phone_proxy("cover", tid)
