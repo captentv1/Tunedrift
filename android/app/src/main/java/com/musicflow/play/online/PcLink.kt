@@ -25,6 +25,15 @@ object PcLink {
         return Pc("${u.scheme}://${u.encodedAuthority}", t)
     }
 
+    /** A call to the paired computer (the remote control): its answer, or null when it does not answer. */
+    fun call(link: String, path: String, body: JSONObject): JSONObject? = try { post(parse(link), path, body) } catch (e: Exception) { null }
+
+    /** The song of the phone with this title and artist (the same match as the sync), or null. */
+    fun find(title: String, artist: String): com.musicflow.play.data.Song? {
+        val k = key(title, artist)
+        return com.musicflow.play.Td.repo.library.value.songs.firstOrNull { !Remote.isRemote(it.uri) && key(it.title, it.artist) == k }
+    }
+
     /** The link of the computer's QR code (its sync port), not run_lan.bat's. */
     fun isPairLink(link: String): Boolean = try { Uri.parse(parse(link).base).port == 5092 } catch (e: Exception) { false }
 

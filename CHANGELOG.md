@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.4.0.0 — 2026-12 (Android et Windows)
+
+- **Synchro téléphone ↔ PC automatique, sans rien lancer à la main** : plus besoin de `run_lan.bat`. L'appli Windows
+  est prête pour le téléphone dès qu'elle s'ouvre. Le QR code est maintenant aussi dans les **Réglages** du PC.
+  Scanne-le une fois avec le téléphone, et c'est tout.
+- **Plus souvent** : la synchro se fait dans les deux sens toutes les 15 minutes sur le même Wi-Fi, et chaque fois que
+  tu ouvres ou reviens dans l'appli sur le téléphone. Un morceau, un album ou une playlist ajouté d'un côté arrive de
+  l'autre.
+- **Télécommande, comme Spotify** : sur le téléphone, l'accueil montre ce que joue le PC, avec précédent, lecture/pause,
+  suivant et le volume. Sur le PC, la page **Your phone** montre ce que joue le téléphone, avec les mêmes boutons.
+  Dans le menu ⋯ d'un morceau : « Play on your computer » (sur le téléphone) ou « Play on your phone » (sur le PC).
+- **Les playlists de l'autre appareil** : grâce à la synchro, les playlists du PC et leurs morceaux s'affichent sur le
+  téléphone, et inversement.
+- Sur Windows, la première fois, accepte l'accès « réseaux privés » si Windows le demande.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.3.0.0 — 2026-12 (Android)
 
 - **Ce qui est nouveau, après chaque mise à jour** : une petite fenêtre s'ouvre une fois et dit ce qui a changé.

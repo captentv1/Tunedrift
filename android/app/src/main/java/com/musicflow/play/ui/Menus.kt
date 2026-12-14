@@ -160,6 +160,10 @@ fun Overlays(m: AppModel) {
                 if (com.musicflow.play.online.Online.supported) MenuItem(Ic.download, "Download") { download(); close() }
             }
             MenuItem(Ic.playnext, "Play next") { Td.player.playNext(listOf(live)); m.say("Plays next"); close() }
+            if (com.musicflow.play.online.PcRemote.pc.value != null) MenuItem(Ic.play, "Play on your computer") {
+                com.musicflow.play.online.PcRemote.send(org.json.JSONObject().put("a", "song").put("title", live.title).put("artist", live.artist))
+                m.say("Playing “${live.title}” on your computer"); close()
+            }
             MenuItem(Ic.queue, "Add to queue") { Td.player.addToQueue(listOf(live)); m.say("Added to the queue"); close() }
             MenuItem(Ic.plus, "Add to a playlist") { close(); m.addTo = listOf(live) }
             MenuItem(Ic.timer, "Listen later") { Td.repo.listenLater(listOf(live.uri)); m.say("In “Listen later”"); close() }

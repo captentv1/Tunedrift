@@ -44,7 +44,7 @@ from library_index import LibraryIndex, cover_bytes, file_lyrics, plain_from_syn
 
 PORT = 5091
 RELEASES = "https://github.com/captentv1/tunedrift/releases"
-VERSION = "3.3.0.0"
+VERSION = "3.4.0.0"
 DATA_DIR = paths.data_dir()
 DEFAULT_FOLDERS = [f for f in os.environ.get("MFP_DEFAULT_FOLDERS", "").split(os.pathsep) if f] or [str(Path.home() / "Music")]
 BROWSE_ROOTS = [f for f in os.environ.get("MFP_BROWSE_ROOTS", "").split(os.pathsep) if f]
@@ -912,6 +912,25 @@ def api_pair():
         d = request.get_json(silent=True) or {}
         return jsonify(PAIRING.set(bool(d.get("on")), renew=bool(d.get("renew"))))
     return jsonify(PAIRING.state())
+
+
+REMOTE = pair.Remote()
+
+
+@app.route("/api/remote/<side>", methods=["POST"])
+def api_remote(side):
+    """A device tells what it plays and gets the orders left for it, and what the other device plays."""
+    if side not in pair.Remote.SIDES:
+        return jsonify({"error": "Unknown device."}), 404
+    return jsonify(REMOTE.beat(side, request.get_json(silent=True) or {}))
+
+
+@app.route("/api/remote/<side>/order", methods=["POST"])
+def api_remote_order(side):
+    """An order for the other device: play, pause, next, previous, seek, volume, or a song by title and artist."""
+    if not REMOTE.order(side, request.get_json(silent=True) or {}):
+        return jsonify({"error": "Unknown order."}), 400
+    return jsonify({"ok": True})
 
 
 def _sync_folder() -> Path:

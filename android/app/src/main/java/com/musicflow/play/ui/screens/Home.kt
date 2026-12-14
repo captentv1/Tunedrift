@@ -51,6 +51,7 @@ import com.musicflow.play.ui.Art
 import com.musicflow.play.ui.Chip
 import com.musicflow.play.ui.Ico
 import com.musicflow.play.ui.IconBtn
+import com.musicflow.play.ui.Panel
 import com.musicflow.play.ui.MenuItem
 import com.musicflow.play.ui.glass
 import com.musicflow.play.ui.press
@@ -94,6 +95,8 @@ fun HomeScreen(m: AppModel) {
                 IconBtn(Ic.grid, { m.toolsOpen = true })
             }
         }
+        // What the paired computer plays now, with its controls (as with Spotify Connect).
+        item(key = "pc-remote") { PcNowCard() }
         if (lib.songs.isEmpty()) {
             item {
                 Empty(Ic.note, if (loaded) "No songs yet. Copy music into the Music or Download folder of the phone, or allow access to your music." else "Reading your music…") {
@@ -250,6 +253,31 @@ fun SongShelf(songs: List<Song>, onPlay: (Int) -> Unit) {
         items(songs.size) { i ->
             val s = songs[i]
             Card(s.title, s.artist, s, { onPlay(i) }, null, width = 140.dp)
+        }
+    }
+}
+
+
+/** The paired computer plays something: its song and its controls (previous, play/pause, next, volume). */
+@Composable
+private fun PcNowCard() {
+    val look = LocalTd.current
+    val o by com.musicflow.play.online.PcRemote.pc.collectAsStateWithLifecycle()
+    val pc = o ?: return
+    val send = { a: String -> com.musicflow.play.online.PcRemote.send(org.json.JSONObject().put("a", a)) }
+    val vol = pc.optInt("vol", 100)
+    Panel(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Txt("On your computer", Type.t2, look.accent)
+        Txt(pc.optString("title").ifEmpty { "Nothing playing" }, Type.t1, maxLines = 1)
+        if (pc.optString("artist").isNotEmpty()) Txt(pc.optString("artist"), Type.t2, look.muted, maxLines = 1)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconBtn(Ic.prev, { send("prev") })
+            IconBtn(if (pc.optBoolean("playing")) Ic.pause else Ic.play, { send("toggle") })
+            IconBtn(Ic.next, { send("next") })
+            Spacer(Modifier.weight(1f))
+            Txt("Volume $vol%", Type.t2, look.muted)
+            Btn("−", { com.musicflow.play.online.PcRemote.send(org.json.JSONObject().put("a", "vol").put("v", (vol - 10).coerceAtLeast(0))) })
+            Btn("+", { com.musicflow.play.online.PcRemote.send(org.json.JSONObject().put("a", "vol").put("v", (vol + 10).coerceAtMost(100))) })
         }
     }
 }

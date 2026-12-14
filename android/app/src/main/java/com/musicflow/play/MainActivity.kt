@@ -401,7 +401,8 @@ class MainActivity : ComponentActivity() {
             try { com.musicflow.play.online.DailyMix.refresh() } catch (e: Exception) { }
             // Phone ↔ computer (favorites, stars, playlists), when a computer is linked and on: once an hour at most.
             com.musicflow.play.online.PcSync.schedule(applicationContext)
-            if (Td.prefs.pcLink.value.isNotBlank() && !Td.prefs.pcPaused.value && System.currentTimeMillis() - Td.prefs.pcSynced.value > 3600_000L)
+            launch { Td.player.state.collect { if (it.playing) com.musicflow.play.online.PcRemote.start() } }
+            if (Td.prefs.pcLink.value.isNotBlank() && !Td.prefs.pcPaused.value && System.currentTimeMillis() - Td.prefs.pcSynced.value > 5 * 60_000L)
                 try { com.musicflow.play.online.PcLink.syncAll() } catch (e: Exception) { }
         }
         checkUpdate()
@@ -476,10 +477,21 @@ class MainActivity : ComponentActivity() {
         if (started) Td.repo.scope.launch { try { Backup.autoSave(applicationContext) } catch (e: Exception) { } }
     }
 
+    override fun onPause() {
+        super.onPause()
+        com.musicflow.play.online.PcRemote.visible = false
+    }
+
     override fun onResume() {
         super.onResume()
+        // The remote control with the computer (see PcRemote): while the app shows or plays.
+        com.musicflow.play.online.PcRemote.visible = true
+        com.musicflow.play.online.PcRemote.start()
         // Back in the app after a while: an update is looked for again.
         if (started && System.currentTimeMillis() - Td.prefs.sp.getLong("updateCheckedAt", 0L) > 3600_000L) checkUpdate()
         if (started) Td.player.connect()
+        // Back in the app: the paired computer is synced again (both ways), at most every 5 minutes.
+        if (started && Td.prefs.pcLink.value.isNotBlank() && !Td.prefs.pcPaused.value && System.currentTimeMillis() - Td.prefs.pcSynced.value > 5 * 60_000L)
+            lifecycleScope.launch { try { com.musicflow.play.online.PcLink.syncAll() } catch (e: Exception) { } }
     }
 }

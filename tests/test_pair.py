@@ -34,3 +34,13 @@ def test_only_sync_addresses():
     ok = ["/", "/api/tracks", "/api/audio/abc", "/api/sync/upload", "/api/playlists/p1"]
     no = ["/api/state", "/api/pair", "/api/backup", "/api/tracks/abc", "/api/mf/search"]
     assert all(pair.ALLOWED.match(p) for p in ok) and not any(pair.ALLOWED.match(p) for p in no)
+
+
+def test_remote_orders_go_to_the_other_side():
+    r = pair.Remote()
+    assert r.beat("pc", {"title": "A", "playing": True})["other"] is None
+    assert r.order("pc", {"a": "next"}) and not r.order("pc", {"a": "rm -rf"})
+    got = r.beat("phone", {"title": "B"})
+    assert got["other"]["title"] == "A" and got["orders"] == []
+    assert r.beat("pc", {})["orders"] == [{"a": "next"}] and r.beat("pc", {})["orders"] == []
+    assert pair.ALLOWED.match("/api/remote/phone") and pair.ALLOWED.match("/api/remote/pc/order")
