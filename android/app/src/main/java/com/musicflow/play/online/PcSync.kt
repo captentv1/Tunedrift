@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
 /**
- * The automatic sync with the computer paired by its QR code: every hour, on a Wi-Fi (never on mobile data) and when
+ * The automatic sync with the computer paired by its QR code: every 15 minutes, on a Wi-Fi (never on mobile data) and when
  * the battery is not low. When the computer is not there (another Wi-Fi, switched off), it simply waits for the next time.
  */
 class PcSync(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -24,10 +24,10 @@ class PcSync(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, para
         fun schedule(ctx: Context) {
             val wm = try { WorkManager.getInstance(ctx) } catch (e: Exception) { return }
             if (Td.prefs.pcLink.value.isBlank() || Td.prefs.pcPaused.value) { wm.cancelUniqueWork(NAME); return }
-            val req = PeriodicWorkRequestBuilder<PcSync>(1, TimeUnit.HOURS)
+            val req = PeriodicWorkRequestBuilder<PcSync>(15, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
                 .build()
-            try { wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, req) } catch (e: Exception) { }
+            try { wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, req) } catch (e: Exception) { }
         }
     }
 

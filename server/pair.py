@@ -36,7 +36,8 @@ class Pairing:
     # ---- settings
     @property
     def conf(self) -> dict:
-        return self.settings.data.setdefault("pair", {"on": False, "token": ""})
+        # On by itself (3.3.1): the phone syncs without anything to start on the computer.
+        return self.settings.data.setdefault("pair", {"on": True, "token": ""})
 
     def token(self) -> str:
         c = self.conf

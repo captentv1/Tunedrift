@@ -383,7 +383,7 @@ fun ImportScreen(m: AppModel) {
                         if (paired) "Playlists, favorites, stars and songs, both ways." else "Favorites, stars and playlists, both ways." },
                         Type.t2, if (status.startsWith("Error")) look.p.err else look.muted, Modifier.padding(top = 6.dp), maxLines = 4)
                     if (paired) ToggleRow("Songs too", "The computer's songs are copied here, this phone's songs are sent there. Nothing is deleted.", withSongs) { Td.prefs.pcSongs.value = it }
-                    ToggleRow("By itself, every hour", "On Wi-Fi only, when the battery is not low. Also when the app opens.", !paused) {
+                    ToggleRow("By itself", "Every 15 minutes on Wi-Fi (when the battery is not low), and each time the app opens.", !paused) {
                         Td.prefs.pcPaused.value = !it; com.musicflow.play.online.PcSync.schedule(ctx)
                     }
                 }

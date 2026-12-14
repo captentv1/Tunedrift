@@ -2759,7 +2759,7 @@ async function drawPair(box) {
   if (!box) return;
   let p; try { p = await api("pair"); } catch (e) { box.innerHTML = ""; return; }
   box.innerHTML = `<div class="set"><h3>Sync with your phone</h3>
-    <p>Scan this code once with the phone's camera. Then, each time the phone and this computer are on the same Wi-Fi, your playlists, favorites, ratings and songs are put together on both sides, by themselves (nothing is deleted).</p>
+    <p>Scan this code once with the phone's camera. Then, as soon as the phone and this computer are on the same Wi-Fi, it all syncs by itself, both ways, every 15 minutes and each time you open the app on the phone: playlists, favorites, ratings and songs. A song downloaded on one side shows on the other.</p>
     ${p.on ? `<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><div style="width:190px;background:#fff;border-radius:14px;padding:6px">${p.qr || ""}</div>
       <div style="flex:1;min-width:220px"><p class="muted" style="font-size:13px">${p.qr ? "" : "No QR code here: type this link on the phone, in Import › From your computer. "}<code>${esc(p.link)}</code></p>
       <p class="muted" style="font-size:13px">If Windows asks whether Tunedrift may use the network, allow it on private networks: that is how the phone reaches this computer.</p>
@@ -3162,11 +3162,11 @@ const VIEWS = {
         <h3 style="margin-top:18px">Lyrics synchronization</h3><p>Finds synced lyrics for every song and replaces the old ones. Only lyrics checked to be the right ones are used: same title, same artist, same length, and the lines fit inside the song. Songs without a sure match keep their lyrics.</p>
         <button class="btn primary" id="f-sync">${ico("refresh")} Lyrics synchronization</button><button class="btn hidden" id="f-sync-stop" style="margin-left:8px">Stop</button>
         <p id="f-sync-state" style="margin:10px 0 0"></p><div class="progress-line hidden" id="f-sync-bar"><div style="animation:none;width:0"></div></div></div>
-      ${NATIVE ? "" : `<div class="set"><h3>Listen on your phone</h3><p>${st.lan ? "The player is open to your Wi-Fi. Open the link printed in the server window on your phone (same Wi-Fi) and add it to the home screen. Controls stay on the lock screen and the music keeps playing in the background." : "Start the server with <code>run_lan.bat</code> (or <code>python server/app.py --lan</code>), then open the link it prints on your phone, on the same Wi-Fi."}</p></div>
+      ${NATIVE ? "" : `<div id="pair-set"></div><div class="set"><h3>Open this player in the phone's browser</h3><p class="muted">Not needed with the Tunedrift app on the phone (the sync above does it all). ${st.lan ? "The player is open to your Wi-Fi. Open the link printed in the server window on your phone (same Wi-Fi) and add it to the home screen." : "Start the server with <code>run_lan.bat</code> (or <code>python server/app.py --lan</code>), then open the link it prints on your phone, on the same Wi-Fi."}</p></div>
       <div class="set"><h3>Keyboard</h3><p style="margin:0">Space: play/pause · ←/→: back/forward 5 s · Shift + ←/→: previous/next · L: lyrics · Q: queue · /: search</p></div>`}`;
     foldSections(main);
     $("#dup-find").onclick = () => duplicatesView($("#dup-box"));
-    storageView($("#st-box")); backupView($("#bk-box")); DJ.mount($("#dj-box"));
+    storageView($("#st-box")); backupView($("#bk-box")); DJ.mount($("#dj-box")); drawPair($("#pair-set"));
     const wn = $("#u-new"); if (wn) wn.onclick = () => whatsNew("", false);
     const albShow = st => {
       if (!$("#f-alb")) return;
