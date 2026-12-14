@@ -20,7 +20,7 @@ from pathlib import Path
 
 PAIR_PORT = 5092
 # The only addresses the phone reaches: songs and their covers, the collections, and the sync itself.
-ALLOWED = re.compile(r"^/$|^/api/(tracks|collections|favorites|ratings|playlists(/[\w-]+)?|audio/[\w-]+|cover/[\w-]+|sync/(hello|upload))$")
+ALLOWED = re.compile(r"^/$|^/api/(tracks|collections|favorites|ratings|playlists(/[\w-]+)?|audio/[\w-]+|cover/[\w-]+|sync/(hello|upload)|remote/(pc|phone)(/order)?)$")
 AUDIO_EXT = {".mp3", ".flac", ".m4a", ".mp4", ".opus", ".ogg", ".wav", ".webm", ".aac"}
 FROM_PHONE = "From your phone"
 MAX_SONG = 1024 ** 3  # 1 GB: bigger is not a song
@@ -197,3 +197,36 @@ a{display:block;text-align:center;padding:15px;border-radius:14px;background:lin
 your playlists, favorites and songs are put together on both sides, by themselves.</p>
 <a href="{open}">Open in Tunedrift</a>
 <p>No button? Install Tunedrift 3.1 or newer on the phone, then scan the code again.</p></main></body></html>"""
+
+
+class Remote:
+    """Control the other device, as with Spotify Connect: each side (the player page of this computer, the phone app)
+    tells what it plays every few seconds and picks up the orders the other side left for it (play, pause, next…).
+    Kept in memory only."""
+    SIDES = ("pc", "phone")
+    ACTIONS = {"toggle", "play", "pause", "next", "prev", "seek", "vol", "song"}
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.now = {s: {} for s in self.SIDES}
+        self.seen = {s: 0.0 for s in self.SIDES}
+        self.orders = {s: [] for s in self.SIDES}
+
+    def beat(self, side: str, state: dict) -> dict:
+        import time
+        other = "phone" if side == "pc" else "pc"
+        keep = ("title", "artist", "album", "playing", "pos", "dur", "vol", "list")
+        with self.lock:
+            self.now[side] = {k: state.get(k) for k in keep if k in state}
+            self.seen[side] = time.time()
+            orders, self.orders[side] = self.orders[side], []
+            age = time.time() - self.seen[other] if self.seen[other] else None
+            return {"orders": orders, "other": dict(self.now[other], age=age) if age is not None and age < 20 else None}
+
+    def order(self, side: str, o: dict) -> bool:
+        if side not in self.SIDES or o.get("a") not in self.ACTIONS:
+            return False
+        o = {k: o[k] for k in ("a", "ms", "v", "title", "artist") if k in o}
+        with self.lock:
+            self.orders[side] = (self.orders[side] + [o])[-10:]
+        return True

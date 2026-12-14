@@ -58,6 +58,7 @@
   .nav:hover{background:var(--panel2);color:var(--ink)}
   .nav.active{background:var(--t2);color:var(--ink)}
   .nav.active .i{color:var(--accent)}
+  .nav.live::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);margin-left:auto;box-shadow:0 0 8px var(--accent)}
   .nav-h{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding:16px 12px 6px;opacity:.8}
 
   /* Import tab: downloads, root folder and sources */
@@ -1956,6 +1957,7 @@ function trackMenu(anchor, id, ctx) {
     "-",
   ];
   (t.artists.length ? t.artists : [UNKNOWN_ARTIST]).slice(0, 3).forEach(n => items.push({label: "Go to " + n, icon: "person", run: () => { closeNowAndGo("artist/" + encodeURIComponent(norm(n))); }}));
+  if (RC.other) items.push({label: "Play on your phone", icon: "play", run: () => { sendToPhone({a: "song", title: t.title, artist: (t.artists && t.artists[0]) || t.artist || ""}); toast(`Playing “${t.title}” on your phone`); }});
   if (mfUrl) items.push({label: "Song radio (Spotify mix)", icon: "shuffle", run: () => openRadio([t.title, t.artists[0] || ""].filter(Boolean).join(" "), "track")});
   items.push({label: "Delete from device", icon: "trash", run: () => { closeMenu(); deleteSongs([t.id]); }});
   const fk = folderOf(t); if (fk) items.push({label: "Go to folder", icon: "folder", run: () => { closeNowAndGo("folder/" + encodeURIComponent(fk)); }});
@@ -2754,6 +2756,48 @@ const IMP = {
 // Your phone: the songs downloaded on the phone, played here over the Wi-Fi (the phone app's “Play on your computer”
 // shows the link). They are read from the phone as they play; “Copy to this computer” keeps them for good.
 const PHONE = {d: null};
+// Control the other device (as with Spotify Connect): this page tells the computer's server what it plays every few
+// seconds and does the orders the phone left (play, pause, next, a song…); it sees what the phone plays and sends orders.
+const RC = {other: null, timer: 0};
+async function remoteBeat() {
+  clearTimeout(RC.timer);
+  if (!TOKEN || NATIVE) return;
+  const t = Player.current();
+  let d = null;
+  try { d = await api("remote/pc", {title: t ? t.title : "", artist: t ? t.artist : "", album: t ? t.album : "", playing: !audio.paused,
+    pos: Math.round((audio.currentTime || 0) * 1000), dur: Math.round((audio.duration || 0) * 1000) || 0, vol: Math.round(audio.volume * 100)}); } catch {}
+  if (d) {
+    for (const o of d.orders || []) {
+      if (o.a === "toggle") Player.toggle();
+      else if (o.a === "play") { if (audio.paused) Player.toggle(); }
+      else if (o.a === "pause") { if (!audio.paused) Player.toggle(); }
+      else if (o.a === "next") Player.next();
+      else if (o.a === "prev") Player.prev();
+      else if (o.a === "seek" && isFinite(o.ms)) audio.currentTime = o.ms / 1000;
+      else if (o.a === "vol" && isFinite(o.v)) { audio.volume = Math.max(0, Math.min(1, o.v / 100)); }
+      else if (o.a === "song") { const have = localMatch({title: o.title, uploader: o.artist}); if (have) Player.playList([have.id], 0, false); else toast(`“${o.title}” is not on this computer yet`); }
+    }
+    const was = JSON.stringify(RC.other); RC.other = d.other;
+    if (was !== JSON.stringify(RC.other)) drawRemote();
+  }
+  RC.timer = setTimeout(remoteBeat, document.hidden && audio.paused ? 10000 : 2500);
+}
+function sendToPhone(o) { return api("remote/phone/order", o).then(() => setTimeout(remoteBeat, 400)).catch(e => toast(e.message)); }
+// What the phone plays, with its controls (the Your phone page and the side panel).
+function drawRemote() {
+  const n = $$('#side [data-r="phone"]')[0];
+  if (n) n.classList.toggle("live", !!(RC.other && RC.other.playing));
+  const box = $("#rc-box"); if (!box) return;
+  const o = RC.other;
+  if (!o) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="set"><h3>On your phone now</h3>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${esc(o.title || "Nothing playing")}</b><div class="muted">${esc(o.artist || "")}${o.dur ? " · " + fmt(o.pos / 1000) + " / " + fmt(o.dur / 1000) : ""}</div></div>
+    <div class="actions" style="margin:0"><button class="iconbtn" data-rc="prev" title="Previous">${ico("prev")}</button><button class="iconbtn" data-rc="toggle" title="Play or pause">${ico(o.playing ? "pause" : "play")}</button><button class="iconbtn" data-rc="next" title="Next">${ico("next")}</button></div></div>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">To play one of your songs on the phone: ⋯ on the song › Play on your phone.</p></div>`;
+  box.onclick = e => { const b = e.target.closest("[data-rc]"); if (b) sendToPhone({a: b.dataset.rc}); };
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) remoteBeat(); });
+setTimeout(remoteBeat, 3000);
 // Sync with your phone: the QR code the phone scans once; then both sides are put together by themselves on the same Wi-Fi.
 async function drawPair(box) {
   if (!box) return;
@@ -2783,13 +2827,13 @@ async function phoneView(main) {
     });
     main.innerHTML = `<div class="head"><div class="grow"><div class="sub">Over the Wi-Fi</div><h1>Your phone</h1>
         <div class="sub">${d.connected && !d.error ? plural(tracks.length, "song") + " · " + totalTime(tracks) : "Play here the songs downloaded on your phone"}</div></div></div>
-      ${NATIVE ? "" : `<div id="pair-box"></div>`}
+      ${NATIVE ? "" : `<div id="rc-box"></div><div id="pair-box"></div>`}
       ${d.connected && !d.error ? `<div class="actions" style="flex-wrap:wrap"><button class="btn primary" id="ph-play">${ico("play")} Play</button><button class="btn" id="ph-shuf">${ico("shuffle")} Shuffle</button>
         <button class="btn" id="ph-copy">${ico("download")} Copy to this computer</button><button class="btn" id="ph-off">${ico("close")} Disconnect</button></div><div id="list"></div>`
       : `<p>On the phone, open Tunedrift › <b>Tools</b> › <b>Play on your computer</b>, then paste here the link it shows (the phone and this computer on the same Wi-Fi). Keep that window open on the phone while you listen.</p>
         ${d.error ? `<div class="note">${ico("close")}<span>${esc(d.error)}</span></div>` : ""}
         <div class="addrow"><input class="text" id="ph-addr" placeholder="http://192.168.1.20:…/?t=…" inputmode="url" value="${esc(d.address || "")}"><button class="btn primary" id="ph-go">Connect</button></div>`}`;
-    drawPair($("#pair-box"));
+    drawPair($("#pair-box")); drawRemote();
     if (d.connected && !d.error) {
       const ids = tracks.map(t => t.id);
       $("#ph-play").onclick = () => ids.length ? Player.playList(ids, 0, false) : toast("No song on the phone");
