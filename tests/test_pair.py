@@ -44,3 +44,11 @@ def test_remote_orders_go_to_the_other_side():
     assert got["other"]["title"] == "A" and got["orders"] == []
     assert r.beat("pc", {})["orders"] == [{"a": "next"}] and r.beat("pc", {})["orders"] == []
     assert pair.ALLOWED.match("/api/remote/phone") and pair.ALLOWED.match("/api/remote/pc/order")
+
+
+def test_stream_orders_keep_only_song_addresses():
+    r = pair.Remote()
+    assert not r.order("phone", {"a": "stream", "items": [{"url": "file:///etc/passwd"}]})
+    assert r.order("phone", {"a": "stream", "i": 1, "items": [{"url": "http://192.168.1.5:5092/api/audio/x?t=k", "title": "A", "evil": 1}]})
+    o = r.beat("phone", {})["orders"][0]
+    assert o["i"] == 1 and o["items"][0]["title"] == "A" and "evil" not in o["items"][0]

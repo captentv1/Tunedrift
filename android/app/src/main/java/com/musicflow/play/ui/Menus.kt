@@ -161,8 +161,9 @@ fun Overlays(m: AppModel) {
             }
             MenuItem(Ic.playnext, "Play next") { Td.player.playNext(listOf(live)); m.say("Plays next"); close() }
             if (com.musicflow.play.online.PcRemote.pc.value != null) MenuItem(Ic.play, "Play on your computer") {
-                com.musicflow.play.online.PcRemote.send(org.json.JSONObject().put("a", "song").put("title", live.title).put("artist", live.artist))
-                m.say("Playing “${live.title}” on your computer"); close()
+                // The file stays on the phone: the computer plays it from here (its speakers).
+                val err = com.musicflow.play.online.PcRemote.playOnComputer(listOf(live))
+                m.say(err ?: "Playing “${live.title}” on your computer"); close()
             }
             MenuItem(Ic.queue, "Add to queue") { Td.player.addToQueue(listOf(live)); m.say("Added to the queue"); close() }
             MenuItem(Ic.plus, "Add to a playlist") { close(); m.addTo = listOf(live) }

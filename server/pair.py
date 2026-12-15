@@ -199,12 +199,21 @@ your playlists, favorites and songs are put together on both sides, by themselve
 <p>No button? Install Tunedrift 3.1 or newer on the phone, then scan the code again.</p></main></body></html>"""
 
 
+def _items(items) -> list[dict]:
+    """The songs of a "stream" order (played from the other device as they play): their address and info only."""
+    out = []
+    for x in (items if isinstance(items, list) else [])[:300]:
+        if isinstance(x, dict) and re.match(r"^https?://", str(x.get("url") or "")):
+            out.append({k: str(x.get(k) or "")[:500] for k in ("url", "cover", "title", "artist", "album")} | {"dur": int(x.get("dur") or 0)})
+    return out
+
+
 class Remote:
     """Control the other device, as with Spotify Connect: each side (the player page of this computer, the phone app)
     tells what it plays every few seconds and picks up the orders the other side left for it (play, pause, next…).
     Kept in memory only."""
     SIDES = ("pc", "phone")
-    ACTIONS = {"toggle", "play", "pause", "next", "prev", "seek", "vol", "song"}
+    ACTIONS = {"toggle", "play", "pause", "next", "prev", "seek", "vol", "song", "stream"}
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -226,7 +235,10 @@ class Remote:
     def order(self, side: str, o: dict) -> bool:
         if side not in self.SIDES or o.get("a") not in self.ACTIONS:
             return False
-        o = {k: o[k] for k in ("a", "ms", "v", "title", "artist") if k in o}
+        o = {k: o[k] for k in ("a", "ms", "v", "i", "title", "artist") if k in o} | (
+            {"items": _items(o.get("items"))} if o.get("a") == "stream" else {})
+        if o.get("a") == "stream" and not o["items"]:
+            return False
         with self.lock:
             self.orders[side] = (self.orders[side] + [o])[-10:]
         return True

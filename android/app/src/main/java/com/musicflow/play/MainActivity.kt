@@ -401,7 +401,7 @@ class MainActivity : ComponentActivity() {
             try { com.musicflow.play.online.DailyMix.refresh() } catch (e: Exception) { }
             // Phone ↔ computer (favorites, stars, playlists), when a computer is linked and on: once an hour at most.
             com.musicflow.play.online.PcSync.schedule(applicationContext)
-            launch { Td.player.state.collect { if (it.playing) com.musicflow.play.online.PcRemote.start() } }
+            launch { Td.player.state.collect { if (it.playing) { com.musicflow.play.online.PcRemote.streaming = false; com.musicflow.play.online.PcRemote.start() } } }
             if (Td.prefs.pcLink.value.isNotBlank() && !Td.prefs.pcPaused.value && System.currentTimeMillis() - Td.prefs.pcSynced.value > 5 * 60_000L)
                 try { com.musicflow.play.online.PcLink.syncAll() } catch (e: Exception) { }
         }
