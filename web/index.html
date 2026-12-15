@@ -731,9 +731,10 @@ async function api(path, body, method) {
 const isOnl = id => String(id || "").startsWith("o_");
 const audioUrl = id => { const o = isOnl(id) && (L.tracks.get(id) || {}).online;
   if (o && o.phone) return `/api/phone/audio/${encodeURIComponent(o.phone)}?t=${encodeURIComponent(TOKEN)}`;
+  if (o && o.stream) return `/api/remote/stream?t=${encodeURIComponent(TOKEN)}&u=${encodeURIComponent(o.stream)}`;
   return o ? `/api/online/stream?t=${encodeURIComponent(TOKEN)}&` + new URLSearchParams(/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//.test(o.url || "") ? {url: o.url} : {title: o.title || "", artist: o.uploader || "", duration: o.duration || ""})
     : `/api/audio/${id}?t=${encodeURIComponent(TOKEN)}`; };
-const coverUrl = id => isOnl(id) ? (o => o.phone ? `/api/phone/cover/${encodeURIComponent(o.phone)}?t=${encodeURIComponent(TOKEN)}` : o.thumbnail || "")((L.tracks.get(id) || {}).online || {}) : `/api/cover/${id}?t=${encodeURIComponent(TOKEN)}&v=${(L.tracks.get(id) || {}).mtime || 0}`;
+const coverUrl = id => isOnl(id) ? (o => o.phone ? `/api/phone/cover/${encodeURIComponent(o.phone)}?t=${encodeURIComponent(TOKEN)}` : o.streamCover ? `/api/remote/stream?t=${encodeURIComponent(TOKEN)}&u=${encodeURIComponent(o.streamCover)}` : o.thumbnail || "")((L.tracks.get(id) || {}).online || {}) : `/api/cover/${id}?t=${encodeURIComponent(TOKEN)}&v=${(L.tracks.get(id) || {}).mtime || 0}`;
 // DJ mixer (Settings): two decks, crossfader, tempo, cue, saved mixes
 const DJ = {
   d: [0, 1].map(() => ({a: new Audio(), id: "", vol: 1, cue: 0})), xf: 0.5,
@@ -1072,7 +1073,7 @@ const Player = {
     clearTimeout(this.watchdog);
     // Some Android WebViews never start a streamed M4A/FLAC/OGG file: if nothing is playable after a few
     // seconds, read the whole file and play it from memory instead (what MusicFlow does on Android).
-    if (autoplay && t.online) toast(t.online.phone ? `Loading “${t.title}” from the phone…` : `Loading “${t.title}” online…`);
+    if (autoplay && t.online) toast((t.online.phone || t.online.stream) ? `Loading “${t.title}” from the phone…` : `Loading “${t.title}” online…`);
     if (autoplay && !t.online) { const id = t.id; this.watchdog = setTimeout(() => { if (this.currentId() === id && audio.readyState < 3 && !audio.error) this.playFromMemory(id, "stalled"); }, 5000); }
     if (autoplay) audio.play().catch(err => { if (err.name !== "AbortError") toast("Tap play to start"); });
     if (autoplay) store.set("recent", [t.id, ...store.get("recent", []).filter(x => x !== t.id)].slice(0, 40));
@@ -1206,7 +1207,7 @@ function countPlay() {
 audio.addEventListener("error", () => {
   if (!audio.getAttribute("src")) return;
   const t = Player.current();
-  if (t && t.online) { toast(t.online.phone ? `“${t.title}” can't be read from the phone. Is its “Play on your computer” window still open?` : `“${t.title}” can't be played online right now. Download it instead.`); return; }
+  if (t && t.online) { toast((t.online.phone || t.online.stream) ? `“${t.title}” can't be read from the phone. Is its “Play on your computer” window still open?` : `“${t.title}” can't be played online right now. Download it instead.`); return; }
   if (t && !audio.src.startsWith("blob:") && Player.blobTried !== t.id) {
     console.log("MFP_ERROR", t.format, t.title, audio.error ? audio.error.code + " " + (audio.error.message || "") : "", "→ trying from memory");
     Player.playFromMemory(t.id, "error"); return;
@@ -1510,7 +1511,7 @@ async function loadLyrics(t) {
   Ly.id = t ? t.id : null; Ly.lines = []; Ly.cur = -1; Ly.data = null;
   box.className = ""; box.innerHTML = `<div class="note">Loading lyrics…</div>`;
   if (!t) { box.innerHTML = `<div class="note">Nothing playing</div>`; return; }
-  if (t.online) { box.innerHTML = `<div class="note">${t.online.phone ? "Playing from your phone. Copy the song to this computer to get its lyrics." : "Playing online. Download the song to get its lyrics."}</div>`; return; }
+  if (t.online) { box.innerHTML = `<div class="note">${(t.online.phone || t.online.stream) ? "Playing from your phone. Copy the song to this computer to get its lyrics." : "Playing online. Download the song to get its lyrics."}</div>`; return; }
   try {
     const d = await api("lyrics/" + t.id);
     if (Ly.id !== t.id) return;
@@ -1942,7 +1943,7 @@ async function songDetails(id) {
 }
 function trackMenu(anchor, id, ctx) {
   const t = L.tracks.get(id); if (!t) return;
-  if (t.online && t.online.phone) return menu(anchor, [{label: "Play next", icon: "playnext", run: () => Player.playNext([id])},
+  if (t.online && (t.online.phone || t.online.stream)) return menu(anchor, [{label: "Play next", icon: "playnext", run: () => Player.playNext([id])},
     {label: "Add to queue", icon: "queue", run: () => Player.addToQueue([id])}, {label: "Go to your phone's songs", icon: "library", run: () => closeNowAndGo("phone")}]);
   const items = [
     {label: "Play next", icon: "playnext", run: () => Player.playNext([id])},
@@ -1957,7 +1958,7 @@ function trackMenu(anchor, id, ctx) {
     "-",
   ];
   (t.artists.length ? t.artists : [UNKNOWN_ARTIST]).slice(0, 3).forEach(n => items.push({label: "Go to " + n, icon: "person", run: () => { closeNowAndGo("artist/" + encodeURIComponent(norm(n))); }}));
-  if (RC.other) items.push({label: "Play on your phone", icon: "play", run: () => { sendToPhone({a: "song", title: t.title, artist: (t.artists && t.artists[0]) || t.artist || ""}); toast(`Playing “${t.title}” on your phone`); }});
+  if (RC.other && !t.online) items.push({label: "Play on your phone", icon: "play", run: () => playOnPhone([t.id])});
   if (mfUrl) items.push({label: "Song radio (Spotify mix)", icon: "shuffle", run: () => openRadio([t.title, t.artists[0] || ""].filter(Boolean).join(" "), "track")});
   items.push({label: "Delete from device", icon: "trash", run: () => { closeMenu(); deleteSongs([t.id]); }});
   const fk = folderOf(t); if (fk) items.push({label: "Go to folder", icon: "folder", run: () => { closeNowAndGo("folder/" + encodeURIComponent(fk)); }});
@@ -2775,12 +2776,45 @@ async function remoteBeat() {
       else if (o.a === "prev") Player.prev();
       else if (o.a === "seek" && isFinite(o.ms)) audio.currentTime = o.ms / 1000;
       else if (o.a === "vol" && isFinite(o.v)) { audio.volume = Math.max(0, Math.min(1, o.v / 100)); }
+      else if (o.a === "stream") playFromPhone(o.items || [], o.i || 0, o.ms || 0);
       else if (o.a === "song") { const have = localMatch({title: o.title, uploader: o.artist}); if (have) Player.playList([have.id], 0, false); else toast(`“${o.title}” is not on this computer yet`); }
     }
     const was = JSON.stringify(RC.other); RC.other = d.other;
     if (was !== JSON.stringify(RC.other)) drawRemote();
   }
   RC.timer = setTimeout(remoteBeat, document.hidden && audio.paused ? 10000 : 2500);
+}
+// Songs of the phone played on this computer's speakers: read from the phone as they play (nothing is copied).
+function playFromPhone(items, i, ms) {
+  const ids = items.map(x => {
+    const id = "o_st_" + Math.abs([...x.url.replace(/\?.*/, "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)).toString(36);
+    L.tracks.set(id, {id, title: x.title || "", artist: x.artist || "", artists: [x.artist || ""], album: x.album || "", cover: !!x.cover,
+      length_s: (x.dur || 0) / 1000, format: "", mtime: 0, online: {stream: x.url, streamCover: x.cover, phone: ""}});
+    return id;
+  });
+  if (!ids.length) return;
+  Player.playList(ids, Math.min(Math.max(0, i), ids.length - 1), false);
+  if (ms > 0) audio.addEventListener("loadedmetadata", () => { audio.currentTime = ms / 1000; }, {once: true});
+  toast("Playing from your phone");
+}
+// Songs of this computer played on the phone's speakers, read from here as they play (the sync's own address).
+async function playOnPhone(ids, i = 0, ms = 0) {
+  let p; try { p = await api("pair"); } catch (e) { toast(e.message); return; }
+  if (!p.on || !p.link) { toast("Turn on the sync with your phone first (Settings)."); return; }
+  const base = p.link.replace(/\/\?t=.*$/, ""), key = p.link.replace(/^.*\?t=/, "");
+  const items = ids.map(id => L.tracks.get(id)).filter(t => t && !t.online).slice(0, 300).map(t => ({url: `${base}/api/audio/${t.id}?t=${key}`,
+    cover: t.cover ? `${base}/api/cover/${t.id}?t=${key}` : "", title: t.title, artist: t.artist || "", album: t.album || "", dur: Math.round((t.length_s || 0) * 1000)}));
+  if (!items.length) { toast("Only songs of this computer can play on the phone."); return; }
+  await sendToPhone({a: "stream", items, i, ms});
+  toast("Playing on your phone");
+}
+// What plays here goes on on the phone, at the same place.
+function moveToPhone() {
+  const id = Player.currentId(); if (!id) { toast("Nothing playing"); return; }
+  const ids = Player.queue.slice(Player.i).filter(x => !String(x).startsWith("o_"));
+  const ms = Math.round((audio.currentTime || 0) * 1000);
+  if (!audio.paused) Player.toggle();
+  playOnPhone(ids.length ? ids : [id], 0, ms);
 }
 function sendToPhone(o) { return api("remote/phone/order", o).then(() => setTimeout(remoteBeat, 400)).catch(e => toast(e.message)); }
 // What the phone plays, with its controls (the Your phone page and the side panel).
@@ -2792,9 +2826,10 @@ function drawRemote() {
   if (!o) { box.innerHTML = ""; return; }
   box.innerHTML = `<div class="set"><h3>On your phone now</h3>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${esc(o.title || "Nothing playing")}</b><div class="muted">${esc(o.artist || "")}${o.dur ? " · " + fmt(o.pos / 1000) + " / " + fmt(o.dur / 1000) : ""}</div></div>
-    <div class="actions" style="margin:0"><button class="iconbtn" data-rc="prev" title="Previous">${ico("prev")}</button><button class="iconbtn" data-rc="toggle" title="Play or pause">${ico(o.playing ? "pause" : "play")}</button><button class="iconbtn" data-rc="next" title="Next">${ico("next")}</button></div></div>
-    <p class="muted" style="font-size:13px;margin:8px 0 0">To play one of your songs on the phone: ⋯ on the song › Play on your phone.</p></div>`;
-  box.onclick = e => { const b = e.target.closest("[data-rc]"); if (b) sendToPhone({a: b.dataset.rc}); };
+    <div class="actions" style="margin:0"><button class="iconbtn" data-rc="prev" title="Previous">${ico("prev")}</button><button class="iconbtn" data-rc="toggle" title="Play or pause">${ico(o.playing ? "pause" : "play")}</button><button class="iconbtn" data-rc="next" title="Next">${ico("next")}</button>
+      <button class="btn" id="rc-move" title="What plays here goes on on the phone">${ico("play")} Play here on the phone</button></div></div>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Songs play from where they are: nothing is copied. One song of this computer on the phone: ⋯ on the song › Play on your phone.</p></div>`;
+  box.onclick = e => { if (e.target.closest("#rc-move")) return moveToPhone(); const b = e.target.closest("[data-rc]"); if (b) sendToPhone({a: b.dataset.rc}); };
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) remoteBeat(); });
 setTimeout(remoteBeat, 3000);

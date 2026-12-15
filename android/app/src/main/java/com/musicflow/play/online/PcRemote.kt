@@ -22,6 +22,8 @@ object PcRemote {
     val pc = MutableStateFlow<JSONObject?>(null)
     /** The app is on the screen. */
     @Volatile var visible = false
+    /** The computer plays songs of this phone (see [playOnComputer]): the small server stays on. */
+    @Volatile var streaming = false
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
@@ -36,7 +38,8 @@ object PcRemote {
             var misses = 0
             while (isActive) {
                 val playing = Td.player.state.value.playing
-                if (!visible && !playing) break
+                // Also while the computer plays songs of this phone (they are read from here).
+                if (!visible && !playing && !streaming) break
                 val ok = try { beat(); true } catch (e: Exception) { false }
                 misses = if (ok) 0 else misses + 1
                 if (!ok) pc.value = null
@@ -75,7 +78,50 @@ object PcRemote {
             "seek" -> p.seekTo(o.optLong("ms"))
             "vol" -> am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (o.optInt("v") * max / 100).coerceIn(0, max), 0)
             "song" -> PcLink.find(o.optString("title"), o.optString("artist"))?.let { p.play(listOf(it)) }
+            // Songs of the computer on this phone's speakers, read from the computer as they play (nothing copied).
+            "stream" -> {
+                val a = o.optJSONArray("items") ?: return
+                val songs = (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("url").startsWith("http") }.map { x ->
+                    RemoteTrack(x.optString("title"), x.optString("artist"), x.optString("album"), (x.optLong("dur") / 1000).toInt(),
+                        x.optString("cover"), "pc:" + x.optString("url").substringAfterLast('/').substringBefore('?'), x.optString("url"),
+                        "mp3").asSong()
+                }
+                if (songs.isEmpty()) return
+                p.play(songs, o.optInt("i").coerceIn(0, songs.size - 1))
+                val ms = o.optLong("ms")
+                if (ms > 0) scope.launch { delay(1200); kotlinx.coroutines.withContext(Dispatchers.Main) { p.seekTo(ms) } }
+            }
         }
+    }
+
+    /**
+     * The sound on the computer, the files staying on the phone: [songs] (from [start], at [atMs]) play on the
+     * computer's speakers, read from the phone over the Wi-Fi as they play (the same small server as Cast and
+     * "send to a friend"). The phone pauses and stays the remote (Home card). Returns an error to show, or null.
+     */
+    fun playOnComputer(songs: List<com.musicflow.play.data.Song>, start: Int = 0, atMs: Long = 0L): String? {
+        if (link() == null) return "Pair the computer first: scan its QR code (Tunedrift on the computer › Settings)."
+        if (pc.value == null) return "The computer does not answer: is Tunedrift open on it, on the same Wi-Fi?"
+        val local = songs.filter { it.path.isNotEmpty() && !Remote.isRemote(it.uri) }.take(300)
+        val first = songs.getOrNull(start)?.let { local.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        if (local.isEmpty()) return "Only songs on the phone can play on the computer."
+        try { FriendLink.start(Td.app, "Computer", local) } catch (e: Exception) { return e.message }
+        val items = org.json.JSONArray()
+        for (s in local) items.put(JSONObject().put("url", FriendLink.urlOf(s.uri)).put("cover", FriendLink.coverOf(s.uri).orEmpty())
+            .put("title", s.title).put("artist", s.artist).put("album", s.album).put("dur", s.durationMs))
+        Td.player.pause()
+        streaming = true
+        send(JSONObject().put("a", "stream").put("items", items).put("i", first).put("ms", atMs))
+        return null
+    }
+
+    /** What plays on the phone now goes on to play on the computer, at the same place. */
+    fun moveToComputer(): String? {
+        val ps = Td.player.state.value
+        val lib = Td.repo.library.value
+        val songs = ps.queue.mapNotNull { lib.byUri[it] }
+        val cur = lib.byUri[ps.uri] ?: return "Play a song of the phone first."
+        return playOnComputer(songs, songs.indexOf(cur).coerceAtLeast(0), Td.player.position)
     }
 
     /** An order for the computer (play, pause, next, previous, seek, vol, or a song by title and artist). */

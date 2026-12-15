@@ -890,10 +890,24 @@ def api_phone():
 
 
 def _phone_proxy(kind: str, tid: str):
-    from flask import Response
     if not PHONE["base"] or not re.fullmatch(r"[\w-]{1,40}", tid or ""):
         return _err("The phone is not connected.", 404)
-    url = f"{PHONE['base']}/api/{kind}/{tid}?t={urllib.parse.quote(PHONE['token'])}"
+    return proxy(f"{PHONE['base']}/api/{kind}/{tid}?t={urllib.parse.quote(PHONE['token'])}", kind)
+
+
+@bp.route("/api/remote/stream")
+def api_remote_stream():
+    """A song (or its cover) of the phone played on this computer's speakers, read from the phone as it plays:
+    only a song or cover address of a device of the local network."""
+    url = request.args.get("u", "")
+    m = re.fullmatch(r"(https?://[^/?#]+)/api/(audio|cover)/[\w-]{1,40}\?t=[\w%.~-]{1,80}", url)
+    if not m or not _local_base(m.group(1)):
+        return _err("Not a song of your phone.", 400)
+    return proxy(url, m.group(2))
+
+
+def proxy(url: str, kind: str):
+    from flask import Response
     headers = {"User-Agent": "Tunedrift"}
     if request.headers.get("Range"):
         headers["Range"] = request.headers["Range"]

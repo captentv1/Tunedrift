@@ -274,6 +274,8 @@ private fun PcNowCard() {
             IconBtn(Ic.prev, { send("prev") })
             IconBtn(if (pc.optBoolean("playing")) Ic.pause else Ic.play, { send("toggle") })
             IconBtn(Ic.next, { send("next") })
+            // What plays on the phone goes on on the computer's speakers.
+            if (com.musicflow.play.Td.player.state.value.playing) IconBtn(Ic.cast, { com.musicflow.play.online.PcRemote.moveToComputer() })
             Spacer(Modifier.weight(1f))
             Txt("Volume $vol%", Type.t2, look.muted)
             Btn("−", { com.musicflow.play.online.PcRemote.send(org.json.JSONObject().put("a", "vol").put("v", (vol - 10).coerceAtLeast(0))) })

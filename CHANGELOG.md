@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.5.0.0 — 2026-12 (Android et Windows)
+
+- **Le son sur l'autre appareil, sans rien copier (comme Spotify)** : un MP3 qui est sur le téléphone peut se jouer
+  sur les haut-parleurs du PC, et un morceau du PC sur le téléphone. Le fichier reste où il est, il est lu à
+  travers le Wi-Fi pendant qu'il joue.
+  - **Téléphone → PC** : dans le lecteur, ⋮ › **Play on your computer** (la musique continue sur le PC, au même
+    endroit, avec la suite de la file), ou ⋯ sur un morceau › **Play on your computer**. Le bouton Cast de la carte
+    « On your computer » de l'accueil fait pareil.
+  - **PC → téléphone** : page **Your phone** › **Play here on the phone** (la musique continue sur le téléphone, au
+    même endroit), ou ⋯ sur un morceau › **Play on your phone**.
+  - Le téléphone reste la télécommande, et le PC aussi.
+- Il faut que les deux soient appairés (QR code) et sur le même Wi-Fi.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.4.0.0 — 2026-12 (Android et Windows)
 
 - **Synchro téléphone ↔ PC automatique, sans rien lancer à la main** : plus besoin de `run_lan.bat`. L'appli Windows
