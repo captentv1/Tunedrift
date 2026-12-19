@@ -43,8 +43,10 @@ class KaraokeSwap(private val player: ExoPlayer, private val scope: CoroutineSco
         if (had == want) return
         val i = player.currentMediaItemIndex
         val at = player.currentPosition
-        // A new tag makes the player open the song again (through resolve), the rest of the queue is untouched.
-        player.replaceMediaItem(i, item.buildUpon().setTag(System.nanoTime()).build())
+        // A new cache key makes the player open the song again (through resolve), the rest of the queue is untouched.
+        // A new tag alone was not enough: the player then only updated the song's info in place and went on reading
+        // the same file, so the voice was never removed (3.5.1.0).
+        player.replaceMediaItem(i, item.buildUpon().setCustomCacheKey("karaoke-" + System.nanoTime()).setTag(System.nanoTime()).build())
         player.seekTo(i, at)
     }
 

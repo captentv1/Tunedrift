@@ -68,6 +68,10 @@ object Beta {
     fun news(ctx: Context): String = try {
         val all = ctx.assets.open("CHANGELOG.md").bufferedReader().readText()
         val part = all.substringAfter("\n## ").substringBefore("\n## ")
-        if (!part.startsWith(BuildConfig.VERSION_NAME)) "" else part.lines().drop(1).joinToString("\n").replace("**", "").trim()
+        if (!part.startsWith(BuildConfig.VERSION_NAME)) "" else plain(part.lines().drop(1).joinToString("\n"))
     } catch (e: Exception) { "" }
+
+    /** The changelog's text without its marks: no "**" or "`", and "•" for the points of a list. */
+    fun plain(md: String): String = md.replace("**", "").replace("`", "").lines()
+        .joinToString("\n") { l -> Regex("""^(\s*)- """).replace(l) { it.groupValues[1] + "• " } }.trim()
 }

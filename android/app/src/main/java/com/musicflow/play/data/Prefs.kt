@@ -173,6 +173,8 @@ class Prefs(ctx: Context) {
     val dlSubfolders = Pref("dl_subfolders", true)
     /** An imported playlist is also written as a .m3u8 file (Samsung Music and other players see it). */
     val dlM3u = Pref("dl_m3u", true)
+    /** The last searches (newest first, one per line): shown under the search bar, each can be removed. */
+    val searchHistory = Pref("search_history", "")
     /** "artist-title", "title-artist" or "title". */
     val dlNaming = Pref("dl_naming", "artist-title")
     /** Downloads wait for Wi-Fi (no mobile data). */
