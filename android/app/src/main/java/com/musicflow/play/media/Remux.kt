@@ -222,8 +222,10 @@ object Remux {
         val hasAlbum = tag.getFirst(FieldKey.ALBUM).isNotBlank()
         val hasCover = tag.firstArtwork != null
         if (hasAlbum && hasCover) false else {
-            val artist = tag.getFirst(FieldKey.ARTIST).ifBlank { fileName.substringBefore(" - ", "").trim() }
-            val title = tag.getFirst(FieldKey.TITLE).ifBlank { fileName.substringAfter(" - ").trim() }
+            val named = if (" - " in fileName) com.musicflow.play.data.Library.fromFileName(fileName, com.musicflow.play.Td.prefs.dlNaming.value == "title-artist")
+                else "" to fileName.trim()
+            val artist = tag.getFirst(FieldKey.ARTIST).ifBlank { named.first }
+            val title = tag.getFirst(FieldKey.TITLE).ifBlank { named.second }
             val sec = (af.audioHeader?.trackLength ?: 0)
             val hit = com.musicflow.play.online.Deezer.searchTracks(title, artist, sec).firstOrNull { it.sure }
                 ?.let { com.musicflow.play.online.Deezer.full(it) }

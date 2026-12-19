@@ -326,6 +326,16 @@ class Library(val songs: List<Song>) {
             return prev[b.length] <= limit
         }
 
+        /**
+         * Artist and title of a file without tags, from its name: "Artist - Title", or "Title - Artist" when the
+         * downloads are named that way (Settings → Downloads → File names), else "Back In Black - ACDC" showed
+         * "ACDC" as the title and "Back In Black" as the artist.
+         */
+        fun fromFileName(base: String, titleFirst: Boolean): Pair<String, String> {
+            val a = base.substringBefore(" - ").trim(); val b = base.substringAfter(" - ").trim()
+            return if (titleFirst) b to a else a to b
+        }
+
         /** Folded names already computed: the sorts ask for the same names thousands of times. */
         private val folded = java.util.concurrent.ConcurrentHashMap<String, String>()
 

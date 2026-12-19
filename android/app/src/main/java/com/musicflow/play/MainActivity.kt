@@ -322,7 +322,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             Td.player.connect()
             val lib = Td.repo.library.value
-            val s = lib.byUri[uri.toString()]
+            // A file manager gives its own address for a song: the song of the library with the same file name and
+            // size is played instead, with its own title, artist, album, cover and heart.
+            val s = lib.byUri[uri.toString()] ?: withContext(Dispatchers.IO) { sameFile(uri, lib.songs) }
             if (s != null) Td.player.play(listOf(s), 0)
             else {
                 val (title, artist, album) = withContext(Dispatchers.IO) { fileInfo(uri) }
@@ -331,6 +333,21 @@ class MainActivity : ComponentActivity() {
             m.nowOpen = true
         }
     }
+
+    private fun sameFile(uri: Uri, songs: List<com.musicflow.play.data.Song>): com.musicflow.play.data.Song? = try {
+        var name = ""; var size = -1L
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) { name = c.getString(0).orEmpty(); if (!c.isNull(1)) size = c.getLong(1) }
+        }
+        val path = if (uri.scheme == "file") uri.path.orEmpty() else ""
+        when {
+            path.isNotEmpty() -> songs.firstOrNull { it.path == path }
+            name.isEmpty() -> null
+            else -> songs.filter { it.path.substringAfterLast('/') == name }.let { same ->
+                same.firstOrNull { size > 0 && it.size == size } ?: same.singleOrNull()
+            }
+        }
+    } catch (e: Exception) { null }
 
     /** Title, artist and album of a file opened from another app: its tags, else its name ("Artist - Title.m4a").
      *  Without this a file from the Files app showed only a number (its id in Android's media index) and no artist. */
@@ -354,7 +371,10 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) { }
         val base = name.substringBeforeLast('.').trim()
         if (title.isEmpty() && base.isNotEmpty()) {
-            if (artist.isEmpty() && base.contains(" - ")) { artist = base.substringBefore(" - ").trim(); title = base.substringAfter(" - ").trim() }
+            if (artist.isEmpty() && base.contains(" - ")) {
+                val (a, t) = com.musicflow.play.data.Library.fromFileName(base, Td.prefs.dlNaming.value == "title-artist")
+                artist = a; title = t
+            }
             else title = base
         }
         if (artist == "<unknown>") artist = ""
