@@ -1,11 +1,16 @@
 # Changelog
 
-## À FUSIONNER (voix et « What's new ») — 2026-12 (Android)
+## À FUSIONNER (voix, recherche et « What's new ») — 2026-12 (Android)
 
 - **Karaoké IA : la voix est vraiment retirée** : l'appli disait « the voice is removed » mais le lecteur continuait
   à lire le morceau d'origine, avec la voix. Maintenant, dès que la version sans voix est prête, le lecteur la prend
   (au même endroit du morceau). Préparer un morceau prend environ une minute la première fois, ensuite c'est
   immédiat, et les deux morceaux suivants se préparent pendant que tu écoutes.
+- **Historique des recherches** : sous la barre de recherche, tes dernières recherches s'affichent. Un appui
+  relance la recherche, la croix ✕ en supprime une, et **Clear all** les supprime toutes.
+- **Chercher dans les playlists** : la recherche trouve aussi tes playlists par leur nom. Dans l'onglet Playlists,
+  une barre **Search in your playlists** les filtre, et dans une playlist (ou un album, un artiste), une barre
+  **Search in this list** retrouve un morceau par son titre, son artiste ou son album.
 - **« What's new » plus lisible** : dans Réglages › About, les nouveautés s'affichaient avec des étoiles `**` et des
   tirets. Maintenant le texte est propre, avec des points • pour les listes.
 

@@ -63,6 +63,12 @@ fun PlaylistsScreen(m: AppModel) {
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     val webFavs by Td.repo.webFavorites.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    // Search in the playlists, by their name.
+    var find by remember { mutableStateOf("") }
+    val shownLists = remember(lists, find) {
+        val f = com.musicflow.play.data.Library.fold(find.trim())
+        if (f.isEmpty()) lists else lists.filter { com.musicflow.play.data.Library.fold(it.name).contains(f) }
+    }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = contentPadding(),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -92,10 +98,12 @@ fun PlaylistsScreen(m: AppModel) {
                     }
                 }
                 Section("Your playlists")
+                if (lists.size >= 4) Field(find, { find = it }, "Search in your playlists", Modifier.padding(bottom = 4.dp), icon = Ic.search)
+                if (find.isNotBlank() && shownLists.isEmpty()) Txt("No playlist named “${find.trim()}”", Type.t2, LocalTd.current.muted, Modifier.padding(start = 4.dp))
             }
         }
         if (lists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Ic.list, "No playlist yet. Create one and add songs from their menu (⋮), or make a smart playlist that fills itself with rules.") }
-        items(lists, key = { it.id }) { p ->
+        items(shownLists, key = { it.id }) { p ->
             // An imported playlist: the source's cover, every song counted, the ones not on the phone play online.
             val web = p.dynamic && Online.supported
             val all = if (web) p.entries.map { it.song } else p.songs
@@ -130,10 +138,26 @@ fun SearchScreen(m: AppModel) {
         webArtists = try { com.musicflow.play.online.Deezer.searchArtists(debounced.trim()).take(10) } catch (e: Exception) { emptyList() }
     }
     val artists = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.artists.filter { com.musicflow.play.data.Library.fold(it.name).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
+    val allLists by Td.repo.playlists.collectAsStateWithLifecycle()
+    val foundLists = remember(allLists, debounced) {
+        val f = com.musicflow.play.data.Library.fold(debounced.trim())
+        if (f.isEmpty()) emptyList() else allLists.filter { com.musicflow.play.data.Library.fold(it.name).contains(f) }.take(12)
+    }
+    // The last searches: kept a moment after typing stops (or at once with Enter), newest first, 20 at most.
+    val historyText by Td.prefs.searchHistory.state.collectAsStateWithLifecycle()
+    val history = remember(historyText) { historyText.lines().filter { it.isNotBlank() } }
+    fun keep(text: String) {
+        val t = text.trim()
+        if (t.length < 2) return
+        Td.prefs.searchHistory.value = (listOf(t) + history.filter { !it.equals(t, ignoreCase = true) }).take(20).joinToString("\n")
+    }
+    fun forget(text: String) { Td.prefs.searchHistory.value = history.filter { it != text }.joinToString("\n") }
+    LaunchedEffect(debounced) { if (debounced.trim().length >= 2) { delay(2500); keep(debounced) } }
     val albums = remember(lib, debounced) { if (debounced.isBlank()) emptyList() else lib.albums.filter { com.musicflow.play.data.Library.fold(it.title + " " + it.artist).contains(com.musicflow.play.data.Library.fold(debounced.trim())) }.take(12) }
     var onlineJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun searchOnline(text: String = q) {
         if (!Online.supported || text.isBlank()) return
+        keep(text)
         onlineJob?.cancel()
         onlineBusy = true; onlineError = ""
         onlineJob = scope.launch {
@@ -159,8 +183,36 @@ fun SearchScreen(m: AppModel) {
             Spacer(Modifier.height(14.dp))
         }
         if (debounced.isBlank()) {
-            item { Empty(Ic.search, "Type a title, an artist or an album. Accents don't matter.") }
+            if (history.isEmpty()) item { Empty(Ic.search, "Type a title, an artist, an album or a playlist. Accents don't matter.") }
+            else {
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Section("Recent searches", Modifier.weight(1f))
+                        Btn("Clear all", { m.confirm = com.musicflow.play.ui.Confirm("Clear the search history?", "Your recent searches are removed from the phone.", "Clear", true) { Td.prefs.searchHistory.value = "" } }, kind = BtnKind.Ghost)
+                    }
+                }
+                items(history, key = { "h:$it" }) { h ->
+                    Row(Modifier.fillMaxWidth().press({ q = h }).padding(vertical = 4.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        com.musicflow.play.ui.Ico(Ic.search, look.muted, 18.dp)
+                        Txt(h, Type.body, look.ink, Modifier.weight(1f))
+                        IconBtn(Ic.close, { forget(h) }, size = 36.dp, plain = true, tint = look.muted)
+                    }
+                }
+            }
             return@LazyColumn
+        }
+        if (foundLists.isNotEmpty()) {
+            item { Section("Playlists") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(foundLists, key = { "p:" + it.id }) { p ->
+                        val web = p.dynamic && Online.supported
+                        val all = if (web) p.entries.map { it.song } else p.songs
+                        Card(p.name, plural(all.size, "song"), p.songs.firstOrNull(), { keep(debounced); m.go(Route.Playlist(p.id)) }, { Td.player.play(all) },
+                            icon = if (p.isSmart) Ic.star else Ic.list, width = 130.dp, mosaic = if (p.singleCover(web)) emptyList() else p.songs.distinctBy { it.albumKey }.take(4), url = p.shownCover(web))
+                    }
+                }
+            }
         }
         if (artists.isNotEmpty()) {
             item { Section("Artists") }
