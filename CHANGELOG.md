@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.0.2 — 2026-12 (Android)
+
+- **« What's new » plus lisible** : dans Réglages › About, les nouveautés s'affichaient avec des étoiles `**` et des
+  tirets. Maintenant le texte est propre, avec des points • pour les listes.
+- Contient aussi les corrections de la 3.5.0.1 (titre et artiste à l'endroit, karaoké qui lit mieux les morceaux).
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.5.0.1 — 2026-12 (Android)
 
 - **Titre et artiste remis à l'endroit** : un morceau ouvert depuis l'appli Fichiers (par exemple
