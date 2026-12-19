@@ -202,13 +202,14 @@ object Importer {
             source.startsWith("spotify:account:") -> SpotifyAccount.preview(parts.getOrElse(2) { "" })
             source.startsWith("spotify:") && parts.size >= 3 -> withContext(Dispatchers.IO) { spotifyAny("https://open.spotify.com/${parts[1]}/${parts[2]}") }
             source.startsWith("deezer:") && parts.size >= 3 -> withContext(Dispatchers.IO) { deezer("https://www.deezer.com/${parts[1]}/${parts[2]}") }
+            source.startsWith("youtube:account:") -> YouTubeAccount.preview(parts.getOrElse(2) { "" })
             source.startsWith("youtube:") -> withContext(Dispatchers.IO) { youtube("https://www.youtube.com/playlist?list=" + source.removePrefix("youtube:")) }
             source.startsWith("apple:") -> withContext(Dispatchers.IO) { apple(source.removePrefix("apple:")) }
             source.startsWith("soundcloud:") -> withContext(Dispatchers.IO) { soundcloud(source.removePrefix("soundcloud:")) }
             source.startsWith("mix:deezer:") -> mix(parts.getOrElse(2) { "0" }.toLongOrNull() ?: 0L, "", "")
             source.startsWith("radio:deezer:") -> deezerRadio(parts.getOrElse(2) { "0" }.toLongOrNull() ?: 0L, "", "")
             else -> throw Exception("This playlist can't be synced.")
-        }.let { p -> if (source.startsWith("spotify:account:")) p else p.copy(source = source) }
+        }.let { p -> if (source.startsWith("spotify:account:") || source.startsWith("youtube:account:")) p else p.copy(source = source) }
     }
 
     /**

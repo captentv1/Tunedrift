@@ -1312,7 +1312,7 @@ private fun AboutSection(m: AppModel) {
         })
     }
     if (!Td.isPlay && Td.prefs.betaMode.state.collectAsStateWithLifecycle().value) BetaPanel(m)
-    if (news.isNotEmpty()) Panel(title = "What's new") { Txt(news.lines().drop(1).joinToString("\n").trim(), Type.t2, look.ink, maxLines = 60) }
+    if (news.isNotEmpty()) Panel(title = "What's new") { Txt(com.musicflow.play.Beta.plain(news.lines().drop(1).joinToString("\n")), Type.t2, look.ink, maxLines = 60) }
     Panel(title = "Gestures") {
         Txt("Mini player: swipe up to open, left or right for the next or previous song.\nCover: swipe left or right for the next or previous song, up for the lyrics, down to close the player; one tap for the next song, two taps for the lyrics.\nA long press on a song opens its menu.", Type.t2, look.muted, maxLines = 10)
     }

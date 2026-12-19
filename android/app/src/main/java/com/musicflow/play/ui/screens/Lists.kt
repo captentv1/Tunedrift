@@ -129,6 +129,12 @@ fun ListScreen(m: AppModel, r: Route) {
         songs = order.mapNotNull { byUri[it] }
     }
     fun saveOrder() { playlistId?.let { Td.repo.reorderPlaylist(it, order.toList()) } }
+    // Search in the list (title, artist, album): only the songs shown change, the list itself stays as it is.
+    var find by remember(r) { mutableStateOf("") }
+    val shown = remember(songs, find, ordering) {
+        val f = com.musicflow.play.data.Library.fold(find.trim())
+        if (ordering || f.isEmpty()) songs else songs.filter { com.musicflow.play.data.Library.fold(it.title + " " + it.artist + " " + it.album).contains(f) }
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
@@ -256,10 +262,14 @@ fun ListScreen(m: AppModel, r: Route) {
                 }, icon = Ic.send)
             }
         }
-        itemsIndexed(songs, key = { i, s -> "$i:${s.uri}" }) { i, s ->
+        if (!ordering && songs.size >= 8) item {
+            com.musicflow.play.ui.Field(find, { find = it }, "Search in this list", Modifier.padding(bottom = 8.dp), icon = Ic.search)
+            if (find.isNotBlank() && shown.isEmpty()) Txt("No song matches “${find.trim()}”", Type.t2, look.muted, Modifier.padding(start = 4.dp, bottom = 8.dp))
+        }
+        itemsIndexed(shown, key = { i, s -> "$i:${s.uri}" }) { i, s ->
             val web = com.musicflow.play.online.Remote.parse(s.uri)
             if (web == null) {
-                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) },
+                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(shown, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) },
                     number = if (numbered) s.trackNo else null, showArt = !numbered,
                     sub = if (r is Route.Album) s.artist else null,
                     trailing = {
@@ -271,7 +281,7 @@ fun ListScreen(m: AppModel, r: Route) {
             } else {
                 // Not on the phone: plays from the internet; its download, and taking it out of the playlist.
                 val d = dl.lastOrNull { it.song.ref.isNotEmpty() && (it.song.ref == s.uri || com.musicflow.play.online.Remote.parse(it.song.ref)?.key == web.key) }
-                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(songs, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) }, sub = listOf(s.artist, when (d?.state) {
+                SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(shown, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) }, sub = listOf(s.artist, when (d?.state) {
                     "queued" -> "Waiting to download"
                     "working" -> "Downloading ${d.pct}%"
                     "error" -> "Download failed"
