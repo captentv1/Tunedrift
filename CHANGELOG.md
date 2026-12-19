@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.5.0.1 — 2026-12 (Android)
+
+- **Titre et artiste remis à l'endroit** : un morceau ouvert depuis l'appli Fichiers (par exemple
+  « Back In Black - ACDC.opus ») montrait « ACDC » comme titre et un album faux. Maintenant Tunedrift reconnaît le
+  morceau de ta bibliothèque et affiche son vrai titre, son artiste, son album et ta pochette. Pour les fichiers sans
+  infos, il suit ton réglage **File names** (« Titre - Artiste » ou « Artiste - Titre »).
+- **Karaoké (retirer la voix)** : si un morceau ne pouvait pas être lu par Android, Tunedrift essaie maintenant de le
+  lire directement depuis le fichier. Le message dit aussi plus clairement ce qui a bloqué.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.5.0.0 — 2026-12 (Android et Windows)
 
 - **Le son sur l'autre appareil, sans rien copier (comme Spotify)** : un MP3 qui est sur le téléphone peut se jouer

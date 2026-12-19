@@ -40,6 +40,7 @@ object Scanner {
             fun str(i: Int) = if (i >= 0) c.getString(i)?.trim().orEmpty() else ""
             fun int(i: Int) = if (i >= 0 && !c.isNull(i)) c.getInt(i) else 0
             fun long(i: Int) = if (i >= 0 && !c.isNull(i)) c.getLong(i) else 0L
+            val titleFirst = try { com.musicflow.play.Td.prefs.dlNaming.value == "title-artist" } catch (e: Throwable) { false }
             while (c.moveToNext()) {
                 val id = c.getLong(iId)
                 val path = str(iData)
@@ -59,7 +60,8 @@ object Scanner {
                 var title = rawTitle.ifEmpty { base }
                 var artist = str(iArtist).let { if (it == "<unknown>") "" else it }
                 if (artist.isEmpty() && (title == base) && base.contains(" - ")) {
-                    artist = base.substringBefore(" - ").trim(); title = base.substringAfter(" - ").trim()
+                    val (a, t) = com.musicflow.play.data.Library.fromFileName(base, titleFirst)
+                    artist = a; title = t
                 }
                 val album = str(iAlbum).let { if (it == "<unknown>") "" else it }
                 val track = int(iTrack)

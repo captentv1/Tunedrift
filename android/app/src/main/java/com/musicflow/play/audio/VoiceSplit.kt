@@ -221,23 +221,34 @@ object VoiceSplit {
         val h = engine()
         if (h == 0L) { status.value = "The voice remover does not work on this phone"; return false }
         songs.mkdirs()
-        val title = Td.repo.library.value.byUri[uri]?.title.orEmpty()
+        val song = Td.repo.library.value.byUri[uri]
+        val title = song?.title.orEmpty()
         val label = if (title.isNotBlank()) "Removing the voice of “$title”" else "Removing the voice"
         status.value = "$label…"
         val work = File(Td.app.cacheDir, "karaoke").apply { deleteRecursively(); mkdirs() }
         try {
             // 1. The song as plain sound (stereo, 44.1 kHz), read by FFmpeg: every format the app plays.
             val raw = File(work, "in.raw")
-            val input = if (uri.startsWith("content://")) FFmpegKitConfig.getSafParameterForRead(Td.app, Uri.parse(uri))
-                else Uri.parse(uri).path ?: uri
-            if (!ffmpeg("-y", "-hide_banner", "-loglevel", "error", "-i", input, "-vn", "-ac", "2", "-ar", "$RATE", "-f", "f32le", raw.absolutePath) || raw.length() < 8) return false
+            // Read through Android's media access first, then (if that is refused, as for some songs) straight from
+            // the file itself: the app may read the music files.
+            val inputs = buildList {
+                if (uri.startsWith("content://")) {
+                    try { add(FFmpegKitConfig.getSafParameterForRead(Td.app, Uri.parse(uri))) } catch (e: Throwable) { }
+                    song?.path?.takeIf { it.isNotEmpty() && File(it).canRead() }?.let { add(it) }
+                } else add(Uri.parse(uri).path ?: uri)
+            }
+            val read = inputs.any { input ->
+                raw.delete()
+                ffmpeg("-y", "-hide_banner", "-loglevel", "error", "-i", input, "-vn", "-ac", "2", "-ar", "$RATE", "-f", "f32le", raw.absolutePath) && raw.length() >= 8
+            }
+            if (!read) { status.value = "Could not read this song to remove its voice"; return false }
             // 2. Separated by pieces of 30 s that overlap by 2 s (blended), so a long mix never fills the memory.
             val outM = File(work, "music.raw"); val outV = File(work, "voice.raw")
-            if (!separate(h, raw, outM, outV) { pct -> status.value = "$label $pct %" }) return false
+            if (!separate(h, raw, outM, outV) { pct -> status.value = "$label $pct %" }) { status.value = "Could not remove the voice of this song (the voice remover stopped)"; return false }
             raw.delete()
             // 3. Kept as small M4A files.
             val m = File(work, "music.m4a"); val v = File(work, "voice.m4a")
-            if (!encode(outM, m) || !encode(outV, v)) return false
+            if (!encode(outM, m) || !encode(outV, v)) { status.value = "Could not save the song without its voice (is the phone full?)"; return false }
             coroutineContext.ensureActive()
             trim()
             if (!m.renameTo(music(uri))) m.copyTo(music(uri), true)
