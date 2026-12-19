@@ -91,6 +91,8 @@ fun PlaylistsScreen(m: AppModel) {
                         }
                     }
                 }
+                // The playlists of the Spotify and YouTube accounts (GitHub version: the Play version has no import).
+                if (!Td.isPlay) AccountPlaylists(m, lists)
                 Section("Your playlists")
             }
         }

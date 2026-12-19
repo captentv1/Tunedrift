@@ -86,6 +86,7 @@ fun ImportScreen(m: AppModel) {
     androidx.compose.runtime.LaunchedEffect(m.spotifyLogin) { if (m.spotifyLogin) { m.spotifyLogin = false; if (!spConnected) login = true } }
     var ytConnected by remember { mutableStateOf(com.musicflow.play.online.YouTubeAccount.connected()) }
     var ytLogin by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(m.youtubeLogin) { if (m.youtubeLogin) { m.youtubeLogin = false; if (!ytConnected) ytLogin = true } }
     var pcLink by remember { mutableStateOf(Td.prefs.pcLink.value) }
     var pcLists by remember { mutableStateOf<List<PcLink.PcList>?>(null) }
     var pcBusy by remember { mutableStateOf(false) }
@@ -304,7 +305,7 @@ fun ImportScreen(m: AppModel) {
             Section("Your Spotify account")
             Panel {
                 if (!spConnected) {
-                    Txt("Sign in once to import your own playlists and Liked Songs, private ones included.", Type.t2, look.muted, maxLines = 3)
+                    Txt("Sign in once to import your own playlists and Liked Songs, private ones included. They also show in Library › Playlists.", Type.t2, look.muted, maxLines = 3)
                     Spacer(Modifier.height(10.dp))
                     Btn("Connect Spotify", { spJob?.cancel(); spWaiting = false; login = true }, icon = Ic.person, kind = BtnKind.Primary)
                     Spacer(Modifier.height(8.dp))
@@ -350,7 +351,7 @@ fun ImportScreen(m: AppModel) {
         item {
             Section("Your YouTube account")
             Panel {
-                Txt(if (ytConnected) "Connected: a playlist's send button (in the playlist) can make it a playlist of your YouTube and YouTube Music."
+                Txt(if (ytConnected) "Connected: your YouTube playlists show in Library › Playlists, and a playlist's send button (in the playlist) can make it a playlist of your YouTube and YouTube Music."
                     else "Sign in once to send your playlists to YouTube and YouTube Music.", Type.t2, look.muted, maxLines = 3)
                 Spacer(Modifier.height(10.dp))
                 if (!ytConnected) Btn("Connect YouTube", { ytLogin = true }, icon = Ic.person, kind = BtnKind.Primary)

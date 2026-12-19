@@ -461,8 +461,11 @@ object SpotifyAccount {
     private fun keep(lists: List<SpList>) {
         val a = JSONArray()
         lists.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("count", it.count).put("image", it.image)) }
-        Td.prefs.sp.edit().putString("sp_lists_cache", a.toString()).apply()
+        Td.prefs.sp.edit().putString("sp_lists_cache", a.toString()).putLong("sp_lists_at", System.currentTimeMillis()).apply()
     }
+
+    /** When the playlists were read last (0: never). */
+    fun cachedAt(): Long = Td.prefs.sp.getLong("sp_lists_at", 0L)
 
     suspend fun playlists(): List<SpList> = readPlaylists().also { if (it.size > 1) keep(it) }
 
