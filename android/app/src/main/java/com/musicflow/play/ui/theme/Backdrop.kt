@@ -119,7 +119,7 @@ private fun DrawScope.shapes(look: Look, t: Float, bass: Float, kick: Float) {
     val dark = look.dark
     val fill = if (dark) Color.White.copy(alpha = .05f) else Color.White.copy(alpha = .30f)
     val edge = Brush.linearGradient(
-        if (dark) listOf(Color.White.copy(alpha = .38f), Color.White.copy(alpha = .04f), Color.White.copy(alpha = .16f))
+        if (dark) listOf(look.p.rim.copy(alpha = .38f), look.p.rim.copy(alpha = .04f), look.p.rim.copy(alpha = .16f))
         else listOf(Color.White.copy(alpha = .95f), Color.White.copy(alpha = .25f), Color.White.copy(alpha = .75f))
     )
     val shine = if (dark) Color.White.copy(alpha = .10f) else Color.White.copy(alpha = .55f)

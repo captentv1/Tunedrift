@@ -232,9 +232,28 @@ shot("02-swipe")
 swipe.wait()
 time.sleep(2)
 shot("03-after-swipe")
+# The newest theme, on the settings screen and on the home screen (a look by eye).
+adb("shell", "am", "force-stop", PACKAGE)
+SETTINGS = f"/data/data/{PACKAGE}/shared_prefs/tunedrift.xml"
+xml = adb("shell", "su", "0", "cat", SETTINGS, check=False)
+if "</map>" in xml:
+    # Written back into the same file: it keeps its owner and its access rights.
+    xml = re.sub(r'\s*<string name="palette">[^<]*</string>', "", xml).replace("</map>", '<string name="palette">glass-regent</string>\n</map>')
+    (OUT / "settings.xml").write_text(xml)
+    adb("push", str(OUT / "settings.xml"), "/data/local/tmp/settings.xml")
+    adb("shell", f"su 0 sh -c 'cat /data/local/tmp/settings.xml > {SETTINGS}'", check=False)
+    (OUT / "settings.xml").unlink()
+adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity", check=False)
+time.sleep(6)
+shot("04-theme-home")
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "settings", check=False)
+time.sleep(4)
+shot("05-theme-settings")
+check(alive(), "the app opens with the newest theme")
+
 # Small, in the job's log too: looked at without downloading the results.
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=False)
-for name in ("02-swipe", "03-after-swipe"):
+for name in ("02-swipe", "03-after-swipe", "04-theme-home", "05-theme-settings"):
     try:
         from PIL import Image
         im = Image.open(OUT / f"{name}.png").convert("RGB")

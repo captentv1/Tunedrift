@@ -44,6 +44,8 @@ data class Palette(
     val menu: Color,
     val fav: Color = Color(0xFFFF4F7B),
     val err: Color = Color(0xFFE5484D),
+    /** The light on the edges of the panels and of the floating shapes (dark themes). */
+    val rim: Color = Color.White,
 )
 
 private fun c(hex: Long) = Color(hex)
@@ -90,6 +92,11 @@ object Palettes {
         glass("glass-gold", "Gold", 0xFF0B0905, 0xFF1A160C, 0xFFE9C46A,
             listOf(Color(202, 138, 4).a(.45f), Color(120, 53, 15).a(.55f), Color(234, 179, 8).a(.30f), Color(68, 64, 60).a(.60f)),
             listOf(0xFFEAB308, 0xFFCA8A04, 0xFFA16207)),
+        // Armor: deep green, brushed steel, and gold on the edges.
+        Palette("glass-regent", "Iron Regent", "Metal", true, c(0xFF07100C), c(0xFFC8D4CE).a(.08f), c(0xFFC8D4CE).a(.12f), c(0xFFEEF3EF),
+            c(0xFFC3CFC8).a(.72f), c(0xFFD4AF5A).a(.26f), c(0xFFD9B75F), c(0xFF17120A),
+            listOf(c(0xFF14693F).a(.75f), c(0xFFB08A35).a(.26f), c(0xFF66737A).a(.42f), c(0xFF0B4A2C).a(.80f)),
+            listOf(c(0xFF1F7A4A), c(0xFF2C6B45), c(0xFF94742B)), c(0xFF111B17), rim = c(0xFFE3C67C)),
         Palette("glass-light", "Light glass", "Light", false, c(0xFFEEF2FF), Color.White.a(.55f), Color.White.a(.70f), c(0xFF1C1733),
             c(0xFF1C1733).a(.62f), c(0xFF1C1733).a(.12f), c(0xFF6D28D9), Color.White,
             listOf(Color(165, 180, 252).a(.70f), Color(249, 168, 212).a(.55f), Color(196, 181, 253).a(.55f), Color(147, 197, 253).a(.45f)),
@@ -172,9 +179,9 @@ fun buildTd(p: Palette, style: Style, reactive: Boolean, animations: Boolean, li
             surfaceStrong = if (dark) p.menu.a(.94f) else white.a(.92f),
             chip = if (dark) white.a(.10f) else white.a(.60f),
             stroke = Brush.linearGradient(
-                if (dark) listOf(white.a(.42f), white.a(.06f), white.a(.18f)) else listOf(white.a(.95f), white.a(.35f), white.a(.80f))
+                if (dark) listOf(p.rim.a(.42f), p.rim.a(.06f), p.rim.a(.18f)) else listOf(white.a(.95f), white.a(.35f), white.a(.80f))
             ),
-            strokeColor = if (dark) white.a(.16f) else white.a(.8f),
+            strokeColor = if (dark) p.rim.a(.16f) else white.a(.8f),
             sheen = Brush.verticalGradient(if (dark) listOf(white.a(.10f), white.a(0f)) else listOf(white.a(.55f), white.a(0f))),
             radius = 26.dp,
             accentBrush = Brush.linearGradient(p.grad),
