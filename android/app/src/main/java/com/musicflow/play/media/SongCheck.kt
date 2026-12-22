@@ -43,12 +43,15 @@ object SongCheck {
 
     /** What was found for a file Android gives no length to: kept with its size, so each file is looked at once. */
     private fun note(uri: String) = "len:" + uri.substringAfterLast('/')
-    private fun remember(uri: String, size: Long, ms: Long) = Td.prefs.sp.edit().putString(note(uri), "$size:$ms").apply()
+    private fun remember(uri: String, size: Long, ms: Long) = Td.prefs.sp.edit().putString(note(uri), "$size:$ms:${SongFiles.direct()}").apply()
 
     /** The length found before for this file (null: never looked at, or it changed since). */
     fun known(uri: String, size: Long): Long? = try {
         Td.prefs.sp.getString(note(uri), null)?.split(':')?.takeIf { it[0].toLong() == size }?.get(1)?.toLong()
     } catch (e: Exception) { null }
+
+    /** Looked at already? Again once when the access to all files was given since: it can be repaired now. */
+    private fun done(s: Song) = known(s.uri, s.size) != null && (!SongFiles.direct() || Td.prefs.sp.getString(note(s.uri), "").orEmpty().endsWith("true"))
 
     /** Called when the library has just been read. */
     fun start(ctx: Context) {
@@ -70,7 +73,8 @@ object SongCheck {
         for (s in songs) if ((all || s.durationMs <= 0) && s.uri !in takenOut && SongFiles.missing(ctx, s.uri, s.path)) { takenOut += s.uri; if (SongFiles.deleteForGood(ctx, s.uri, s.path)) gone++ }
         all = false
         for (s in songs) {
-            if (s.durationMs > 0 || s.path.isEmpty() || known(s.uri, s.size) != null || SongFiles.missing(ctx, s.uri, s.path)) continue
+            // Its length is Android's own, or the one noted here for a file that could not be repaired then.
+            if ((s.durationMs > 0 && known(s.uri, s.size) == null) || s.path.isEmpty() || done(s) || SongFiles.missing(ctx, s.uri, s.path)) continue
             when (one(ctx, s)) { Done.FIXED -> fixed++; Done.AGAIN -> again++; Done.MEASURED -> measured++; else -> { } }
         }
         if (gone + fixed + again + measured == 0) return

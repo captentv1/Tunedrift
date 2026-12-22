@@ -7,6 +7,7 @@ opens Now playing, the settings and the DJ mode, swipes the app away while it pl
 and fails on any crash of the app. Screenshots go to the output folder for a look by eye.
 Usage: native_test.py <apk> <out_dir> <songs_dir>"""
 import base64
+import io
 import re
 import subprocess
 import sys
@@ -186,10 +187,11 @@ adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
 for _ in range(15):
     time.sleep(3)
     after = listed_songs()
-    if after.get("Cut song.opus", ("", 0))[1] and "Fmt wav - Tester.wav" not in after:
+    if after.get("Cut song.opus", ("", 0))[1] and after.get("Fmt frag - Tester.m4a", ("", 0))[1] and "Fmt wav - Tester.wav" not in after:
         break
 print("after", after)
 check(after.get("Cut song.opus", ("", 0))[1] > 0, "a cut song is repaired (no more 0:00)")
+check(after.get("Fmt frag - Tester.m4a", ("", 0))[1] > 0, "a badly built song is repaired once the access to the files is given")
 check(after.get("Cut song.opus", ("a",))[0] == before.get("Cut song.opus", ("b",))[0], "the repaired song keeps its place in the playlists (same id)")
 check("Fmt wav - Tester.wav" in before and "Fmt wav - Tester.wav" not in after, "a song whose file is gone leaves the list")
 
@@ -231,9 +233,17 @@ swipe.wait()
 time.sleep(2)
 shot("03-after-swipe")
 # Small, in the job's log too: looked at without downloading the results.
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=False)
 for name in ("02-swipe", "03-after-swipe"):
-    jpg = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(OUT / f"{name}.png"), "-vf", "scale=240:-1", "-q:v", "6", "-f", "mjpeg", "-"], capture_output=True).stdout
-    print(f"IMAGE {name} {base64.b64encode(jpg).decode()}")
+    try:
+        from PIL import Image
+        im = Image.open(OUT / f"{name}.png").convert("RGB")
+        im.thumbnail((300, 640))
+        jpg = io.BytesIO()
+        im.save(jpg, "JPEG", quality=70)
+        print(f"IMAGE {name} {base64.b64encode(jpg.getvalue()).decode()}")
+    except Exception as e:
+        print("no image:", e)
 
 # 7. AI karaoke (3.0): the voice remover downloads, loads from the app's folder and separates a song (reported only:
 # the pack is published by the "Karaoke AI pack" workflow).
