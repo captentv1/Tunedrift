@@ -49,6 +49,6 @@ object DailyMix {
         Td.prefs.sp.edit().putLong("daily_day", day).apply()
         // Ready without a connection: the discoveries download on Wi-Fi (Settings → Downloads).
         if (Td.prefs.dailyDownload.value && Online.supported && !Online.onMobileData())
-            Td.db.playlists().bySource(PREFIX + "2")?.let { Dynamic.downloadMissing(it.id) }
+            Td.db.playlists().bySource(PREFIX + "2")?.let { Dynamic.downloadMissing(it.id, byItself = true) }
     }
 }

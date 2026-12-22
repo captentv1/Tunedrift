@@ -96,7 +96,10 @@ object Remote {
                 byTitle.getOrPut(Library.fold(s.title)) { ArrayList() }.add(s)
             }
         }
-        fun find(title: String, artist: String): Song? {
+        private val same = com.musicflow.play.data.SameSong.of(lib)
+        /** [sec]: the length of the song wanted (0: not known). */
+        fun find(title: String, artist: String, sec: Int = 0): Song? {
+            same.find(title, artist, sec)?.let { return it }
             byKey[key(title, artist)]?.let { return it }
             val ta = Library.fold(Library.mainArtistOf(artist))
             return byTitle[Library.fold(title)]?.firstOrNull { ta.isEmpty() || Library.fold(it.artist).contains(ta) }
@@ -187,7 +190,7 @@ object Dynamic {
     private fun uris(tracks: List<OnlineSong>, keep: Map<String, String>): List<String> {
         val index = Remote.LocalIndex(Td.repo.library.value)
         return tracks.map { t ->
-            index.find(t.title, t.artist)?.uri ?: keep[Remote.key(t.title, t.artist)] ?: RemoteTrack.of(t).uri
+            index.find(t.title, t.artist, t.durationSec)?.uri ?: keep[Remote.key(t.title, t.artist)] ?: RemoteTrack.of(t).uri
         }.distinct()
     }
 
@@ -228,11 +231,33 @@ object Dynamic {
         }
     }
 
-    /** The songs of the playlist that are not on the phone, downloaded (each takes its place once done). */
-    suspend fun downloadMissing(id: Long): Int {
+    /**
+     * The songs of the playlists that play from the internet but are now on the phone (downloaded for another list,
+     * copied from the computer…) use the phone's file: no second download, and they play without a connection.
+     */
+    suspend fun relink() = withContext(Dispatchers.IO) {
+        val lib = Td.repo.library.value
+        if (lib.songs.isEmpty()) return@withContext
+        val index = com.musicflow.play.data.SameSong.of(lib)
+        lock.withLock {
+            for (row in Td.db.playlists().all()) {
+                val now = Td.db.playlists().items(row.id).map { it.uri }
+                val linked = now.map { u -> Remote.parse(u)?.let { t -> index.find(t.title, t.artist, t.durationSec)?.uri } ?: u }.distinct()
+                if (linked != now) Td.db.playlists().setItems(row.id, linked)
+            }
+        }
+    }
+
+    /**
+     * The songs of the playlist that are not on the phone, downloaded (each takes its place once done).
+     * [byItself]: nobody asked for it now, so the songs the person deleted stay deleted.
+     */
+    suspend fun downloadMissing(id: Long, byItself: Boolean = false): Int {
+        relink()
+        val deleted = if (byItself) Td.prefs.deletedSongs.value else emptySet()
         val items = Td.db.playlists().items(id).map { it.uri }
         val busy = Online.queue.value.filter { it.state == "queued" || it.state == "working" }.map { it.song.ref }.toSet()
-        val todo = items.withIndex().mapNotNull { (i, u) -> Remote.parse(u)?.let { i to it } }.filter { it.second.uri !in busy }
+        val todo = items.withIndex().mapNotNull { (i, u) -> Remote.parse(u)?.let { i to it } }.filter { it.second.uri !in busy && it.second.key !in deleted }
         val missing = todo.map { it.second.toOnline() }
         // Their places in the playlist: used to number the songs in its order when that option is on.
         Online.download(missing, id, todo.map { it.first })
@@ -249,7 +274,7 @@ object Dynamic {
             if (p.tracks.isEmpty()) throw Exception("The source showed no song: the playlist is kept as it is.")
             val r = lock.withLock { apply(id, p) }
             Td.prefs.sp.edit().remove("dyn_err:$id").remove("dyn_gone:$id").apply()
-            if (autoDownload(id) && r.added > 0) downloadMissing(id)
+            if (autoDownload(id) && r.added > 0) downloadMissing(id, byItself = true)
             fillCovers(id)
             r
         } catch (e: Exception) {

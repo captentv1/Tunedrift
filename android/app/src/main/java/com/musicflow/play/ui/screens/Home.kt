@@ -185,7 +185,7 @@ fun HomeScreen(m: AppModel) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(lists, key = { it.id }) { p ->
                         Card(p.name, plural(p.entries.size, "song"), p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs) }, icon = Ic.list,
-                            mosaic = if (p.singleCover(p.dynamic)) emptyList() else p.songs.take(4), url = p.shownCover(p.dynamic))
+                            mosaic = p.songs.take(4), url = p.shownCover(p.dynamic))
                     }
                 }
             }

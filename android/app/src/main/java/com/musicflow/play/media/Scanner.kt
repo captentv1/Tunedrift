@@ -49,7 +49,8 @@ object Scanner {
                 val isMusic = int(iMusic) != 0
                 if (int(iRing) != 0 || int(iNotif) != 0 || int(iAlarm) != 0) continue
                 if (!isMusic && ext !in AUDIO_EXT) continue
-                val dur = long(iDur)
+                // No length from Android: the one Tunedrift read in the file itself, if it did (see SongCheck).
+                val dur = long(iDur).let { d -> if (d > 0) d else com.musicflow.play.media.SongCheck.known(ContentUris.withAppendedId(uri, id).toString(), long(iSize)) ?: 0L }
                 if (dur in 1 until minDurationSec * 1000L) continue
                 val rel = if (iRel >= 0) str(iRel) else relativeFromPath(path)
                 val folder = rel.ifEmpty { relativeFromPath(path) }

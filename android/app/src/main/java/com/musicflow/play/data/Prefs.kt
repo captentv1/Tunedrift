@@ -206,6 +206,8 @@ class Prefs(ctx: Context) {
     val pcLast = Pref("pc_last", "")
     /** The songs both sides had at the last sync: a song deleted on one side is not brought back from the other. */
     val pcBoth = Pref("pc_both", "")
+    /** Songs the person deleted (see Remote.key): never brought back by themselves (computer sync, playlist sync). */
+    val deletedSongs = Pref("deleted_songs", emptySet<String>())
     /** Look for a new version of Tunedrift once a day (GitHub version). */
     val autoUpdates = Pref("auto_updates", true)
     /** Beta test (hidden, 7 taps on the version): updates to test versions too, and shows the functions in test. */

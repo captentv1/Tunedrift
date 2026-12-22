@@ -138,11 +138,7 @@ object Shrink {
 
     /** Deleted without asking (the app's own downloads, older Android). False: Android must ask the person. */
     private fun deleteNow(ctx: Context, s: Song): Boolean =
-        (try { ctx.contentResolver.delete(android.net.Uri.parse(s.uri), null, null) > 0 } catch (e: Throwable) { false }) ||
-            // With access to all files, the file itself is deleted (Android would otherwise ask, and both stay meanwhile).
-            (com.musicflow.play.media.SongFiles.direct() && s.path.startsWith("/") && try {
-                File(s.path).delete().also { if (it) com.musicflow.play.media.SongFiles.scan(ctx, s.path, null) }
-            } catch (e: Throwable) { false })
+        com.musicflow.play.media.SongFiles.deleteForGood(ctx, s.uri, s.path)
 
     private val saveLock = Any()
     private fun keepForLater(uri: String) = synchronized(saveLock) { Td.prefs.shrinkToDelete.value = Td.prefs.shrinkToDelete.value + uri }

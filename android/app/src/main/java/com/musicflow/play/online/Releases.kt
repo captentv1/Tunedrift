@@ -45,7 +45,7 @@ class Releases(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, pa
         suspend fun downloadWaiting() {
             if (!Td.prefs.releaseDownload.value || !Online.supported) return
             val row = Td.db.playlists().bySource(SOURCE) ?: return
-            Dynamic.downloadMissing(row.id)
+            Dynamic.downloadMissing(row.id, byItself = true)
         }
 
         private fun followed(): List<Pair<Long, String>> = Td.prefs.followed.value.mapNotNull { l ->

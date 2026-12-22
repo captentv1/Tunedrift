@@ -141,6 +141,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Songs repaired by themselves (see SongCheck): said once.
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                com.musicflow.play.media.SongCheck.message.collect { t -> if (t.isNotEmpty()) { com.musicflow.play.media.SongCheck.message.value = ""; m.say(t) } }
+            }
+        }
         // Exact copies of a file (same name and type): deleted by themselves, once the library is read and nothing is
         // being converted. Android asks once for all of them; a refused list is not asked again until it changes.
         lifecycleScope.launch {
@@ -393,7 +399,11 @@ class MainActivity : ComponentActivity() {
     private fun start() {
         if (started) { Td.repo.scanNow(); return }
         started = true
-        Td.repo.scanNow()
+        // A song whose writing was cut (the app stopped in the middle) is written again, whole, before anything else.
+        lifecycleScope.launch(Dispatchers.IO) {
+            try { com.musicflow.play.media.SongFiles.finishWriting(applicationContext) } catch (e: Exception) { }
+            Td.repo.scanNow()
+        }
         Td.repo.watchMediaStore()
         Td.player.connect()
         // What is not needed for the first screen starts a little later, so the app opens faster.

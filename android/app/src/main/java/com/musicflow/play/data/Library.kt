@@ -78,15 +78,18 @@ class Library(val songs: List<Song>) {
             // Same length, 4 s apart at most, whatever the format (an M4A and a FLAC of the same song are a duplicate).
             .values.flatMap { g ->
                 val out = ArrayList<MutableList<Song>>()
-                for (s in g.sortedBy { it.durationMs }) {
+                for (s in g.filter { it.durationMs > 0 }.sortedBy { it.durationMs }) {
                     val last = out.lastOrNull()
                     if (last != null && s.durationMs - last.last().durationMs <= 4000) last += s else out += mutableListOf(s)
                 }
+                // A copy without a length (0:00) goes with the first good one.
+                val broken = g.filter { it.durationMs <= 0 }
+                if (broken.isNotEmpty()) { if (out.isEmpty()) out += broken.toMutableList() else out.first() += broken }
                 out
             }
             .filter { it.size > 1 }
             // The best first: lossless (FLAC, WAV, ALAC), then the highest bitrate.
-            .map { g -> g.sortedWith(compareByDescending<Song> { it.ext in setOf("flac", "wav", "alac", "aiff") }.thenByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size }) }
+            .map { g -> g.sortedWith(compareByDescending<Song> { it.durationMs > 0 }.thenByDescending { it.ext in setOf("flac", "wav", "alac", "aiff") }.thenByDescending { if (it.durationMs > 0) it.size * 1000 / it.durationMs else it.size }) }
             .sortedBy { fold(it.first().title) }
     }
     /** Shuffled once a day, so the list does not move while it is looked at or played. */

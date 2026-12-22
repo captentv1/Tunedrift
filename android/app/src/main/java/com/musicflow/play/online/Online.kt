@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -319,11 +320,57 @@ object Online {
     }
 
     /** Same song, whatever the list it comes from: added twice, it is downloaded once. */
-    private fun dlKey(s: OnlineSong) = Library.fold(s.artist) + "|" + Library.fold(LyricsStore.cleanTitle(s.title))
+    private fun dlKey(s: OnlineSong) = Library.compact(Library.mainArtistOf(s.artist)) + "|" + com.musicflow.play.data.SameSong.title(s.title) + "|" + versionWords(s.title).sorted()
+
+    /** Songs saved since the app started: the library may not have read them yet when the next one is looked for. */
+    private val justSaved = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** "Is it there already?" then "save it": one song at a time, so two downloads can't both answer no. */
+    private val placing = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The address of this song when it is already on the phone, however its title is written ([sec]: its length, 0 when
+     * not known). A song whose file is gone does not count.
+     */
+    private fun onPhone(ctx: Context, title: String, artist: String, sec: Int): String? {
+        val lib = Td.repo.library.value
+        com.musicflow.play.data.SameSong.of(lib).find(title, artist, sec)
+            ?.takeIf { !com.musicflow.play.media.SongFiles.missing(ctx, it.uri, it.path) }?.let { return it.uri }
+        return justSaved[savedKey(title, artist)]?.takeIf { u ->
+            try { ctx.contentResolver.openFileDescriptor(android.net.Uri.parse(u), "r")?.use { true } ?: false } catch (e: Exception) { false }
+        }
+    }
+
+    private fun savedKey(title: String, artist: String) = dlKey(OnlineSong("", title, artist))
+
+    /**
+     * The internet really answers (a Wi-Fi without internet, or plane mode, does not count). Some networks block
+     * Android's own check: YouTube is then asked directly.
+     */
+    fun hasInternet(ctx: Context = Td.app): Boolean {
+        if (Td.prefs.offline.value) return false
+        val caps = try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            cm.getNetworkCapabilities(cm.activeNetwork)
+        } catch (e: Exception) { return true } ?: return false
+        if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return true
+        return try { quick.newCall(okhttp3.Request.Builder().url("https://www.youtube.com/generate_204").build()).execute().use { it.code in 200..399 } } catch (e: Exception) { false }
+    }
+
+    /** From the computer of the Wi-Fi: no internet needed. */
+    private fun fromPc(s: OnlineSong) = s.id.startsWith("pc:")
+
+    /** Downloaded by Tunedrift (in its download folder). */
+    fun isOwnDownload(song: com.musicflow.play.data.Song): Boolean {
+        val folder = Td.prefs.dlFolder.value.trim('/')
+        return folder.isNotEmpty() && song.path.contains("/$folder/")
+    }
 
     /** Downloads [songs]; [positions] are their places in the imported playlist (same order as [songs]). */
     fun download(songs: List<OnlineSong>, playlistId: Long? = null, positions: List<Int>? = null) {
         if (!supported || songs.isEmpty()) return
+        // Asked for: a song deleted before is welcome again.
+        val back = songs.map { Remote.key(it.title, it.artist) }.toSet()
+        if (Td.prefs.deletedSongs.value.any { it in back }) Td.prefs.deletedSongs.value = Td.prefs.deletedSongs.value - back
         synchronized(this) {
             val busy = HashMap<String, Long>()
             for (it in _queue.value) if (it.state == "queued" || it.state == "working") busy[dlKey(it.song)] = it.key
@@ -348,25 +395,25 @@ object Online {
 
     /**
      * A song downloaded by Tunedrift that can't be played (cut, broken file): it is downloaded again by itself, and
-     * the new file takes its place in the playlists. Files that Tunedrift did not download are never touched.
+     * the new sound takes the place of the broken one. The broken file stays until the new one is there (it used to be
+     * deleted first: without internet, the song was lost). Files that Tunedrift did not download are never touched.
+     * True when it is in the download list.
      */
-    fun repair(song: com.musicflow.play.data.Song) {
-        if (!supported || song.path.isEmpty() || Remote.isRemote(song.uri)) return
-        val folder = Td.prefs.dlFolder.value.trim('/')
-        if (folder.isEmpty() || !song.path.contains("/$folder/")) return
-        if (!repairing.add(song.uri)) return
+    fun repair(song: com.musicflow.play.data.Song, seconds: Int = 0): Boolean {
+        if (!supported || song.path.isEmpty() || Remote.isRemote(song.uri) || !isOwnDownload(song)) return false
+        if (!repairing.add(song.uri)) return false
         scope.launch {
-            val f = File(song.path)
-            try { Td.app.contentResolver.delete(android.net.Uri.parse(song.uri), null, null) } catch (e: Exception) { }
-            if (f.exists()) try { f.delete() } catch (e: Exception) { }
-            // Android did not let it go (not made by this install): left as it is.
-            if (f.exists()) return@launch
-            Td.repo.scanNow()
-            // Gone from the library first, else the download would take the broken file for the song.
-            kotlinx.coroutines.withTimeoutOrNull(30_000) { Td.repo.library.first { it.byUri[song.uri] == null } }
-            download(listOf(OnlineSong("fix:" + song.uri, song.title, song.artist, song.album, (song.durationMs / 1000).toInt(), ref = song.uri)))
+            // Its file was deleted: nothing to repair, only its entry left in Android's list to take out.
+            if (com.musicflow.play.media.SongFiles.missing(Td.app, song.uri, song.path)) {
+                com.musicflow.play.media.SongFiles.deleteForGood(Td.app, song.uri, song.path)
+                Td.repo.scanNow()
+            // [seconds]: the real length of the song, when known. Never the one of the broken file: it would refuse the whole song.
+            } else download(listOf(OnlineSong(FIX + song.uri, song.title, song.artist, song.album, seconds, ref = song.uri)))
         }
+        return true
     }
+
+    private const val FIX = "fix:"
 
     /** Pause for every download: nothing new starts and the songs downloading stop where they are. */
     private val _paused = MutableStateFlow(false)
@@ -429,11 +476,13 @@ object Online {
                 val hold = when {
                     _paused.value -> "Downloads paused"
                     mustWaitForWifi(ctx) -> "Waiting for Wi-Fi"
+                    // No internet: the songs wait instead of failing one after the other (not the computer's songs).
+                    _queue.value.any { it.state == "queued" } && _queue.value.none { it.state == "queued" && fromPc(it.song) } && !hasInternet(ctx) -> "Waiting for the internet"
                     else -> ""
                 }
                 if (hold.isNotEmpty()) {
                     val end = synchronized(this@Online) {
-                        if (hold == "Waiting for Wi-Fi") _queue.value = _queue.value.map { if (it.state == "queued") it.copy(msg = hold) else it }
+                        if (hold.startsWith("Waiting")) _queue.value = _queue.value.map { if (it.state == "queued") it.copy(msg = hold) else it }
                         (running.isEmpty() && _queue.value.none { it.state == "queued" }).also { if (it) working = false }
                     }
                     if (end) { try { WorkService.stop(ctx) } catch (e: Exception) { }; break }
@@ -483,7 +532,8 @@ object Online {
      */
     private fun pickNext(): DlItem? {
         val q = _queue.value
-        val waiting = q.filter { it.state == "queued" }
+        // The computer's songs first: they need no internet, the others may have to wait for it.
+        val waiting = q.filter { it.state == "queued" }.let { w -> w.filter { fromPc(it.song) }.ifEmpty { w } }
         if (waiting.isEmpty()) return null
         val n = Td.prefs.dlPlaylistsAtOnce.value.coerceIn(1, 3)
         if (n == 1) return waiting.first()
@@ -536,34 +586,32 @@ object Online {
         var early: kotlinx.coroutines.Deferred<SongInfo>? = null
         try {
             init()
+            val fixing = s.id.startsWith(FIX)
+            // The app has just started: the library is read first, or every song would look missing.
+            kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                Td.repo.loaded.first { it }
+                if (Td.repo.library.value.songs.isEmpty() && Td.db.tracks().rows().isNotEmpty()) Td.repo.library.first { it.songs.isNotEmpty() }
+            }
             // Already in the library? Then it is only linked (unless "download again" is chosen).
-            val lib = Td.repo.library.value
             // Another version of the same title (live, remix, acoustic…, or a clearly different length) is kept apart:
             // both are kept, as in 1.x.
-            val wanted = versionWords(s.title)
-            // What is looked for is worked out once, not again for each song of the library.
-            val wantTitle = Library.fold(LyricsStore.cleanTitle(s.title))
-            val wantArtist = Library.fold(Library.mainArtistOf(s.artist))
-            val have = if (!p.dlSkipExisting.value) null else lib.songs.firstOrNull {
-                Library.fold(LyricsStore.cleanTitle(it.title)) == wantTitle &&
-                    Library.fold(it.artist).contains(wantArtist) &&
-                    versionWords(it.title) == wanted &&
-                    (s.durationSec <= 0 || it.durationMs <= 0 || kotlin.math.abs(it.durationMs / 1000 - s.durationSec) <= 10)
+            fun linked(uri: String) {
+                placed(item, uri)
+                update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = uri) }
             }
-            if (have != null) {
-                placed(item, have.uri)
-                update(item.key) { it.copy(state = "done", pct = 100, msg = "Already on the phone", uri = have.uri) }
-                return
-            }
+            if (p.dlSkipExisting.value && !fixing) onPhone(ctx, s.title, s.artist, s.durationSec)?.let { linked(it); return }
             val sub = subfolder(item.playlistId)
             if (s.id.startsWith("pc:")) {
                 // A song of a computer's Tunedrift: the file itself, with its tags and cover, copied over Wi-Fi.
                 val ext = s.ext.ifEmpty { "mp3" }.lowercase()
                 val tmp = File(ctx.cacheDir, "dl-${item.key}.$ext")
                 fetch(s.url, tmp) { pct -> update(item.key) { it.copy(pct = pct, msg = "") } }
+                if (ext == "m4a") com.musicflow.play.media.Remux.fix(tmp, ctx.cacheDir)
+                whole(tmp, s.durationSec)
                 val mime = when (ext) { "mp3" -> "audio/mpeg"; "m4a", "aac", "mp4" -> "audio/mp4"; "flac" -> "audio/flac"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"; else -> "audio/*" }
                 val uri = save(ctx, tmp, fileName(s.title, s.artist) + ".$ext", mime, sub)
                 tmp.delete()
+                justSaved[savedKey(s.title, s.artist)] = uri
                 placed(item, uri)
                 update(item.key) { it.copy(state = "done", pct = 100, msg = "", uri = uri) }
                 Td.repo.scanNow()
@@ -624,7 +672,7 @@ object Online {
             // first minutes on some phones and the tags written below can break it.
             if (srcExt == "m4a") { update(item.key) { it.copy(msg = "Finishing") }; com.musicflow.play.media.Remux.fix(tmp, ctx.cacheDir) }
             // A 30-second preview instead of the song (SoundCloud, some uploads): refused.
-            val realSec = (fileDurationMs(tmp) / 1000).toInt()
+            val realSec = whole(tmp, info.duration.toInt())
             if (isPreview(realSec.toLong(), expected)) { tmp.delete(); throw Exception("Only a 30-second preview was found for this song.") }
 
             // Song info (looked for while the sound downloaded, when the song's title, artist and length were known).
@@ -688,9 +736,27 @@ object Online {
                     if (p.dlLyrics.value) lyrics else null, cover))
             } catch (e: Throwable) { }
             val name = (if (numbered) "%02d ".format(item.position + 1) else "") + fileName(title, artist) + ".$ext"
+            // Checked once finished: a cut or unreadable file is never put in the library (it showed 0:00).
+            whole(out, realSec)
             update(item.key) { it.copy(msg = "Saving") }
             val folder = sub.ifEmpty { byArtist(if (p.dlAlbumInfo.value) dz?.albumArtist.orEmpty().ifEmpty { artist } else artist, album) }
-            val uri = save(ctx, out, name, mime, folder)
+            val uri = placing.withLock {
+                val old = if (fixing) Td.repo.library.value.byUri[item.song.ref] else null
+                if (old != null) {
+                    // The repaired song: in the same file when the format is the same (it keeps its address), else a new
+                    // file that takes over its playlists, heart and plays, then the broken one goes.
+                    val same = old.ext == ext && try { com.musicflow.play.media.SongFiles.overwrite(ctx, old.uri, old.path, out) } catch (e: SecurityException) { false }
+                    if (same) { com.musicflow.play.media.SongFiles.scan(ctx, old.path, null); old.uri }
+                    else save(ctx, out, name, mime, folder).also { new ->
+                        Td.repo.moveSong(old.uri, new)
+                        com.musicflow.play.media.SongFiles.deleteForGood(ctx, old.uri, old.path)
+                    }
+                } else {
+                    // Its official title is known now: looked for again on the phone, then under its file name.
+                    if (p.dlSkipExisting.value) (onPhone(ctx, title, artist, realSec) ?: sameFile(ctx, folder, name, realSec))?.let { linked(it); return }
+                    save(ctx, out, name, mime, folder).also { justSaved[savedKey(title, artist)] = it; justSaved[savedKey(s.title, s.artist)] = it }
+                }
+            }
             out.delete(); tmp.delete()
             if (lyrics != null && p.dlLrcFile.value) writeText(ctx, folder, name.substringBeforeLast('.') + ".lrc", "application/octet-stream", lyrics)
             placed(item, uri)
@@ -698,17 +764,32 @@ object Online {
             Td.repo.scanNow()
         } catch (e: Throwable) {
             early?.cancel()
-            update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
+            // The connection was lost: the song waits in the list for the internet instead of failing.
+            if (e !is kotlinx.coroutines.CancellationException && !fromPc(item.song) && !hasInternet(ctx)) update(item.key) { it.copy(state = "queued", msg = "Waiting for the internet", pct = 0) }
+            else update(item.key) { it.copy(state = "error", msg = e.message?.take(120) ?: "Failed") }
         }
     }
 
     /** A 30-second extract (a preview) when the song is longer. */
     private fun isPreview(sec: Long, expected: Int) = sec in 1..31 && (expected <= 0 || expected > 45)
 
-    private fun fileDurationMs(f: File): Long = try {
-        val r = android.media.MediaMetadataRetriever()
-        try { r.setDataSource(f.absolutePath); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } finally { r.release() }
-    } catch (e: Exception) { 0L }
+    /**
+     * The length of a downloaded file in seconds, when it is whole: refused when nothing can be read in it, or when a
+     * good part of the song is missing ([expected] seconds, 0 when not known).
+     */
+    private fun whole(f: File, expected: Int): Int {
+        val sec = (com.musicflow.play.media.SongCheck.lengthMs(f) / 1000).toInt()
+        // A preview says so itself (see isPreview).
+        if (sec <= 0 || (expected > 45 && sec > 31 && sec < expected * 0.85)) { f.delete(); throw Exception("The song came incomplete. Try again.") }
+        return sec
+    }
+
+    /** A file of that very name and length already in the folder: that song, not a second "Name (1)". */
+    private fun sameFile(ctx: Context, sub: String, name: String, sec: Int): String? {
+        val f = File(placeOf(sub).dir, name)
+        if (!f.isFile || kotlin.math.abs(com.musicflow.play.media.SongCheck.lengthMs(f) / 1000 - sec) > 3) return null
+        return com.musicflow.play.media.SongFiles.uriOfPath(ctx, f.absolutePath)
+    }
 
     /** The song on plain YouTube (any video), then on SoundCloud: the first one of the right length. */
     private fun fallback(s: OnlineSong, skip: String, ok: (Long) -> Boolean): StreamInfo? {

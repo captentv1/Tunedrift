@@ -816,21 +816,57 @@ fun startMix(m: AppModel, saying: String, failed: String, make: suspend () -> co
  * Before, they are deleted at once.
  */
 fun deleteFiles(m: AppModel, ctx: android.content.Context, songs: List<com.musicflow.play.data.Song>) {
+    // The songs whose file is already gone: only their entry is left in Android's list, taken out at once.
+    m.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val (gone, there) = songs.partition { com.musicflow.play.media.SongFiles.missing(ctx, it.uri, it.path) }
+        for (s in gone) com.musicflow.play.media.SongFiles.deleteForGood(ctx, s.uri, s.path)
+        if (gone.isNotEmpty()) Td.repo.scanNow()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            if (there.isNotEmpty()) deleteThere(m, ctx, there)
+            else { keepDeleted(songs, true); m.say(if (songs.size == 1) "“${songs.first().title}” deleted" else "${songs.size} songs deleted") }
+        }
+    }
+}
+
+/** Songs deleted on purpose don't come back by themselves with a sync ([on] false: put back with Undo). */
+private fun keepDeleted(songs: List<com.musicflow.play.data.Song>, on: Boolean) {
+    val keys = songs.map { com.musicflow.play.online.Remote.key(it.title, it.artist) }.toSet()
+    // One copy of two deleted: the song is still wanted.
+    val uris = songs.map { it.uri }.toSet()
+    val left = Td.repo.library.value.songs.filter { it.uri !in uris }.map { com.musicflow.play.online.Remote.key(it.title, it.artist) }.toSet()
+    Td.prefs.deletedSongs.value = if (on) Td.prefs.deletedSongs.value + (keys - left) else Td.prefs.deletedSongs.value - keys
+}
+
+/** After the phone's answer: a file still there, or still listed, is deleted for good. */
+private fun checkDeleted(m: AppModel, ctx: android.content.Context, songs: List<com.musicflow.play.data.Song>) {
+    keepDeleted(songs, true)
+    m.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.delay(1500)
+        // In the trash, the file has another name: only the entries whose file is gone and that Android still lists.
+        for (s in songs) if (com.musicflow.play.media.SongFiles.uriOfPath(ctx, s.path) != null && !java.io.File(s.path).exists())
+            com.musicflow.play.media.SongFiles.scan(ctx, s.path, null)
+        Td.repo.scanNow()
+    }
+}
+
+private fun deleteThere(m: AppModel, ctx: android.content.Context, songs: List<com.musicflow.play.data.Song>) {
     val uris = songs.map { it.uri }
     val trash = Tags.trashRequest(ctx, uris, true)
     if (trash != null) {
         m.askSystem(trash) {
+            checkDeleted(m, ctx, songs)
             Td.repo.scanNow()
             m.sayUndo(if (songs.size == 1) "“${songs.first().title}” deleted" else "${songs.size} songs deleted") {
-                Tags.trashRequest(ctx, uris, false)?.let { m.askSystem(it) { Td.repo.scanNow() } }
+                Tags.trashRequest(ctx, uris, false)?.let { m.askSystem(it) { keepDeleted(songs, false); Td.repo.scanNow() } }
             }
         }
         return
     }
     val sender = Tags.deleteRequest(ctx, uris)
-    if (sender != null) m.askSystem(sender) { Td.repo.scanNow() }
+    if (sender != null) m.askSystem(sender) { checkDeleted(m, ctx, songs); Td.repo.scanNow() }
     else {
-        for (s in songs) try { ctx.contentResolver.delete(Uri.parse(s.uri), null, null); java.io.File(s.path).delete() } catch (e: Exception) { }
+        for (s in songs) com.musicflow.play.media.SongFiles.deleteForGood(ctx, s.uri, s.path)
+        keepDeleted(songs, true)
         Td.repo.scanNow()
     }
 }

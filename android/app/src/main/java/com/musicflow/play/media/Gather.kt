@@ -246,8 +246,7 @@ object Gather {
             val twin = SongFiles.uriOfPath(ctx, there.absolutePath) ?: SongFiles.scan(ctx, there.absolutePath, s.mime.ifEmpty { null })
             if (twin != null && twin != s.uri) {
                 Td.repo.moveSong(s.uri, twin)
-                val gone = try { ctx.contentResolver.delete(Uri.parse(s.uri), null, null) > 0 } catch (e: Exception) { false } ||
-                    (SongFiles.direct() && try { src.delete().also { if (it) SongFiles.scan(ctx, src.absolutePath, null) } } catch (e: Exception) { false })
+                val gone = SongFiles.deleteForGood(ctx, s.uri, s.path)
                 return if (gone) Result.SAME_FILE else Result.COPIED_KEEP
             }
         }
@@ -284,8 +283,7 @@ object Gather {
         }
         Td.repo.moveSong(s.uri, newUri)
         sidecars(src, to.dir, copy = true)
-        val gone = try { ctx.contentResolver.delete(Uri.parse(s.uri), null, null) > 0 } catch (e: Exception) { false } ||
-            (SongFiles.direct() && try { src.delete().also { if (it) SongFiles.scan(ctx, src.absolutePath, null) } } catch (e: Exception) { false })
+        val gone = SongFiles.deleteForGood(ctx, s.uri, s.path)
         return if (gone) Result.COPIED else Result.COPIED_KEEP
     }
 
