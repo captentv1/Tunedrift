@@ -378,7 +378,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             }
         } else {
         AiKaraokeLine(ps.uri)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(7.dp))
         TimeBar(ps.uri, ps.playing, dur)
         LoopRail(ps.uri, dur)
         LoopStrip(m, ps.uri)
@@ -411,11 +411,15 @@ private fun TimeBar(uri: String, playing: Boolean, dur: Long) {
     var seeking by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(uri, playing) { while (true) { pos = Td.player.position; delay(if (playing) 200 else 800) } }
     val v = seeking ?: if (dur > 0) pos.toFloat() / dur else 0f
-    Slide(v, { seeking = it }, onEnd = { Td.player.seekTo((it * dur).toLong()); pos = (it * dur).toLong(); seeking = null })
+    val at = seeking?.let { (it * dur).toLong() } ?: pos
+    Slide(v, { seeking = it }, onEnd = {
+        if (dur > 0) { pos = (it * dur).toLong(); Td.player.seekTo(pos) }
+        seeking = null
+    }, height = 40.dp)
     Row(Modifier.fillMaxWidth()) {
-        Txt(fmtTime(((seeking ?: -1f).takeIf { it >= 0 }?.let { (it * dur).toLong() }) ?: pos), Type.t2.copy(fontSize = 12.sp), look.muted)
+        Txt(fmtTime(at), Type.t2.copy(fontSize = 12.sp), look.muted)
         Spacer(Modifier.weight(1f))
-        Txt("-" + fmtTime((dur - pos).coerceAtLeast(0)), Type.t2.copy(fontSize = 12.sp), look.muted)
+        Txt("-" + fmtTime((dur - at).coerceAtLeast(0)), Type.t2.copy(fontSize = 12.sp), look.muted)
     }
 }
 

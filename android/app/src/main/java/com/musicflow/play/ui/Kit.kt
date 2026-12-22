@@ -205,17 +205,22 @@ fun Slide(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier
     var dragging by remember { mutableStateOf(false) }
     var local by remember { mutableFloatStateOf(value) }
     val v = if (dragging) local else value
+    // The gestures below are set up once: without this they would keep the actions of the first song shown
+    // (its length), and a tap would then land at another second in the next songs.
+    val change by rememberUpdatedState(onChange)
+    val end by rememberUpdatedState(onEnd)
     Box(
         modifier.height(height).fillMaxWidth()
             .pointerInput(Unit) {
-                detectTapGestures { o -> val f = (o.x / size.width).coerceIn(0f, 1f); onChange(f); onEnd(f) }
+                detectTapGestures { o -> val f = (o.x / size.width).coerceIn(0f, 1f); change(f); end(f) }
             }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> dragging = true; local = (o.x / size.width).coerceIn(0f, 1f); onChange(local) },
-                    onDragEnd = { dragging = false; onEnd(local) },
-                    onDragCancel = { dragging = false },
-                ) { ch, _ -> local = (ch.position.x / size.width).coerceIn(0f, 1f); onChange(local) }
+                    onDragStart = { o -> dragging = true; local = (o.x / size.width).coerceIn(0f, 1f); change(local) },
+                    onDragEnd = { dragging = false; end(local) },
+                    // Interrupted: the last place chosen is kept (else the bar stayed stuck there without moving the music).
+                    onDragCancel = { dragging = false; end(local) },
+                ) { ch, _ -> local = (ch.position.x / size.width).coerceIn(0f, 1f); change(local) }
             }
             .drawBehind {
                 val th = track.toPx(); val y = size.height / 2
