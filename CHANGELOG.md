@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.6.1.0 — 2026-12 (Android et Windows)
+
+- **Nouveau thème « Iron Regent »** : une ambiance d'armure, sombre, en vert profond et gris acier, avec des bords et
+  des touches dorés. À choisir dans **Settings › Look › Colors** sur le téléphone, et dans les thèmes des réglages sur
+  PC. Il marche avec les trois styles (Liquid Glass, Glass et Classic).
+
+Aucune fonction n'a été retirée. Ton thème actuel ne change pas tant que tu n'en choisis pas un autre. Ta bibliothèque,
+tes playlists, tes favoris et tes réglages sont conservés.
+
 ## 3.6.0.0 — 2026-12 (Android)
 
 - **Fini les morceaux à 0:00** : Tunedrift les repère tout seul au démarrage. Un fichier mal construit est réparé sur
