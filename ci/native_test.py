@@ -232,6 +232,41 @@ shot("02-swipe")
 swipe.wait()
 time.sleep(2)
 shot("03-after-swipe")
+# The time bar: a tap at 3/4 of it goes to 3/4 of the song, also once another song of
+# another length plays with the player still open (the bar kept the length of the first one).
+def times():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    xml = adb("shell", "cat", "/sdcard/ui.xml", check=False)
+    left = re.search(r'text="(\d+):(\d\d)"[^>]*bounds="\[(\d+),(\d+)\]', xml)
+    right = re.search(r'text="-(\d+):(\d\d)"[^>]*bounds="\[\d+,\d+\]\[(\d+),(\d+)\]', xml)
+    if not left or not right:
+        return None
+    l, r = list(map(int, left.groups())), list(map(int, right.groups()))
+    return l[0] * 60 + l[1], r[0] * 60 + r[1], l[2], r[2], l[3]
+
+
+def command(name):
+    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", name, check=False)
+
+
+density = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1])
+seeks = []
+for name in ("Fmt mp3 - Tester.mp3", "Cut song.opus", "Fmt flac - Tester.flac"):
+    command(f"playuri:content://media/external/audio/media/{after[name][0]}")
+    time.sleep(2)
+    command("pause")
+    time.sleep(1)
+    t = times()
+    if t:
+        adb("shell", "input", "tap", str(t[2] + (t[3] - t[2]) * 3 // 4), str(t[4] - 20 * density // 160))
+        time.sleep(1.5)
+        got = times()
+        if got:
+            seeks.append((t[0], got[0], got[0] + got[1]))
+print("seeks (second before, second reached, length):", seeks)
+check(len(seeks) == 3 and seeks[1][2] < 60 < seeks[0][2] and all(b < 10 and abs(p - n * .75) <= 3 for b, p, n in seeks),
+      "the time bar goes to the second chosen, in every song")
+shot("03-seek")
 # The newest theme, on the settings screen and on the home screen (a look by eye).
 adb("shell", "am", "force-stop", PACKAGE)
 SETTINGS = f"/data/data/{PACKAGE}/shared_prefs/tunedrift.xml"

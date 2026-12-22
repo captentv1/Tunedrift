@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.6.2.0 — 2026-12 (Android et Windows)
+
+- **Barre de lecture réparée** : la musique va maintenant exactement à la seconde choisie. Avant, dès le deuxième
+  morceau, la barre gardait la durée du premier et tombait à côté. Elle est aussi plus facile à attraper, et le temps
+  restant s'affiche pendant que tu glisses.
+- **Plus de question « Add … ? »** : dans **Library › Playlists**, un appui sur une playlist Spotify ou YouTube
+  l'ajoute et l'ouvre directement. Pour télécharger ses morceaux, utilise le bouton **Download the rest** dans la
+  playlist.
+- **Le thème « Iron Regent »** (vert profond, acier et or) arrive pour tout le monde, sur téléphone et sur PC.
+
+Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages sont conservés.
+
 ## 3.6.1.0 — 2026-12 (Android et Windows)
 
 - **Nouveau thème « Iron Regent »** : une ambiance d'armure, sombre, en vert profond et gris acier, avec des bords et

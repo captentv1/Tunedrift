@@ -27,7 +27,6 @@ import com.musicflow.play.ui.AppModel
 import com.musicflow.play.ui.Btn
 import com.musicflow.play.ui.BtnKind
 import com.musicflow.play.ui.Card
-import com.musicflow.play.ui.Confirm
 import com.musicflow.play.ui.Ic
 import com.musicflow.play.ui.IconBtn
 import com.musicflow.play.ui.Panel
@@ -47,7 +46,8 @@ private const val STALE_MS = 12 * 60 * 60 * 1000L
 
 /**
  * Library › Playlists: the playlists of the Spotify account and of the YouTube account, each in its own section.
- * A tap adds one to the app's playlists (it then stays in sync), or opens it when it is already there.
+ * A tap adds one to the app's playlists at once, without a question (it then stays in sync), and opens it; it only
+ * opens it when it is already there. Its page has the button to download all its songs.
  * Not connected: a button to connect. Connected but no playlist: a button to create one there.
  */
 @Composable
@@ -87,6 +87,8 @@ private fun AccountSection(
     var shown by remember { mutableStateOf(if (connected) cached() else null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    // The playlist being added: a second tap meanwhile does not add it twice.
+    var adding by remember { mutableStateOf("") }
     fun refresh() {
         if (busy) return
         busy = true; error = ""
@@ -117,9 +119,7 @@ private fun AccountSection(
             val mine = lists.firstOrNull { it.row.source == source(l.id) }
             Card(l.name, if (mine != null) "In your playlists" else if (l.count >= 0) plural(l.count, "song") else service, null, {
                 if (mine != null) m.go(Route.Playlist(mine.id))
-                else m.confirm = Confirm("Add “${l.name}”?",
-                    "It joins your playlists with every song: the ones not on the phone play from the internet. It stays in sync with $service.",
-                    "Add", false, other = "Add and download", onOther = { add(m, l.name, l.id, true, preview) }) { add(m, l.name, l.id, false, preview) }
+                else if (adding.isEmpty()) { adding = l.id; add(m, l.name, l.id, preview) { adding = "" } }
             }, null, icon = if (l.liked) Ic.heart else Ic.list, width = 132.dp, url = l.image)
         }
     }
@@ -134,18 +134,18 @@ private fun AccountSection(
     } else if (error.isNotEmpty()) Txt(error, Type.t2, look.p.err, maxLines = 2)
 }
 
-private fun add(m: AppModel, name: String, id: String, download: Boolean, preview: suspend (String) -> ImportPreview) {
+private fun add(m: AppModel, name: String, id: String, preview: suspend (String) -> ImportPreview, done: () -> Unit) {
     m.say("Reading “$name”…")
     m.scope.launch {
         try {
             val p = preview(id)
-            val (pid, missing) = Importer.start(p, p.name.ifBlank { name }, download)
+            val (pid, missing) = Importer.start(p, p.name.ifBlank { name }, false)
             m.say(when {
                 missing == 0 -> "“$name”: every song is on your phone"
-                download -> "“$name”: downloading $missing songs"
                 else -> "“$name” added: $missing songs play from the internet"
             })
             m.go(Route.Playlist(pid))
         } catch (e: Exception) { m.say(e.message ?: "The import did not work.") }
+        done()
     }
 }
