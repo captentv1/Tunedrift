@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import com.musicflow.play.media.CoverSources
 import com.musicflow.play.media.LibraryFix
+import com.musicflow.play.online.DlItem
 import com.musicflow.play.online.Online
+import com.musicflow.play.online.OnlineSong
 import kotlinx.coroutines.delay
 
 /**
@@ -19,6 +21,23 @@ object SelfTest {
         Log.i("TdKaraoke", "start song=$song")
         val r = try { com.musicflow.play.audio.VoiceSplit.selfTest(song) } catch (e: Throwable) { "result=error $e" }
         Log.i("TdKaraoke", r)
+    }
+
+    /**
+     * A file of the test computer is downloaded, then asked again under other ways of writing its title: it must not
+     * be downloaded twice.
+     */
+    suspend fun sameSong() {
+        fun ask(id: String, title: String, artist: String) = OnlineSong("pc:$id", title, artist, "", 90, url = "http://10.0.2.2:8123/song.mp3", ext = "mp3")
+        for ((o, want) in listOf(ask("t1", "Selftest Tune", "Tester") to "", ask("t2", "Selftest Tune (Remastered 2009)", "Tester") to "Already",
+            ask("t3", "Can You Feel It - 2017 Remaster", "The Jacksons") to "Already", ask("t4", "Selftest Tune (Live)", "Tester") to "")) {
+            Online.download(listOf(o))
+            var q: DlItem? = null
+            for (i in 0 until 60) { delay(500); q = Online.queue.value.lastOrNull { it.song.id == o.id }; if (q?.state == "done" || q?.state == "error") break }
+            val ok = q?.state == "done" && if (want.isEmpty()) q.msg.isEmpty() else q.msg.startsWith(want)
+            Log.i("TdSame", (if (ok) "OK " else "FAIL ") + "${o.title}: ${q?.state} ${q?.msg}")
+        }
+        Log.i("TdSame", "result=end")
     }
 
     /** A song looked for on YouTube Music, downloaded with its info and cover, then checked in the file. */

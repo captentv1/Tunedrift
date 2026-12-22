@@ -6,6 +6,7 @@ service (as a widget does), checks that Android's media session reports playback
 opens Now playing, the settings and the DJ mode, swipes the app away while it plays (the music must go on),
 and fails on any crash of the app. Screenshots go to the output folder for a look by eye.
 Usage: native_test.py <apk> <out_dir> <songs_dir>"""
+import base64
 import re
 import subprocess
 import sys
@@ -163,6 +164,76 @@ for _ in range(110):
         break
 print(dl)
 print(("OK   " if "result=done" in dl else "WARN ") + "a real song downloads from YouTube Music")
+
+# 6b. A cut song (0:00 in Android) is repaired in the same file, a song whose file is gone leaves the list, and a song
+# already on the phone is not downloaded twice.
+def listed_songs():
+    out = adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_id:duration:_data", check=False)
+    return {m[2].strip().rsplit("/", 1)[-1]: (m[0], int(m[1]) if m[1].isdigit() else 0) for m in re.findall(r"_id=(\d+), duration=(\w+), _data=(.*)", out)}
+
+
+whole = next(SONGS.glob("*.opus")).read_bytes()
+cut = OUT / "Cut song.opus"
+cut.write_bytes(whole[:len(whole) * 6 // 10])
+adb("push", str(cut), "/sdcard/Music/Tests/Cut song.opus")
+adb("shell", "content", "call", "--method", "scan_volume", "--uri", "content://media", "--arg", "external_primary", check=False, timeout=180)
+time.sleep(3)
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "su 0 rm '/data/media/0/Music/Tests/Fmt wav - Tester.wav'", check=False)
+before = listed_songs()
+print("before", before)
+adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+for _ in range(15):
+    time.sleep(3)
+    after = listed_songs()
+    if after.get("Cut song.opus", ("", 0))[1] and "Fmt wav - Tester.wav" not in after:
+        break
+print("after", after)
+check(after.get("Cut song.opus", ("", 0))[1] > 0, "a cut song is repaired (no more 0:00)")
+check(after.get("Cut song.opus", ("a",))[0] == before.get("Cut song.opus", ("b",))[0], "the repaired song keeps its place in the playlists (same id)")
+check("Fmt wav - Tester.wav" in before and "Fmt wav - Tester.wav" not in after, "a song whose file is gone leaves the list")
+
+import http.server
+import threading
+
+SONG = next(SONGS.glob("*.mp3")).read_bytes()
+
+
+class OneSong(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(SONG)))
+        self.end_headers()
+        self.wfile.write(SONG)
+
+
+threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8123), OneSong).serve_forever, daemon=True).start()
+adb("logcat", "-c", check=False)
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "sametest", check=False)
+same = ""
+for _ in range(40):
+    time.sleep(3)
+    same = adb("logcat", "-d", "-s", "TdSame:I", check=False)
+    if "result=" in same:
+        break
+print(same)
+check("result=end" in same and "FAIL" not in same, "a song downloads, and is not downloaded twice")
+
+# The cover swiped in the player: the next song's cover is seen beside it.
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "now", check=False)
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "shuffleall", check=False)
+time.sleep(6)
+w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+swipe = subprocess.Popen(["adb", "shell", "input", "swipe", str(w * 8 // 10), str(h * 4 // 10), str(w * 3 // 10), str(h * 4 // 10), "4000"])
+time.sleep(2.5)
+shot("02-swipe")
+swipe.wait()
+time.sleep(2)
+shot("03-after-swipe")
+# Small, in the job's log too: looked at without downloading the results.
+for name in ("02-swipe", "03-after-swipe"):
+    jpg = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(OUT / f"{name}.png"), "-vf", "scale=240:-1", "-q:v", "6", "-f", "mjpeg", "-"], capture_output=True).stdout
+    print(f"IMAGE {name} {base64.b64encode(jpg).decode()}")
 
 # 7. AI karaoke (3.0): the voice remover downloads, loads from the app's folder and separates a song (reported only:
 # the pack is published by the "Karaoke AI pack" workflow).
