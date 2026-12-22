@@ -119,7 +119,16 @@ object PcLink {
         val lastBoth = try { JSONObject(prefs.pcBoth.value.ifEmpty { "{}" }).optJSONArray("k") } catch (e: Exception) { null }
             .let { a -> (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.toHashSet() }
         pcOnly.removeAll { key(it.optString("title"), it.optString("artist")) in lastBoth }
-        val both = pcKeys.filter { it in phoneKeys }.toHashSet()
+        // Deleted on the phone by the person, or already there under another way of writing its title: not copied again.
+        val deleted = prefs.deletedSongs.value
+        val phoneIndex = com.musicflow.play.data.SameSong.of(lib)
+        pcOnly.removeAll { t -> Remote.key(t.optString("title"), t.optString("artist")) in deleted ||
+            phoneIndex.find(t.optString("title"), t.optString("artist"), t.optDouble("length_s", 0.0).toInt()) != null }
+        val pcIndex = com.musicflow.play.data.SameSong.Index((0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) },
+            { it.optString("title") }, { it.optString("artist") }, { it.optDouble("length_s", 0.0).toInt() })
+        // The songs one side deleted stay remembered while the other side has them: forgotten after one sync, they came
+        // back at the next one.
+        val both = (pcKeys.filter { it in phoneKeys } + lastBoth.filter { it in pcKeys || it in phoneKeys }).toHashSet()
         var got = 0; var sent = 0; var full = 0
         // The computer's songs → the phone (the files as they are), as many as fit with 1 GB kept free.
         if (Online.supported && pcOnly.isNotEmpty()) {
@@ -140,6 +149,9 @@ object PcLink {
             for (s in lib.songs) {
                 if (sent >= SEND_AT_ONCE) break
                 if (Remote.isRemote(s.uri) || s.path.isEmpty() || key(s.title, s.artist) in pcKeys || key(s.title, s.artist) in lastBoth) continue
+                if (pcIndex.find(s.title, s.artist, (s.durationMs / 1000).toInt()) != null) continue
+                // A broken song (0:00) or one whose file is gone is not sent.
+                if (s.durationMs <= 0) continue
                 val f = java.io.File(s.path)
                 val size = if (f.canRead()) f.length() else s.size
                 if (size <= 0 || size > free) continue

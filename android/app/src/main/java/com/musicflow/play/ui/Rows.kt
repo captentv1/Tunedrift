@@ -80,7 +80,7 @@ fun rememberUrlCover(url: String, px: Int): ImageBitmap? {
 @Composable
 fun rememberStreamCover(uri: String, px: Int): ImageBitmap? {
     val ctx = LocalContext.current
-    var bmp by remember(uri, px) { mutableStateOf<ImageBitmap?>(null) }
+    var bmp by remember(uri, px) { mutableStateOf(com.musicflow.play.online.Remote.parse(uri)?.cover?.takeIf { it.isNotEmpty() }?.let { Artwork.cached(it, px)?.asImageBitmap() }) }
     LaunchedEffect(uri, px) {
         if (uri.isEmpty()) return@LaunchedEffect
         fun md() = com.musicflow.play.Td.player.currentItem()?.takeIf { it.mediaId == uri }?.mediaMetadata
@@ -115,7 +115,7 @@ fun Art(song: Song?, size: Dp, modifier: Modifier = Modifier, shape: Shape = Rou
     val web = url.ifEmpty { com.musicflow.play.online.Remote.parse(song?.uri)?.cover.orEmpty() }
     val img = when {
         song == null && stream.isNotEmpty() -> rememberStreamCover(stream, px)
-        web.isNotEmpty() -> rememberUrlCover(web, px)
+        web.isNotEmpty() -> rememberUrlCover(web, px) ?: if (url.isNotEmpty() && !remote) rememberCover(song, px) else null
         remote -> rememberWebCover(song!!.title, song.artist, song.album, px)
         else -> rememberCover(song, px)
     }
@@ -203,7 +203,9 @@ fun Card(
     val shape = if (round) CircleShape else RoundedCornerShape(look.radius - 8.dp)
     Column(modifier.width(width).press(onClick, scaleTo = .97f)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).shadow(if (look.dark) 14.dp else 10.dp, shape, ambientColor = Color.Black.copy(alpha = .3f), spotColor = Color.Black.copy(alpha = .3f))) {
-            if (mosaic.size >= 4) {
+            // The playlist's own cover; until it can be loaded (no connection), the covers of its songs.
+            val own = if (url.isNotEmpty()) rememberUrlCover(url, 640) else null
+            if (mosaic.size >= 4 && own == null) {
                 Column(Modifier.fillMaxSize().clip(shape)) {
                     for (r in 0 until 2) Row(Modifier.weight(1f)) {
                         for (c in 0 until 2) Art(mosaic[r * 2 + c], width / 2, Modifier.weight(1f), RoundedCornerShape(0.dp))

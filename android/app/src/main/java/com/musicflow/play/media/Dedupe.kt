@@ -1,7 +1,6 @@
 package com.musicflow.play.media
 
 import android.content.Context
-import android.net.Uri
 import android.os.Build
 import com.musicflow.play.Td
 import com.musicflow.play.data.Library
@@ -40,15 +39,18 @@ object Dedupe {
                 // Same length (2 s apart at most): a different song of the same name is never touched.
                 val sorted = g.sortedBy { it.durationMs }
                 val out = ArrayList<MutableList<Song>>()
-                for (s in sorted) {
+                // No length (0:00, a broken copy): it goes with the good copy of the same name.
+                val broken = sorted.filter { it.durationMs <= 0 }
+                for (s in sorted.filter { it.durationMs > 0 }) {
                     val last = out.lastOrNull()
                     if (last != null && s.durationMs - last.first().durationMs <= 2000) last += s else out += mutableListOf(s)
                 }
+                if (out.isEmpty()) out += broken.toMutableList() else out.first() += broken
                 out.filter { it.size > 1 }
             }
         }.map { g ->
-            // Kept: the biggest file (a copy cut in the middle is smaller), then the name without " (1)", then the oldest.
-            g.sortedWith(compareByDescending<Song> { it.size }
+            // Kept: one that plays, the biggest file (a copy cut in the middle is smaller), then the name without " (1)", then the oldest.
+            g.sortedWith(compareByDescending<Song> { it.durationMs > 0 }.thenByDescending { it.size }
                 .thenBy { copySuffix.containsMatchIn(java.io.File(it.path).nameWithoutExtension) }
                 .thenBy { it.dateAdded })
         }
@@ -69,7 +71,7 @@ object Dedupe {
             val gone = g.drop(1)
             Td.repo.mergeDuplicates(keep.uri, gone.map { it.uri })
             for (s in gone) {
-                val ok = try { ctx.contentResolver.delete(Uri.parse(s.uri), null, null) > 0 } catch (e: Throwable) { false }
+                val ok = SongFiles.deleteForGood(ctx, s.uri, s.path)
                 if (ok) deleted++ else left += s.uri
             }
         }

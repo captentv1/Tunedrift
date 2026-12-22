@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.6.0.0 — 2026-12 (Android)
+
+- **Fini les morceaux à 0:00** : Tunedrift les repère tout seul au démarrage. Un fichier mal construit est réparé sur
+  place (il garde ses playlists, son cœur et ses écoutes) ; un téléchargement coupé est repris, et l'ancien fichier
+  reste là tant que le nouveau n'est pas prêt. Un fichier incomplet n'est plus jamais ajouté à la bibliothèque.
+- **Un morceau supprimé disparaît vraiment** : plus de titre fantôme qui reste dans la liste, ici ou dans une autre
+  appli de musique. Il ne revient plus tout seul avec la synchro du PC ou d'une playlist. Pour le retrouver, il suffit
+  de le télécharger toi-même.
+- **Plus de doublons** : un morceau déjà sur le téléphone (ou copié depuis le PC) est reconnu même si son titre est
+  écrit autrement (« Remastered », « feat. », « Official Video »…). À l'import d'une playlist, il est relié au fichier
+  que tu as déjà, sans téléchargement. Un live, un remix ou une version acoustique restent des morceaux à part.
+- **Sans internet, les téléchargements attendent** (« Waiting for the internet ») et reprennent seuls, au lieu
+  d'échouer en boucle. Les morceaux du PC passent quand même, par le Wi-Fi.
+- **Pochettes des playlists sans connexion** : elles sont gardées sur le téléphone. Si une manque, les pochettes de
+  ses morceaux s'affichent à la place.
+- **Lecteur** : quand tu fais glisser la pochette, tu vois celle du morceau d'avant ou d'après arriver.
+- **Widget** : il prend vraiment la couleur de la pochette, comme le fond du lecteur, sans repasser par le violet
+  entre deux morceaux.
+
+Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages sont conservés.
+
 ## 3.5.1.0 — 2026-12 (Android)
 
 - **Tes playlists Spotify et YouTube dans la Bibliothèque** : dans **Library › Playlists**, deux nouvelles sections,

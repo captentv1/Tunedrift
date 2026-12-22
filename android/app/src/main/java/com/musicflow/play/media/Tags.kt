@@ -139,6 +139,17 @@ object Tags {
         return o.toByteArray()
     }
 
+    /** The picture inside a file, or null. */
+    private fun pictureIn(f: File): ByteArray? = try {
+        val r = android.media.MediaMetadataRetriever()
+        try { r.setDataSource(f.absolutePath); r.embeddedPicture } finally { r.release() }
+    } catch (x: Throwable) { null }
+
+    private fun ffmpeg(args: List<String>, out: File): Boolean = try {
+        val s = com.arthenica.ffmpegkit.FFmpegKit.executeWithArguments(args.toTypedArray())
+        com.arthenica.ffmpegkit.ReturnCode.isSuccess(s.returnCode) && out.length() > 1024
+    } catch (x: Throwable) { false }
+
     /** Opus (which jaudiotagger can't write): the file is copied as it is by FFmpeg, with its info, cover and lyrics. */
     private fun applyWithFfmpeg(f: File, e: TagEdit): Boolean {
         val out = File(f.parentFile, "tags-${System.nanoTime()}.${f.extension}")
@@ -146,33 +157,60 @@ object Tags {
         fun meta(k: String, v: String?) { if (v != null) args += listOf("-metadata", "$k=${v.trim()}") }
         meta("title", e.title); meta("artist", e.artist); meta("album", e.album); meta("album_artist", e.albumArtist)
         meta("genre", e.genre); meta("date", e.year); meta("track", e.track.filter { it.isDigit() }); meta("LYRICS", e.lyrics)
-        if (f.extension.lowercase() == "opus") e.cover?.let { meta("METADATA_BLOCK_PICTURE", android.util.Base64.encodeToString(pictureBlock(it), android.util.Base64.NO_WRAP)) }
+        // No new cover: the one of the file is put back (FFmpeg drops it while copying).
+        if (f.extension.lowercase() == "opus") (e.cover ?: pictureIn(f))?.let { meta("METADATA_BLOCK_PICTURE", android.util.Base64.encodeToString(pictureBlock(it), android.util.Base64.NO_WRAP)) }
         args += out.absolutePath
         return try {
-            val s = com.arthenica.ffmpegkit.FFmpegKit.executeWithArguments(args.toTypedArray())
-            val ok = com.arthenica.ffmpegkit.ReturnCode.isSuccess(s.returnCode) && out.length() > 1024
+            val ok = ffmpeg(args, out)
             if (ok) out.copyTo(f, overwrite = true)
             ok
         } catch (x: Throwable) { false } finally { out.delete() }
     }
 
-    /** Writes [edit] into the song. Android may first ask the person (NeedPermission): then call again. */
+    /**
+     * [f] put again in a clean file [out]: same sound (nothing is encoded again), same info and cover. For files that
+     * play but that Android can't measure (cut at the end, or "fragmented" M4A).
+     */
+    fun rebuild(f: File, out: File): Boolean {
+        val ext = f.extension.lowercase()
+        val args = arrayListOf("-y", "-hide_banner", "-loglevel", "error", "-i", f.absolutePath, "-map", "0:a:0", "-c", "copy", "-map_metadata", "0")
+        val cover = pictureIn(f)
+        if (ext == "opus") cover?.let { args += listOf("-metadata", "METADATA_BLOCK_PICTURE=" + android.util.Base64.encodeToString(pictureBlock(it), android.util.Base64.NO_WRAP)) }
+        if (ext == "m4a") args += listOf("-movflags", "+faststart")
+        args += out.absolutePath
+        if (!ffmpeg(args, out)) return false
+        if (ext != "opus" && ext != "webm") try {
+            val old = AudioFileIO.read(f).tag
+            val af = AudioFileIO.read(out)
+            val tag = af.tagOrCreateAndSetDefault
+            for (k in listOf(FieldKey.TITLE, FieldKey.ARTIST, FieldKey.ALBUM, FieldKey.ALBUM_ARTIST, FieldKey.YEAR, FieldKey.TRACK, FieldKey.GENRE, FieldKey.LYRICS))
+                try { old?.getFirst(k)?.takeIf { it.isNotBlank() }?.let { tag.setField(k, it) } } catch (x: Exception) { }
+            if (cover != null) { tag.deleteArtworkField(); tag.setField(artwork(cover)) }
+            af.commit()
+        } catch (x: Throwable) { }
+        return true
+    }
+
+    /** One song written at a time (two at once shared their work file and could mix up). */
+    private val writing = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Writes [edit] into the song. Android may first ask the person (NeedPermission): then call again. The work is
+     * done on a copy, which is checked, then put in the same file: a failure never damages the song.
+     */
     suspend fun write(ctx: Context, song: Song, edit: TagEdit): TagResult = withContext(Dispatchers.IO) {
+        writing.lock()
+        val uri = Uri.parse(song.uri)
+        val tmp = File(ctx.cacheDir, "tags-edit-${System.nanoTime()}." + song.ext.ifEmpty { "mp3" })
         try {
-            val direct = File(song.path)
-            if (song.path.isNotEmpty() && direct.canWrite()) {
-                apply(direct, edit)
-                MediaScannerConnection.scanFile(ctx, arrayOf(direct.absolutePath), null, null)
-                return@withContext TagResult.Ok
-            }
-            val uri = Uri.parse(song.uri)
-            val tmp = File(ctx.cacheDir, "tags-edit." + song.ext.ifEmpty { "mp3" })
             ctx.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+            val before = SongCheck.lengthMs(tmp)
             apply(tmp, edit)
+            val after = SongCheck.lengthMs(tmp)
+            if (before > 0 && kotlin.math.abs(after - before) > 2000) return@withContext TagResult.Failed("This file could not be changed safely: it stays as it was.")
             try {
-                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+                if (!SongFiles.overwrite(ctx, song.uri, song.path, tmp)) return@withContext TagResult.Failed("The file could not be written.")
             } catch (e: SecurityException) {
-                tmp.delete()
                 if (Build.VERSION.SDK_INT >= 30) {
                     return@withContext TagResult.NeedPermission(MediaStore.createWriteRequest(ctx.contentResolver, listOf(uri)).intentSender)
                 }
@@ -181,12 +219,11 @@ object Tags {
                 }
                 return@withContext TagResult.Failed("Android does not let the app change this file.")
             }
-            tmp.delete()
             if (song.path.isNotEmpty()) MediaScannerConnection.scanFile(ctx, arrayOf(song.path), null, null)
             TagResult.Ok
         } catch (e: Throwable) {
             TagResult.Failed(e.message ?: e.javaClass.simpleName)
-        }
+        } finally { tmp.delete(); writing.unlock() }
     }
 
     /** Asks once for the right to change several songs (Android 11 and newer), before a batch of writes. */

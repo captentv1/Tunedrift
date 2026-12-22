@@ -201,6 +201,78 @@ object SongFiles {
         return found?.let { libraryUri(it) }
     }
 
+    /**
+     * Android still lists this song but its file is gone (deleted by another way). Never true when its storage is not
+     * there (an SD card taken out) or when the app just may not see the file.
+     */
+    fun missing(ctx: Context, uri: String, path: String): Boolean {
+        if (!path.startsWith("/") || File(path).exists()) return false
+        val root = File(placeOf(File(path).parent.orEmpty()).root)
+        val state = try { Environment.getExternalStorageState(root) } catch (e: Exception) { return false }
+        if (!root.isDirectory || state != Environment.MEDIA_MOUNTED) return false
+        return try { ctx.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.close(); false } catch (e: java.io.FileNotFoundException) { true } catch (e: Exception) { false }
+    }
+
+    /**
+     * The file and its entry in Android's music list, both deleted, and checked: an entry left behind showed the
+     * song again in every music app, where it could not be played. False: Android must ask the person.
+     */
+    fun deleteForGood(ctx: Context, uri: String, path: String): Boolean {
+        val asked = try { ctx.contentResolver.delete(Uri.parse(uri), null, null) > 0 } catch (e: Throwable) { false }
+        if (!path.startsWith("/")) return asked
+        val f = File(path)
+        if (f.exists() && direct()) try { f.delete() } catch (e: Exception) { }
+        if (f.exists()) return false
+        // Read again: Android sees that nothing is there and drops what it still had.
+        if (!asked) scan(ctx, path, null)
+        return true
+    }
+
+    /**
+     * New content for a song, in the same file: it keeps its address, so its playlists, heart and plays stay (a file
+     * deleted then written again is another song for Android). [from] is kept aside until everything is written, and
+     * written again at the next start if the app was stopped in the middle (that left songs cut, shown 0:00).
+     * Throws SecurityException when Android must ask the person first.
+     */
+    fun overwrite(ctx: Context, uri: String, path: String, from: File): Boolean {
+        val want = from.length()
+        if (want <= 0) return false
+        val id = uri.substringAfterLast('/')
+        val keep = if (id.isNotEmpty() && id.all { it.isDigit() }) File(saving(ctx), id) else null
+        if (keep != null) {
+            val part = File(keep.path + ".part")
+            from.copyTo(part, overwrite = true)
+            if (!part.renameTo(keep)) { part.delete(); return false }
+        }
+        var refused: SecurityException? = null
+        val direct = File(path)
+        var ok = false
+        if (path.startsWith("/") && direct.canWrite()) ok = try {
+            java.io.FileOutputStream(direct).use { o -> from.inputStream().use { it.copyTo(o) } }
+            direct.length() == want
+        } catch (e: java.io.IOException) { false }
+        if (!ok) ok = try {
+            ctx.contentResolver.openOutputStream(Uri.parse(uri), "wt")!!.use { o -> from.inputStream().use { it.copyTo(o) } }
+            ctx.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { it.statSize } == want
+        } catch (e: SecurityException) { refused = e; false } catch (e: java.io.IOException) { false }
+        if (ok || refused != null) keep?.delete()
+        refused?.let { throw it }
+        return ok
+    }
+
+    private fun saving(ctx: Context) = File(ctx.noBackupFilesDir, "saving").apply { mkdirs() }
+
+    /** At start: the songs whose writing was cut are written again, whole. */
+    fun finishWriting(ctx: Context) {
+        for (f in saving(ctx).listFiles().orEmpty()) try {
+            if (!f.name.endsWith(".part")) {
+                val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, f.name.toLong())
+                ctx.contentResolver.openOutputStream(uri, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } }
+            }
+            f.delete()
+        } catch (e: java.io.IOException) { if (e is java.io.FileNotFoundException) f.delete() } catch (e: Exception) { f.delete() }
+    }
+
     /** The library address of a file of the phone, when Android knows it. */
     fun uriOfPath(ctx: Context, path: String): String? = try {
         val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI

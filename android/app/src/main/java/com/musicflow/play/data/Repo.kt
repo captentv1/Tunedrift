@@ -129,6 +129,8 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
     /** A reading is already waiting for its turn: asked again meanwhile (each download, each fix), it is not repeated. */
     private val scanWaiting = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    private var relinked = false
+
     fun scanNow() {
         if (!scanWaiting.compareAndSet(false, true)) return
         scope.launch {
@@ -148,6 +150,9 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
                         if (changed.isNotEmpty()) changed.chunked(500).forEach { db.tracks().upsert(it) }
                     }
                     scan.value = ScanState(running = false, found = found.size, lastMs = System.currentTimeMillis())
+                    // The songs without a length are looked at (see SongCheck), and the playlists use the files now here.
+                    com.musicflow.play.media.SongCheck.start(ctx)
+                    if (changed.isNotEmpty() || !relinked) { relinked = true; scope.launch { delay(3000); try { com.musicflow.play.online.Dynamic.relink() } catch (e: Exception) { } } }
                 } catch (e: SecurityException) {
                     scan.value = ScanState(running = false, error = "Allow access to your music to see your songs.")
                 } catch (e: Exception) {

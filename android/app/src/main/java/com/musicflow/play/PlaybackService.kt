@@ -1052,6 +1052,7 @@ class PlaybackService : MediaLibraryService() {
                 src.delete()
                 android.util.Log.i("TdConvert", "done")
             }
+            "sametest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.sameSong() }
             "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
             "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }
             "covtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.covers(this@PlaybackService) }

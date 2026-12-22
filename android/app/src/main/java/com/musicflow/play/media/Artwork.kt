@@ -112,14 +112,33 @@ object Artwork {
                 cache.get(key) ?: try {
                     // A picture kept on the phone (a playlist's cover picked in the gallery).
                     if (url.startsWith("/")) return@withContext decodeBytes(File(url).readBytes(), size)?.also { cache.put(key, it); missing.remove(key) }
+                    // Seen before: kept on the phone, so the playlists show their cover without a connection too.
+                    val kept = webFile(url)
+                    if (kept.isFile) decodeBytes(kept.readBytes(), size)?.let { cache.put(key, it); missing.remove(key); return@withContext it }
                     com.musicflow.play.online.Online.guard()
                     // The app's shared connections (kept open: the next cover of the same site comes faster).
                     val req = okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").build()
                     val bytes = com.musicflow.play.online.Online.quick.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null } ?: throw java.io.IOException("cover")
-                    decodeBytes(bytes, size)?.also { cache.put(key, it); missing.remove(key) }
+                    decodeBytes(bytes, size)?.also { keepWeb(kept, bytes); cache.put(key, it); missing.remove(key) }
                 } catch (e: Exception) { null } ?: run { missing.add(key); failedAt[key] = System.currentTimeMillis(); null }
             }
         }
+    }
+
+    private fun webDir() = File(com.musicflow.play.Td.app.cacheDir, "webcovers").apply { mkdirs() }
+    private fun webFile(url: String) = File(webDir(), java.security.MessageDigest.getInstance("MD5").digest(url.toByteArray()).joinToString("") { "%02x".format(it) })
+    private val webWrites = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Written aside then renamed (never half a picture); about 60 MB at most, the oldest go first. */
+    private fun keepWeb(f: File, bytes: ByteArray) {
+        try {
+            val part = File(f.path + "." + System.nanoTime())
+            part.writeBytes(bytes)
+            if (!part.renameTo(f)) part.delete()
+            if (webWrites.getAndIncrement() % 50 != 0) return
+            var total = 0L
+            for (x in webDir().listFiles().orEmpty().sortedByDescending { it.lastModified() }) { total += x.length(); if (total > 60_000_000L) x.delete() }
+        } catch (e: Exception) { }
     }
 
     fun clear() { cache.evictAll(); missing.clear(); failedAt.clear() }

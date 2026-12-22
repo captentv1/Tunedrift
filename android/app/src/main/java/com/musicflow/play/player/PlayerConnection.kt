@@ -217,6 +217,8 @@ class PlayerConnection(private val ctx: Context) {
     fun pause() = withPlayer { it.pause() }
     fun next() = withPlayer { it.seekToNextMediaItem() }
     fun previous() = withPlayer { if (it.currentPosition > 4000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem() }
+    /** The song before, whatever the position (the cover swiped: the one seen coming is the one that plays). */
+    fun previousSong() = withPlayer { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0) }
     fun seekTo(ms: Long) = withPlayer { it.seekTo(ms.coerceAtLeast(0)) }
     fun seekBy(ms: Long) = withPlayer { it.seekTo((it.currentPosition + ms).coerceIn(0, maxOf(0, it.duration))) }
     fun jumpTo(index: Int) = withPlayer { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }

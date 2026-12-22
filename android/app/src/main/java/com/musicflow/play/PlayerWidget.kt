@@ -117,7 +117,9 @@ open class PlayerWidget : AppWidgetProvider() {
             val uri = PlaybackService.uri
             if (uri != coverUri) {
                 coverUri = uri
-                setCover(null)
+                // Nothing plays: back to the app's color. Else the last cover stays until the new one is read, so the
+                // widget goes from one color to the next without a flash of violet in between.
+                if (uri.isEmpty()) setCover(null)
                 val song = try { Td.repo.library.value.byUri[uri] } catch (e: Exception) { null }
                 val title = PlaybackService.title; val artist = PlaybackService.artist
                 if (uri.isNotEmpty()) scope.launch {
@@ -129,7 +131,8 @@ open class PlayerWidget : AppWidgetProvider() {
                         uri.startsWith("content:") || uri.startsWith("file:") -> art.load(app, uri, "", 480) ?: art.forStream(app, "", title, artist, "", 480)
                         else -> art.forStream(app, try { Td.player.webCover(uri) } catch (e: Exception) { "" }, title, artist, "", 480)
                     }
-                    if (coverUri == uri && b != null) { setCover(b); drawNow(context) }
+                    // No cover at all: the app's color, not the one of the song before.
+                    if (coverUri == uri) { setCover(b); drawNow(context) }
                 }
             }
             scope.launch { loadLyrics(context, uri); drawNow(context) }
@@ -372,24 +375,26 @@ open class PlayerWidget : AppWidgetProvider() {
             val inner = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(inner)
             val hsv = FloatArray(3); Color.colorToHSV(color, hsv)
-            val base = Color.HSVToColor(floatArrayOf(hsv[0], (hsv[1] * 0.9f).coerceAtMost(0.75f), 0.20f))
+            val base = Color.HSVToColor(floatArrayOf(hsv[0], hsv[1].coerceAtMost(0.8f), 0.40f))
             c.drawColor(base)
             if (cover != null) {
                 val tiny = Bitmap.createScaledBitmap(cover, 6, 6, true)
-                val soft = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 150 }
+                val soft = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 110 }
                 // Wider than the widget so the edges of the tiny image (the hardest part) stay outside.
                 val big = maxOf(w, h) * 1.3f
                 c.drawBitmap(tiny, null, RectF((w - big) / 2, (h - big) / 2, (w + big) / 2, (h + big) / 2), soft)
                 if (tiny != cover) tiny.recycle()
             }
-            // The main color glows from the top left; the bottom right is darker so the white text reads well.
+            // The main color of the cover, clearly seen (as behind the player), glows from the top left; the bottom
+            // right is darker. Never too bright, so the white text reads well on a yellow or white cover.
+            val shown = Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], hsv[2].coerceAtMost(0.62f)))
             val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(w * 0.15f, h * 0.1f, maxOf(w, h) * 0.9f,
-                    Color.argb(120, Color.red(color), Color.green(color), Color.blue(color)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                    Color.argb(215, Color.red(shown), Color.green(shown), Color.blue(shown)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
             }
             c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glow)
             val shade = Paint().apply {
-                shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Color.argb(40, 0, 0, 0), Color.argb(150, 0, 0, 0), Shader.TileMode.CLAMP)
+                shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Color.argb(15, 0, 0, 0), Color.argb(110, 0, 0, 0), Shader.TileMode.CLAMP)
             }
             c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), shade)
             // A thin light edge, like glass.

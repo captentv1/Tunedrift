@@ -113,6 +113,7 @@ import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 import com.musicflow.play.ui.theme.rememberPulse
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -213,38 +214,90 @@ fun KeepScreenOn(on: Boolean) {
 private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modifier, stream: String = "", radio: Boolean = false) {
     val look = LocalTd.current
     val pulse = rememberPulse()
-    var drag by remember { mutableStateOf(Offset.Zero) }
+    val scope = rememberCoroutineScope()
+    // Sideways: the cover follows the finger, then slides to its end. Down: only follows.
+    val slide = remember { androidx.compose.animation.core.Animatable(0f) }
+    var down by remember { mutableFloatStateOf(0f) }
     val taps by Td.prefs.coverTaps.state.collectAsStateWithLifecycle()
     val scale by animateFloatAsState(if (playing) 1f else .94f, tween(300), label = "cover")
     val shape = RoundedCornerShape(26.dp)
+    // The songs just before and after, in the order they play: their covers wait on each side.
+    val ps by Td.player.state.collectAsStateWithLifecycle()
+    val lib by Td.repo.library.collectAsStateWithLifecycle()
+    fun near(step: Int): String {
+        if (radio) return ""
+        val at = ps.order.indexOf(ps.index)
+        if (at < 0) return ""
+        val round = ps.repeat == androidx.media3.common.Player.REPEAT_MODE_ALL && ps.order.size > 1
+        val i = (at + step).let { if (round) Math.floorMod(it, ps.order.size) else it }
+        return ps.order.getOrNull(i)?.let { ps.queue.getOrNull(it) }.orEmpty()
+    }
+    val before = near(-1)
+    val after = near(1)
+    val hasBefore by androidx.compose.runtime.rememberUpdatedState(before.isNotEmpty())
+    val hasAfter by androidx.compose.runtime.rememberUpdatedState(after.isNotEmpty())
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 22.dp.toPx() }
+
+    @Composable
+    fun Cover(s: Song?, uri: String) {
+        Art(s, 420.dp, Modifier.fillMaxSize(), shape, icon = if (radio) Ic.radio else Ic.note, stream = uri)
+        if (look.glassy) Box(Modifier.fillMaxSize().clip(shape).glass(look, shape, fill = Color.Transparent))
+    }
     Box(
         modifier.fillMaxWidth().aspectRatio(1f)
             .graphicsLayer { val s = scale * (1f + pulse.kick * .015f); scaleX = s; scaleY = s }
-            .offset { IntOffset(drag.x.roundToInt(), drag.y.coerceAtLeast(0f).roundToInt()) }
-            .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = .5f), spotColor = Color.Black.copy(alpha = .55f))
-            .pointerInput(song?.uri, radio) {
+            .offset { IntOffset(slide.value.roundToInt(), down.coerceAtLeast(0f).roundToInt()) }
+            .pointerInput(radio) {
                 var total = Offset.Zero
-                detectDragGestures(onDragStart = { total = Offset.Zero }, onDragEnd = {
+                var moving = false
+                detectDragGestures(onDragStart = { total = Offset.Zero; moving = !slide.isRunning }, onDragEnd = {
                     val ax = kotlin.math.abs(total.x); val ay = kotlin.math.abs(total.y)
-                    when {
-                        ax >= ay && total.x < -120 && !radio -> Td.player.next()
-                        ax >= ay && total.x > 120 && !radio -> Td.player.previous()
-                        ay > ax && total.y > 140 -> m.nowOpen = false
-                        ay > ax && total.y < -140 && !radio -> m.nowPane = "lyrics"
+                    down = 0f
+                    if (moving) {
+                        val step = size.width + gap
+                        when {
+                            ax >= ay && total.x < -120 && !radio -> scope.launch {
+                                if (hasAfter) turn(slide, -step) { Td.player.next() } else { Td.player.next(); slide.animateTo(0f, tween(200)) }
+                            }
+                            ax >= ay && total.x > 120 && !radio -> scope.launch {
+                                if (hasBefore) turn(slide, step) { Td.player.previousSong() } else { Td.player.previousSong(); slide.animateTo(0f, tween(200)) }
+                            }
+                            else -> {
+                                scope.launch { slide.animateTo(0f, tween(200)) }
+                                if (ay > ax && total.y > 140) m.nowOpen = false
+                                else if (ay > ax && total.y < -140 && !radio) m.nowPane = "lyrics"
+                            }
+                        }
                     }
-                    drag = Offset.Zero
-                }, onDragCancel = { drag = Offset.Zero }) { ch, d ->
+                }, onDragCancel = { down = 0f; if (moving) scope.launch { slide.animateTo(0f, tween(200)) } }) { ch, d ->
                     ch.consume(); total += d
-                    drag = if (kotlin.math.abs(total.x) >= kotlin.math.abs(total.y)) Offset(total.x * .6f, 0f) else Offset(0f, total.y * .5f)
+                    if (!moving) return@detectDragGestures
+                    val side = kotlin.math.abs(total.x) >= kotlin.math.abs(total.y)
+                    // Nothing on that side (first or last song, a radio): it resists.
+                    val x = if (!side) 0f else if (if (total.x < 0) hasAfter else hasBefore) total.x else total.x * .35f
+                    down = if (side) 0f else total.y * .5f
+                    scope.launch { slide.snapTo(x) }
                 }
             }
             .pointerInput(taps, radio) {
                 if (taps && !radio) detectTapGestures(onDoubleTap = { m.nowPane = "lyrics" }, onTap = { Td.player.next() })
             }
     ) {
-        Art(song, 420.dp, Modifier.fillMaxSize(), shape, icon = if (radio) Ic.radio else Ic.note, stream = stream)
-        if (look.glassy) Box(Modifier.fillMaxSize().clip(shape).glass(look, shape, fill = Color.Transparent))
+        // The neighbours: loaded in advance, seen only while the cover moves.
+        for ((uri, side) in listOf(before to -1f, after to 1f)) if (uri.isNotEmpty()) androidx.compose.runtime.key(side) {
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = side * (size.width + gap); alpha = if (slide.value * side < 0f) 1f else 0f }) { Cover(lib.byUri[uri], uri) }
+        }
+        Box(Modifier.fillMaxSize().shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = .5f), spotColor = Color.Black.copy(alpha = .55f))) { Cover(song, stream) }
     }
+}
+
+/** The cover slides out, its neighbour takes its place, then the song changes: the new cover is already at the middle. */
+private suspend fun turn(slide: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, to: Float, change: () -> Unit) {
+    val old = Td.player.state.value.let { it.uri to it.index }
+    slide.animateTo(to, tween(190))
+    change()
+    kotlinx.coroutines.withTimeoutOrNull(1500) { Td.player.state.first { (it.uri to it.index) != old } }
+    slide.snapTo(0f)
 }
 
 @Composable
