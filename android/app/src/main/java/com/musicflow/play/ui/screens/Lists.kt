@@ -130,15 +130,19 @@ fun ListScreen(m: AppModel, r: Route) {
     }
     fun saveOrder() { playlistId?.let { Td.repo.reorderPlaylist(it, order.toList()) } }
     // How a playlist's songs are shown: its own order (as made, or as on Spotify), or sorted. Only the view changes.
-    val inSort by Td.prefs.inListSort.state.collectAsStateWithLifecycle()
+    val inRaw by Td.prefs.inListSort.state.collectAsStateWithLifecycle()
+    val inFlipRaw by Td.prefs.inListSortFlip.state.collectAsStateWithLifecycle()
+    // The sorts of 3.6.3 (recent, az, za) read as a sort and its direction.
+    val (inSort, inFlip) = when (inRaw) { "recent" -> "added" to false; "az" -> "title" to false; "za" -> "title" to true; else -> inRaw to inFlipRaw }
     val sortable = playlistId != null && smart == null
-    if (sortable && !ordering && inSort != "custom") songs = when (inSort) {
-        "az" -> songs.sortedBy { com.musicflow.play.data.Library.fold(it.title) }
-        "za" -> songs.sortedByDescending { com.musicflow.play.data.Library.fold(it.title) }
+    if (sortable && !ordering && (inSort != "custom" || inFlip)) songs = when (inSort) {
+        "title" -> songs.sortedBy { com.musicflow.play.data.Library.fold(it.title) }
         "artist" -> songs.sortedWith(compareBy({ com.musicflow.play.data.Library.fold(it.artist) }, { com.musicflow.play.data.Library.fold(it.title) }))
-        "recent" -> songs.asReversed()
+        "album" -> songs.sortedWith(compareBy({ com.musicflow.play.data.Library.fold(it.album) }, { it.trackNo }))
+        // The playlist's order is the order the songs were added: the last added first.
+        "added" -> songs.asReversed()
         else -> songs
-    }
+    }.let { if (inFlip) it.asReversed() else it }
     // Search in the list (title, artist, album): only the songs shown change, the list itself stays as it is.
     var find by remember(r) { mutableStateOf("") }
     val shown = remember(songs, find, ordering) {
@@ -209,7 +213,7 @@ fun ListScreen(m: AppModel, r: Route) {
         }
         if (sortable && !ordering && songs.size > 1) item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                items(IN_LIST_SORTS) { (id, name) -> Chip(name, inSort == id, { Td.prefs.inListSort.value = id }) }
+                item { com.musicflow.play.ui.SortButton(IN_LIST_SORTS, inSort, inFlip, { id, f -> Td.prefs.inListSort.value = id; Td.prefs.inListSortFlip.value = f }) }
             }
         }
         smart?.let { rules -> item { Txt(com.musicflow.play.data.Smart.describe(rules), Type.t2, look.muted, Modifier.padding(bottom = 10.dp, start = 4.dp), maxLines = 3) } }
@@ -385,4 +389,10 @@ private fun ago(t: Long): String {
 }
 
 /** The ways a playlist's songs can be shown ("custom": the playlist's own order, as on Spotify for an imported one). */
-private val IN_LIST_SORTS = listOf("custom" to "Custom order", "recent" to "Recently added", "az" to "Title A–Z", "za" to "Title Z–A", "artist" to "Artist")
+private val IN_LIST_SORTS = listOf(
+    com.musicflow.play.ui.SortWay("custom", "Custom order"),
+    com.musicflow.play.ui.SortWay("added", "Date added", ascFirst = false),
+    com.musicflow.play.ui.SortWay("title", "Title"),
+    com.musicflow.play.ui.SortWay("artist", "Artist"),
+    com.musicflow.play.ui.SortWay("album", "Album"),
+)

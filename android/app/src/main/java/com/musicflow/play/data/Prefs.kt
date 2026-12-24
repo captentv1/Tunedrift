@@ -74,10 +74,14 @@ class Prefs(ctx: Context) {
     val hiddenSongs = Pref("hidden_songs", emptySet<String>())
     val libraryTab = Pref("library_tab", "songs")
     val songSort = Pref("song_sort", "title")
-    /** How the Playlists page orders the playlists: recent (last changed), new, old, az, za. */
+    /** The song sort turned around (Z→A, oldest first…), with the Sort button. */
+    val songSortFlip = Pref("song_sort_flip", false)
+    /** How the Playlists page orders the playlists: recent (last changed), added, name (3.6.3: new, old, az, za). */
     val playlistsSort = Pref("playlists_sort", "recent")
-    /** How a playlist's songs are shown (its own order is kept): custom (as made, or as on Spotify), az, za, artist, recent, old. */
+    val playlistsSortFlip = Pref("playlists_sort_flip", false)
+    /** How a playlist's songs are shown (its own order is kept): custom (as made, or as on Spotify), added, title, artist, album. */
     val inListSort = Pref("in_list_sort", "custom")
+    val inListSortFlip = Pref("in_list_sort_flip", false)
 
     // Playback
     /** Between two songs, the end of one fades into the start of the next for this many seconds (0: off). */

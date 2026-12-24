@@ -45,6 +45,7 @@ object Ic {
     val search by lazy { icon("search", "M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z") }
     val gear by lazy { icon("gear", "M13.7 2l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 3-2 1.7a7 7 0 0 1 0 2l2 1.7-1.7 3-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-3 2-1.7a7 7 0 0 1 0-2l-2-1.7 1.7-3 2.5.9c.5-.4 1.1-.7 1.7-.9l.5-2.6h3.4zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z") }
     val more by lazy { icon("more", "M12 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 7a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 7a2 2 0 1 1 0 4 2 2 0 0 1 0-4z") }
+    val sort by lazy { icon("sort", "M3 6h18v2H3zM3 11h12v2H3zM3 16h6v2H3z") }
     val down by lazy { icon("down", "M5.6 8.3L12 14.6l6.4-6.3 1.4 1.4L12 17.5 4.2 9.7z") }
     val plus by lazy { icon("plus", "M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z") }
     val up by lazy { icon("up", "M12 6.5l7.8 7.8-1.4 1.4L12 9.4l-6.4 6.3-1.4-1.4z") }

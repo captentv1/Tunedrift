@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.6.4.0 — 2026-12 (Android)
+
+- **Le widget reprend ta musique** : quand l'appli était fermée, le bouton lecture du widget lançait un morceau au
+  hasard. Maintenant il reprend le dernier morceau écouté, au même endroit, avec la même file d'attente.
+- **Tri comme sur Spotify** : un seul bouton **Sort** (dans tes morceaux, dans Library › Playlists et dans chaque
+  playlist). Il affiche le tri choisi avec une flèche ↑ (croissant) ou ↓ (décroissant). Un appui ouvre la liste des
+  choix ; appuyer à nouveau sur le choix actuel inverse le sens.
+  - Playlists : **Recent**, **Date added**, **Name**.
+  - Dans une playlist : **Custom order** (l'ordre de Spotify), **Date added**, **Title**, **Artist**, **Album**.
+  - Ton tri choisi dans la 3.6.3 est gardé.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.6.3.0 — 2026-12 (Android)
 
 - **Playlists Spotify importées en entier, plus vite** : pour les playlists de Spotify lui-même (This Is, mixes,
