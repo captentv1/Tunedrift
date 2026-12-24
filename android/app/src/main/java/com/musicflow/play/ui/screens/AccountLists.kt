@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musicflow.play.Td
 import com.musicflow.play.data.Library
@@ -214,7 +215,7 @@ fun SourcePlaylistsScreen(m: AppModel, kind: String) {
                 if (inApp.isNotEmpty() && st != null) Section("In Tunedrift")
             }
         }
-        items(inApp, key = { "a" + it.id }) { p -> PlaylistCard(m, p) }
+        gridItems(inApp, key = { "a" + it.id }) { p -> PlaylistCard(m, p) }
         if (st != null && st.sp.connected) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
@@ -225,7 +226,7 @@ fun SourcePlaylistsScreen(m: AppModel, kind: String) {
                     if (st.error.isNotEmpty() && st.shown.orEmpty().any { !it.liked }) Txt(st.error, Type.t2, look.p.err, maxLines = 2)
                 }
             }
-            items(others, key = { "o" + it.id }) { l ->
+            gridItems(others, key = { "o" + it.id }) { l ->
                 Card(l.name, if (st.adding == l.id) "Adding…" else if (l.count >= 0) plural(l.count, "song") else st.sp.service, null, { st.tap(l, lists) },
                     null, icon = if (l.liked) Ic.heart else Ic.list, width = 400.dp, url = l.image)
             }
