@@ -65,19 +65,20 @@ fun PlaylistsScreen(m: AppModel) {
     val scope = rememberCoroutineScope()
     // Search in the playlists, by their name.
     var find by remember { mutableStateOf("") }
-    val sortBy by Td.prefs.playlistsSort.state.collectAsStateWithLifecycle()
+    val sortRaw by Td.prefs.playlistsSort.state.collectAsStateWithLifecycle()
+    val flipRaw by Td.prefs.playlistsSortFlip.state.collectAsStateWithLifecycle()
+    // The sorts of 3.6.3 (new, old, az, za) read as a sort and its direction.
+    val (sortBy, sortFlip) = when (sortRaw) { "new" -> "added" to false; "old" -> "added" to true; "az" -> "name" to false; "za" -> "name" to true; else -> sortRaw to flipRaw }
     // Delete mode: a tap on a playlist asks to delete it (the songs stay on the phone).
     var deleting by remember { mutableStateOf(false) }
-    val shownLists = remember(lists, find, sortBy) {
+    val shownLists = remember(lists, find, sortBy, sortFlip) {
         val f = com.musicflow.play.data.Library.fold(find.trim())
         val found = if (f.isEmpty()) lists else lists.filter { com.musicflow.play.data.Library.fold(it.name).contains(f) }
         when (sortBy) {
-            "new" -> found.sortedByDescending { it.row.createdAt }
-            "old" -> found.sortedBy { it.row.createdAt }
-            "az" -> found.sortedBy { com.musicflow.play.data.Library.fold(it.name) }
-            "za" -> found.sortedByDescending { com.musicflow.play.data.Library.fold(it.name) }
+            "added" -> found.sortedByDescending { it.row.createdAt }
+            "name" -> found.sortedBy { com.musicflow.play.data.Library.fold(it.name) }
             else -> found
-        }
+        }.let { if (sortFlip) it.asReversed() else it }
     }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = contentPadding(),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -112,7 +113,7 @@ fun PlaylistsScreen(m: AppModel) {
                 Section("Your playlists")
                 if (lists.size >= 4) Field(find, { find = it }, "Search in your playlists", Modifier.padding(bottom = 4.dp), icon = Ic.search)
                 if (lists.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                    items(PLAYLIST_SORTS, key = { it.first }) { (id, name) -> com.musicflow.play.ui.Chip(name, sortBy == id, { Td.prefs.playlistsSort.value = id }) }
+                    item(key = "sort") { com.musicflow.play.ui.SortButton(PLAYLIST_SORTS, sortBy, sortFlip, { id, f -> Td.prefs.playlistsSort.value = id; Td.prefs.playlistsSortFlip.value = f }) }
                     item(key = "delete") { com.musicflow.play.ui.Chip(if (deleting) "Done" else "Delete…", deleting, { deleting = !deleting }) }
                 }
                 if (deleting) Txt("Tap a playlist to delete it. The songs stay on the phone.", Type.t2, LocalTd.current.muted, Modifier.padding(start = 4.dp, bottom = 4.dp))
@@ -122,14 +123,10 @@ fun PlaylistsScreen(m: AppModel) {
         if (lists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Ic.list, "No playlist yet. Create one and add songs from their menu (⋮), or make a smart playlist that fills itself with rules.") }
         items(shownLists, key = { it.id }) { p ->
             // An imported playlist: the source's cover, every song counted, the ones not on the phone play online.
-            val web = p.dynamic && Online.supported
-            val all = if (web) p.entries.map { it.song } else p.songs
-            Card(p.name, (if (p.isSmart) "Smart · " else "") + plural(all.size, "song") + if (web) " · synced" else "", p.songs.firstOrNull(), {
-                if (deleting) m.confirm = com.musicflow.play.ui.Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) } }
-                else m.go(Route.Playlist(p.id))
-            }, if (deleting) null else ({ Td.player.play(all) }),
-                icon = if (p.isSmart) Ic.star else Ic.list, width = 400.dp, mosaic = p.songs.distinctBy { it.albumKey }.take(4),
-                url = p.shownCover(web))
+            // A long press opens its menu (open, rename, cover, sync, delete).
+            PlaylistCard(m, p, onTap = if (deleting) ({
+                m.confirm = com.musicflow.play.ui.Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) } }
+            }) else null)
         }
     }
 }
@@ -320,4 +317,8 @@ fun OnlineRow(o: OnlineSong, m: AppModel, list: List<OnlineSong> = emptyList()) 
 }
 
 /** The orders of the Playlists page ("recent": the last changed first, as before). */
-private val PLAYLIST_SORTS = listOf("recent" to "Recent", "new" to "Newest", "old" to "Oldest", "az" to "A–Z", "za" to "Z–A")
+private val PLAYLIST_SORTS = listOf(
+    com.musicflow.play.ui.SortWay("recent", "Recent", ascFirst = false),
+    com.musicflow.play.ui.SortWay("added", "Date added", ascFirst = false),
+    com.musicflow.play.ui.SortWay("name", "Name"),
+)

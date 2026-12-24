@@ -65,7 +65,8 @@ fun LibraryScreen(m: AppModel) {
     val ps by Td.player.state.collectAsStateWithLifecycle()
     // Worked out once per change of the library or of the sort, not at every song change of the player.
     val genresAll = remember(lib, tab) { if (tab == "genres") lib.songs.groupBy { it.genre.ifBlank { "Other" } }.toList().sortedByDescending { it.second.size } else emptyList() }
-    val sorted = remember(lib, webFavs, tab, sort) { sortSongs(if (tab == "favorites") lib.favorites + webFavs else lib.songs, sort) }
+    val flip by Td.prefs.songSortFlip.state.collectAsStateWithLifecycle()
+    val sorted = remember(lib, webFavs, tab, sort, flip) { sortSongs(if (tab == "favorites") lib.favorites + webFavs else lib.songs, sort).let { if (flip) it.asReversed() else it } }
 
     // The categories (Playlists, Songs, Artists…) are pinned above this page by the Library tab (AppUi.LibraryHub).
 
@@ -127,7 +128,10 @@ fun PlayBar(list: List<Song>, m: AppModel, sort: Boolean = false, extra: @Compos
             extra()
         }
         if (sort) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-            items(Library.SORTS) { (id, name) -> Chip(name, cur == id, { Td.prefs.songSort.value = id }) }
+            item {
+                val flip by Td.prefs.songSortFlip.state.collectAsStateWithLifecycle()
+                com.musicflow.play.ui.SortButton(SONG_SORTS, cur, flip, { id, f -> Td.prefs.songSort.value = id; Td.prefs.songSortFlip.value = f })
+            }
         }
     }
 }
@@ -164,3 +168,6 @@ object LocalTdHolder {
     @Composable
     fun look() = LocalTd.current
 }
+
+/** The song sorts, for the Sort button: A→Z ones go up first, the others (newest, most played…) down first. */
+private val SONG_SORTS = Library.SORTS.map { (id, name) -> com.musicflow.play.ui.SortWay(id, name, id in setOf("title", "artist", "album", "genre")) }

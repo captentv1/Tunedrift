@@ -332,6 +332,47 @@ fun Overlays(m: AppModel) {
     if (plc != null) lastPlc = plc
     Sheet(plc != null, { m.playlistCover = null }) { lastPlc?.let { PlaylistCoverEditor(it, m) } }
 
+    // ---- A playlist's menu (long press on it) ----
+    val plm = m.playlistMenu
+    var lastPlm by remember { mutableStateOf<Long?>(null) }
+    if (plm != null) lastPlm = plm
+    Sheet(plm != null, { m.playlistMenu = null }) {
+        val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+        val p = lists.firstOrNull { it.id == lastPlm } ?: return@Sheet
+        val web = p.dynamic && com.musicflow.play.online.Online.supported
+        val all = if (web) p.entries.map { it.song } else p.songs
+        fun close() { m.playlistMenu = null }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(6.dp)) {
+            Art(p.songs.firstOrNull(), 52.dp, icon = if (p.isSmart) Ic.star else Ic.list, url = p.shownCover(web))
+            Column(Modifier.weight(1f)) { Txt(p.name, Type.t1); Txt(plural(all.size, "song"), Type.t2, look.muted) }
+        }
+        MenuItem(Ic.list, "Open") { close(); m.go(Route.Playlist(p.id)) }
+        if (all.isNotEmpty()) {
+            MenuItem(Ic.play, "Play") { close(); Td.player.play(all) }
+            MenuItem(Ic.shuffle, "Shuffle") { close(); Td.player.play(all, 0, true) }
+        }
+        val rules = p.smart
+        if (rules != null) MenuItem(Ic.edit, "Edit the rules") { close(); m.smartEdit = SmartEdit(p.id, p.name, rules) }
+        else MenuItem(Ic.edit, "Rename") { close(); m.prompt = Prompt("Rename the playlist", p.name, "Rename", "Name") { Td.repo.renamePlaylist(p.id, it) } }
+        MenuItem(Ic.album, "Change the cover") { close(); m.playlistCover = p.id }
+        if (web) MenuItem(Ic.refresh, "Sync now") {
+            close(); m.say("Syncing “${p.name}”…")
+            m.scope.launch {
+                try {
+                    val r = com.musicflow.play.online.Dynamic.sync(p.id)
+                    m.say(if (r.added == 0 && r.removed == 0) "“${p.name}” is up to date" else "“${p.name}”: ${r.added} new, ${r.removed} removed")
+                } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
+            }
+        }
+        if (com.musicflow.play.online.Online.supported && p.remoteCount > 0) MenuItem(Ic.download, "Download all") {
+            close(); m.scope.launch { val n = com.musicflow.play.online.Dynamic.downloadMissing(p.id); m.say(if (n == 0) "Already downloading" else "Downloading ${plural(n, "song")} of “${p.name}”") }
+        }
+        MenuItem(Ic.trash, "Delete", look.p.err) {
+            close()
+            m.confirm = Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) } }
+        }
+    }
+
     // ---- Song info editor ----
     val edit = m.editSong
     var lastEdit by remember { mutableStateOf<Song?>(null) }
@@ -410,7 +451,7 @@ fun Overlays(m: AppModel) {
         }
     }
 
-    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null || m.news != null || m.smartEdit != null || m.playlistCover != null) { m.back() }
+    BackHandler(m.menuSong != null || m.addTo != null || m.editSong != null || m.prompt != null || m.confirm != null || m.news != null || m.smartEdit != null || m.playlistCover != null || m.playlistMenu != null) { m.back() }
 }
 
 @Composable

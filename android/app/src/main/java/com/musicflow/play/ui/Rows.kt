@@ -198,10 +198,12 @@ fun Card(
     mosaic: List<Song> = emptyList(),
     /** A cover found online, when there is no song on the phone. */
     url: String = "",
+    /** A long press (a playlist's menu, for example). */
+    onLong: (() -> Unit)? = null,
 ) {
     val look = LocalTd.current
     val shape = if (round) CircleShape else RoundedCornerShape(look.radius - 8.dp)
-    Column(modifier.width(width).press(onClick, scaleTo = .97f)) {
+    Column(modifier.width(width).press(onClick, onLong, scaleTo = .97f)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).shadow(if (look.dark) 14.dp else 10.dp, shape, ambientColor = Color.Black.copy(alpha = .3f), spotColor = Color.Black.copy(alpha = .3f))) {
             // The playlist's own cover; until it can be loaded (no connection), the covers of its songs.
             val own = if (url.isNotEmpty()) rememberUrlCover(url, 640) else null

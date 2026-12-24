@@ -953,7 +953,7 @@ class PlaybackService : MediaLibraryService() {
             val cmd = intent.getStringExtra(EXTRA_COMMAND).orEmpty()
             // Right after the app starts, the library may not be read yet: the command waits for it (a few seconds)
             // instead of doing nothing (nothing played, and Android then closed the app for not showing its notification).
-            if (cmd in setOf("play", "shuffleall", "favorites", "mixtop", "mixnew") && player.mediaItemCount == 0 && Td.repo.library.value.songs.isEmpty()) {
+            if (cmd in setOf("play", "toggle", "shuffleall", "favorites", "mixtop", "mixnew") && player.mediaItemCount == 0 && Td.repo.library.value.songs.isEmpty()) {
                 scope.launch {
                     kotlinx.coroutines.withTimeoutOrNull(8_000) { Td.repo.library.first { it.songs.isNotEmpty() } }
                     runCommand(cmd)
@@ -1002,6 +1002,19 @@ class PlaybackService : MediaLibraryService() {
         main.postDelayed(releaseHold, 9_000)
     }
 
+    /** The queue kept when the music last stopped, played again from where it was (all songs shuffled if none). */
+    private fun resumeSaved() {
+        scope.launch {
+            if (player.mediaItemCount == 0) {
+                val r = savedQueue()
+                if (r.mediaItems.isEmpty()) return@launch
+                // restoreQueue() may have put it back meanwhile: then it is only played.
+                if (player.mediaItemCount == 0) player.setMediaItems(r.mediaItems, r.startIndex, r.startPositionMs)
+            }
+            player.prepare(); player.play()
+        }
+    }
+
     private fun runCommand(cmd: String) {
         val lib = Td.repo.library.value
         android.util.Log.i("TdCmd", "$cmd: state=${player.playbackState} index=${player.currentMediaItemIndex}/${player.mediaItemCount} at=${player.currentPosition}/${player.duration} playWhenReady=${player.playWhenReady}")
@@ -1024,9 +1037,10 @@ class PlaybackService : MediaLibraryService() {
             player.prepare(); player.play()
         }
         when (cmd) {
-            "play" -> { if (player.mediaItemCount == 0) start(lib.songs, true) else resume() }
+            // Nothing in the player yet (the app was closed): the song last played comes back, where it was, rather
+            // than a random song (the kept queue is read back a moment after the service starts).
+            "play", "toggle" -> if (player.mediaItemCount == 0) resumeSaved() else if (cmd == "toggle" && player.isPlaying) player.pause() else resume()
             "pause" -> player.pause()
-            "toggle" -> if (player.isPlaying) player.pause() else resume()
             "next" -> session?.player?.seekToNextMediaItem() ?: player.seekToNextMediaItem()
             "back10" -> player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
             "fwd10" -> player.seekTo(player.currentPosition + 10_000)
