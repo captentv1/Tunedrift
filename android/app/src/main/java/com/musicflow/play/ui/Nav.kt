@@ -89,6 +89,8 @@ class AppModel(val scope: CoroutineScope) {
     var fixAlbum by mutableStateOf<List<Song>?>(null)
     /** A playlist whose cover is being chosen. */
     var playlistCover by mutableStateOf<Long?>(null)
+    /** A playlist's menu (long press on it): open, play, rename, cover, sync, delete. */
+    var playlistMenu by mutableStateOf<Long?>(null)
     var carMode by mutableStateOf(false)
     /** A smart playlist being made or changed (its rules). */
     var smartEdit by mutableStateOf<SmartEdit?>(null)
@@ -145,6 +147,7 @@ class AppModel(val scope: CoroutineScope) {
             editMany != null -> editMany = null
             fixAlbum != null -> fixAlbum = null
             playlistCover != null -> playlistCover = null
+            playlistMenu != null -> playlistMenu = null
             carMode -> carMode = false
             soundOpen -> soundOpen = false
             lyricsFull -> lyricsFull = false

@@ -10,6 +10,13 @@
   - Playlists : **Recent**, **Date added**, **Name**.
   - Dans une playlist : **Custom order** (l'ordre de Spotify), **Date added**, **Title**, **Artist**, **Album**.
   - Ton tri choisi dans la 3.6.3 est gardé.
+- **Nouveaux onglets dans la Bibliothèque** : **Spotify**, **YouTube** et **My playlists**, à côté de Playlists,
+  Songs, Artists… Chacun a sa barre de recherche par nom.
+  - **Spotify** / **YouTube** : d'abord les playlists de ce service déjà dans Tunedrift, puis les autres playlists de
+    ton compte (un appui l'ajoute). Pas connecté ? Un bouton pour te connecter.
+  - **My playlists** : seulement les playlists que tu as créées dans Tunedrift, avec un bouton pour en créer une.
+- **Appui long sur une playlist** : un menu s'ouvre pour **Open**, **Play**, **Shuffle**, **Rename**, **Change the
+  cover**, **Sync now**, **Download all** ou **Delete**.
 - Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
 
 ## 3.6.3.0 — 2026-12 (Android)

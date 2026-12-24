@@ -123,14 +123,10 @@ fun PlaylistsScreen(m: AppModel) {
         if (lists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Ic.list, "No playlist yet. Create one and add songs from their menu (⋮), or make a smart playlist that fills itself with rules.") }
         items(shownLists, key = { it.id }) { p ->
             // An imported playlist: the source's cover, every song counted, the ones not on the phone play online.
-            val web = p.dynamic && Online.supported
-            val all = if (web) p.entries.map { it.song } else p.songs
-            Card(p.name, (if (p.isSmart) "Smart · " else "") + plural(all.size, "song") + if (web) " · synced" else "", p.songs.firstOrNull(), {
-                if (deleting) m.confirm = com.musicflow.play.ui.Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) } }
-                else m.go(Route.Playlist(p.id))
-            }, if (deleting) null else ({ Td.player.play(all) }),
-                icon = if (p.isSmart) Ic.star else Ic.list, width = 400.dp, mosaic = p.songs.distinctBy { it.albumKey }.take(4),
-                url = p.shownCover(web))
+            // A long press opens its menu (open, rename, cover, sync, delete).
+            PlaylistCard(m, p, onTap = if (deleting) ({
+                m.confirm = com.musicflow.play.ui.Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) } }
+            }) else null)
         }
     }
 }
