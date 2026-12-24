@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.6.3.0 — 2026-12 (Android)
+
+- **Playlists Spotify importées en entier, plus vite** : pour les playlists de Spotify lui-même (This Is, mixes,
+  sélections), que Spotify refuse de donner directement, Tunedrift lisait la page en la faisant défiler : c'était
+  très long et il manquait des morceaux (par exemple 54 seulement). Maintenant il demande les morceaux 100 par 100,
+  comme le fait le lecteur Spotify, et il prend tous les morceaux. Si ça ne marche pas, il revient à l'ancienne méthode.
+- **Le vrai nom et la vraie photo** : les playlists importées ne s'appellent plus « Your Library » et gardent la
+  photo d'origine de Spotify. Celles déjà importées avec le nom « Your Library » retrouvent leur nom et leur photo à
+  la prochaine synchro (bouton ↻ de la playlist).
+- **Trier les playlists** : dans Library › Playlists, choisis **Recent**, **Newest**, **Oldest**, **A–Z** ou **Z–A**.
+- **Trier les morceaux d'une playlist** : **Custom order** (l'ordre de la playlist, le même que sur Spotify),
+  **Recently added**, **Title A–Z**, **Title Z–A** ou **Artist**. Seul l'affichage change, l'ordre de la playlist reste.
+- **Supprimer des playlists plus facilement** : dans Library › Playlists, appuie sur **Delete…** puis sur la playlist
+  à supprimer (les morceaux restent sur le téléphone). La corbeille reste aussi dans chaque playlist.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.6.2.0 — 2026-12 (Android et Windows)
 
 - **Barre de lecture réparée** : la musique va maintenant exactement à la seconde choisie. Avant, dès le deuxième
