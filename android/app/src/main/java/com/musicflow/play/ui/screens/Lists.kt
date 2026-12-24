@@ -129,6 +129,16 @@ fun ListScreen(m: AppModel, r: Route) {
         songs = order.mapNotNull { byUri[it] }
     }
     fun saveOrder() { playlistId?.let { Td.repo.reorderPlaylist(it, order.toList()) } }
+    // How a playlist's songs are shown: its own order (as made, or as on Spotify), or sorted. Only the view changes.
+    val inSort by Td.prefs.inListSort.state.collectAsStateWithLifecycle()
+    val sortable = playlistId != null && smart == null
+    if (sortable && !ordering && inSort != "custom") songs = when (inSort) {
+        "az" -> songs.sortedBy { com.musicflow.play.data.Library.fold(it.title) }
+        "za" -> songs.sortedByDescending { com.musicflow.play.data.Library.fold(it.title) }
+        "artist" -> songs.sortedWith(compareBy({ com.musicflow.play.data.Library.fold(it.artist) }, { com.musicflow.play.data.Library.fold(it.title) }))
+        "recent" -> songs.asReversed()
+        else -> songs
+    }
     // Search in the list (title, artist, album): only the songs shown change, the list itself stays as it is.
     var find by remember(r) { mutableStateOf("") }
     val shown = remember(songs, find, ordering) {
@@ -195,6 +205,11 @@ fun ListScreen(m: AppModel, r: Route) {
                     }
                 })
                 if (songs.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(songs.firstOrNull { !com.musicflow.play.online.Remote.isRemote(it.uri) }, 0) })
+            }
+        }
+        if (sortable && !ordering && songs.size > 1) item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                items(IN_LIST_SORTS) { (id, name) -> Chip(name, inSort == id, { Td.prefs.inListSort.value = id }) }
             }
         }
         smart?.let { rules -> item { Txt(com.musicflow.play.data.Smart.describe(rules), Type.t2, look.muted, Modifier.padding(bottom = 10.dp, start = 4.dp), maxLines = 3) } }
@@ -368,3 +383,6 @@ private fun ago(t: Long): String {
         else -> "${min / 1440} days ago"
     }
 }
+
+/** The ways a playlist's songs can be shown ("custom": the playlist's own order, as on Spotify for an imported one). */
+private val IN_LIST_SORTS = listOf("custom" to "Custom order", "recent" to "Recently added", "az" to "Title A–Z", "za" to "Title Z–A", "artist" to "Artist")

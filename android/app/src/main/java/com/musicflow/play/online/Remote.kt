@@ -298,6 +298,10 @@ object Dynamic {
         val afterKeys = p.tracks.map { Remote.key(it.title, it.artist) }.toSet()
         Td.db.playlists().setItems(id, after)
         mark(id, p.cover)
+        // Spotify playlists imported before 3.6.3 could be named after the web player's side panel ("Your Library"):
+        // they get their real name back at the next sync. A name the person chose stays.
+        val now = Td.repo.playlists.value.firstOrNull { it.id == id }?.name.orEmpty()
+        if (now.equals("Your Library", true) && p.name.isNotBlank() && !p.name.equals("Your Library", true) && p.name != "Playlist") Td.repo.renamePlaylist(id, p.name)
         return SyncResult((afterKeys - beforeKeys).size, (beforeKeys - afterKeys).size, after.size)
     }
 

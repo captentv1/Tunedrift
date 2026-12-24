@@ -65,9 +65,19 @@ fun PlaylistsScreen(m: AppModel) {
     val scope = rememberCoroutineScope()
     // Search in the playlists, by their name.
     var find by remember { mutableStateOf("") }
-    val shownLists = remember(lists, find) {
+    val sortBy by Td.prefs.playlistsSort.state.collectAsStateWithLifecycle()
+    // Delete mode: a tap on a playlist asks to delete it (the songs stay on the phone).
+    var deleting by remember { mutableStateOf(false) }
+    val shownLists = remember(lists, find, sortBy) {
         val f = com.musicflow.play.data.Library.fold(find.trim())
-        if (f.isEmpty()) lists else lists.filter { com.musicflow.play.data.Library.fold(it.name).contains(f) }
+        val found = if (f.isEmpty()) lists else lists.filter { com.musicflow.play.data.Library.fold(it.name).contains(f) }
+        when (sortBy) {
+            "new" -> found.sortedByDescending { it.row.createdAt }
+            "old" -> found.sortedBy { it.row.createdAt }
+            "az" -> found.sortedBy { com.musicflow.play.data.Library.fold(it.name) }
+            "za" -> found.sortedByDescending { com.musicflow.play.data.Library.fold(it.name) }
+            else -> found
+        }
     }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = contentPadding(),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -101,6 +111,11 @@ fun PlaylistsScreen(m: AppModel) {
                 if (!Td.isPlay) AccountPlaylists(m, lists)
                 Section("Your playlists")
                 if (lists.size >= 4) Field(find, { find = it }, "Search in your playlists", Modifier.padding(bottom = 4.dp), icon = Ic.search)
+                if (lists.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                    items(PLAYLIST_SORTS, key = { it.first }) { (id, name) -> com.musicflow.play.ui.Chip(name, sortBy == id, { Td.prefs.playlistsSort.value = id }) }
+                    item(key = "delete") { com.musicflow.play.ui.Chip(if (deleting) "Done" else "Delete…", deleting, { deleting = !deleting }) }
+                }
+                if (deleting) Txt("Tap a playlist to delete it. The songs stay on the phone.", Type.t2, LocalTd.current.muted, Modifier.padding(start = 4.dp, bottom = 4.dp))
                 if (find.isNotBlank() && shownLists.isEmpty()) Txt("No playlist named “${find.trim()}”", Type.t2, LocalTd.current.muted, Modifier.padding(start = 4.dp))
             }
         }
@@ -109,7 +124,10 @@ fun PlaylistsScreen(m: AppModel) {
             // An imported playlist: the source's cover, every song counted, the ones not on the phone play online.
             val web = p.dynamic && Online.supported
             val all = if (web) p.entries.map { it.song } else p.songs
-            Card(p.name, (if (p.isSmart) "Smart · " else "") + plural(all.size, "song") + if (web) " · synced" else "", p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(all) },
+            Card(p.name, (if (p.isSmart) "Smart · " else "") + plural(all.size, "song") + if (web) " · synced" else "", p.songs.firstOrNull(), {
+                if (deleting) m.confirm = com.musicflow.play.ui.Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) } }
+                else m.go(Route.Playlist(p.id))
+            }, if (deleting) null else ({ Td.player.play(all) }),
                 icon = if (p.isSmart) Ic.star else Ic.list, width = 400.dp, mosaic = p.songs.distinctBy { it.albumKey }.take(4),
                 url = p.shownCover(web))
         }
@@ -300,3 +318,6 @@ fun OnlineRow(o: OnlineSong, m: AppModel, list: List<OnlineSong> = emptyList()) 
         IconBtn(Ic.more, { m.menu(asSong(o)) }, size = 38.dp)
     }
 }
+
+/** The orders of the Playlists page ("recent": the last changed first, as before). */
+private val PLAYLIST_SORTS = listOf("recent" to "Recent", "new" to "Newest", "old" to "Oldest", "az" to "A–Z", "za" to "Z–A")

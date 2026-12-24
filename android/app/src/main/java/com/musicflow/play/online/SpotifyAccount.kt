@@ -240,7 +240,7 @@ object SpotifyAccount {
                 return s != "https" && s != "http"
             }
 
-            override fun onPageCommitVisible(view: WebView?, url: String?) { view?.evaluateJavascript(JS_WIDE, null) }
+            override fun onPageCommitVisible(view: WebView?, url: String?) { view?.evaluateJavascript(JS_WIDE, null); view?.evaluateJavascript(JS_HOOK, null) }
         }
         w.translationX = -5000f
         val parent = try { host?.invoke() } catch (e: Exception) { null }
@@ -500,43 +500,158 @@ object SpotifyAccount {
     suspend fun preview(id: String): ImportPreview = lock.withLock {
         val pid = if (id == "liked") "liked" else id.filter { it.isLetterOrDigit() }
         val source = "spotify:account:$pid"
+        // The name and the cover come from the playlist's details, which Spotify gives for every playlist (its own
+        // ones too), even when it refuses to give the songs: they are kept for the reading from the web player.
+        var name = if (pid == "liked") "Liked Songs" else ""
+        var cover = ""
         try {
             if (pid == "liked") {
                 val songs = paged("/me/tracks?limit=50").mapNotNull { track(it.optJSONObject("track")) }
                 if (songs.isNotEmpty()) return@withLock ImportPreview("Liked Songs", source, songs)
             } else {
                 val head = api("/playlists/$pid?fields=name,images")
-                val name = head.optString("name").ifEmpty { "Playlist" }
-                val cover = head.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty()
-                val rows = try { paged("/playlists/$pid/tracks?limit=100") } catch (e: ApiError) {
-                    if (e.code == 403 || e.code == 404) paged("/playlists/$pid/items?limit=100") else throw e
+                name = head.optString("name")
+                cover = head.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty()
+                val rows = try { paged("/playlists/$pid/items?limit=100") } catch (e: ApiError) {
+                    if (e.code == 403 || e.code == 404) paged("/playlists/$pid/tracks?limit=100") else throw e
                 }
-                val songs = rows.mapNotNull { track(it.optJSONObject("track") ?: it.optJSONObject("item")) }
-                if (songs.isNotEmpty()) return@withLock ImportPreview(name, source, songs, cover)
+                val songs = rows.mapNotNull { track(it.optJSONObject("item") ?: it.optJSONObject("track")) }
+                if (songs.isNotEmpty()) return@withLock ImportPreview(name.ifEmpty { "Playlist" }, source, songs, cover)
             }
         } catch (e: Exception) { if (!hasCookie()) throw Exception(e.message ?: "Spotify did not answer.") }
-        // Read from the web player's page, scrolled to the end.
+        // Spotify's own playlists (This Is, mixes, editorial) are refused by the Web API: they are read through the
+        // web player, with the web player's own requests (100 songs at a time), or else from its page, scrolled.
         load(WEB + if (pid == "liked") "/collection/tracks" else "/playlist/$pid")
-        delay(2000)
+        delay(1500)
+        js(JS_HOOK)
         js(JS_SCRAPE)
         var out = JSONObject()
+        var fast = JSONObject()
+        var pulling = false
         val end = System.currentTimeMillis() + 15 * 60 * 1000L
         while (System.currentTimeMillis() < end) {
-            delay(1000)
+            delay(700)
+            if (!pulling && js("String(!!(window.__mfpHook && window.__mfpHook.req))") == "true") { js(JS_PULL); pulling = true }
+            if (pulling) {
+                fast = try { JSONObject(js("JSON.stringify(window.__mfpPull || null)").ifEmpty { "{}" }.let { if (it == "null") "{}" else it }) } catch (e: Exception) { fast }
+                if (fast.optBoolean("done") && (fast.optJSONArray("items")?.length() ?: 0) > 0) break
+                if (fast.optBoolean("done")) pulling = false.also { js("window.__mfpHook.req = null; window.__mfpHook.failed = true") }
+            }
             val r = js("JSON.stringify(window.__mfpScrape || null)")
-            if (r.isEmpty() || r == "null") { js(JS_SCRAPE); continue }
+            if (r.isEmpty() || r == "null") { js(JS_HOOK); js(JS_SCRAPE); continue }
             out = try { JSONObject(r) } catch (e: Exception) { out }
-            if (out.optBoolean("done")) break
+            if (out.optBoolean("done") && !pulling) break
         }
+        js("window.__mfpStop = true")
         withContext(Dispatchers.Main) { idleLater() }
-        val items = out.optJSONArray("items") ?: JSONArray()
+        val fastItems = fast.optJSONArray("items") ?: JSONArray()
+        val items = if (fastItems.length() >= (out.optJSONArray("items")?.length() ?: 0)) fastItems else out.optJSONArray("items") ?: JSONArray()
         val songs = (0 until items.length()).map { items.getJSONObject(it) }.filter { it.optString("title").isNotEmpty() }.mapIndexed { i, x ->
-            val d = x.optString("duration").split(':').mapNotNull { it.toIntOrNull() }.fold(0) { a, b -> a * 60 + b }
+            val d = x.optInt("ms", 0).let { ms -> if (ms > 0) ms / 1000 else x.optString("duration").split(':').mapNotNull { it.toIntOrNull() }.fold(0) { a, b -> a * 60 + b } }
             OnlineSong("sp:$pid:$i", x.optString("title"), x.optString("artist"), x.optString("album"), d, x.optString("cover"))
         }
         if (songs.isEmpty()) throw Exception("Spotify showed no songs for this playlist.")
-        ImportPreview(if (pid == "liked") "Liked Songs" else out.optString("name").ifEmpty { "Playlist" }, source, songs)
+        val pageName = fast.optString("name").ifEmpty { out.optString("name") }.takeUnless { it.isBlank() || it.equals("Your Library", true) || it.equals("Spotify", true) }.orEmpty()
+        val pageCover = fast.optString("cover").ifEmpty { out.optString("cover") }.takeIf { it.startsWith("https://") }.orEmpty()
+        ImportPreview(name.ifEmpty { pageName }.ifEmpty { "Playlist" }, source, songs, cover.ifEmpty { pageCover })
     }
+
+    /**
+     * Keeps a copy of the web player's own request for a playlist's songs (its address, its session headers and its
+     * query), so the same request can be sent again for 100 songs at a time instead of scrolling the page.
+     */
+    private const val JS_HOOK = """
+(function(){
+  if (window.__mfpHook) return;
+  var hook = window.__mfpHook = { req: null, failed: false };
+  var want = /fetchPlaylist|fetchLibraryTracks/;
+  function keep(url, method, headers, body) {
+    if (hook.req || hook.failed || !/pathfinder/.test(url)) return;
+    if (!want.test(url) && !want.test(body || '')) return;
+    hook.req = { url: url, method: method || 'POST', headers: headers, body: body || '' };
+  }
+  function plain(h) {
+    var o = {};
+    try { if (!h) return o; if (h.forEach) h.forEach(function (v, k) { o[k] = v; }); else for (var k in h) o[k] = h[k]; } catch (e) {}
+    return o;
+  }
+  var of = window.fetch;
+  if (of) window.fetch = function (input, init) {
+    try {
+      if (input && typeof input === 'object' && input.url) {
+        var rq = input; var hd = plain(rq.headers);
+        if (/pathfinder/.test(rq.url)) rq.clone().text().then(function (b) { keep(rq.url, rq.method, hd, b); }).catch(function () {});
+      } else {
+        var u = String(input || '');
+        keep(u, init && init.method, plain(init && init.headers), init && typeof init.body === 'string' ? init.body : '');
+      }
+    } catch (e) {}
+    return of.apply(this, arguments);
+  };
+  var xo = XMLHttpRequest.prototype.open, xs = XMLHttpRequest.prototype.send, xh = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.open = function (m, u) { this.__mfp = { m: m, u: String(u), h: {} }; return xo.apply(this, arguments); };
+  XMLHttpRequest.prototype.setRequestHeader = function (k, v) { try { if (this.__mfp) this.__mfp.h[k] = v; } catch (e) {} return xh.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function (b) { try { var x = this.__mfp; if (x) keep(x.u, x.m, x.h, typeof b === 'string' ? b : ''); } catch (e) {} return xs.apply(this, arguments); };
+})()"""
+
+    /** Sends the web player's request again, 100 songs at a time, until every song of the playlist is read. */
+    private const val JS_PULL = """
+(function(){
+  var r = window.__mfpHook && window.__mfpHook.req;
+  if (!r || window.__mfpPull) return;
+  var state = window.__mfpPull = { done: false, items: [], total: 0, name: '', cover: '', diag: '' };
+  function biggest(srcs) {
+    var best = '', w = -1;
+    (srcs || []).forEach(function (s) { var x = s.width || s.maxWidth || 0; if (s.url && x >= w) { w = x; best = s.url; } });
+    return best;
+  }
+  function call(offset, limit) {
+    var url = r.url, body = r.body;
+    if (body) {
+      var j = JSON.parse(body); j.variables = j.variables || {}; j.variables.offset = offset; j.variables.limit = limit; body = JSON.stringify(j);
+    } else {
+      var u = new URL(url, location.href); var v = JSON.parse(u.searchParams.get('variables') || '{}');
+      v.offset = offset; v.limit = limit; u.searchParams.set('variables', JSON.stringify(v)); url = u.toString();
+    }
+    var init = { method: r.method || (body ? 'POST' : 'GET'), headers: r.headers, credentials: 'include' };
+    if (body && init.method !== 'GET') init.body = body;
+    return fetch(url, init).then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); });
+  }
+  function rows(j) {
+    var d = (j && j.data) || {};
+    var pl = d.playlistV2, lib = d.me && d.me.library && d.me.library.tracks;
+    if (pl) {
+      if (pl.name) state.name = pl.name;
+      var im = pl.images && pl.images.items && pl.images.items[0];
+      if (im && !state.cover) state.cover = biggest(im.sources);
+    }
+    var c = pl ? pl.content : lib;
+    if (!c) return null;
+    state.total = c.totalCount || state.total;
+    return (c.items || []).map(function (it) {
+      var w = it.itemV2 || it.item || it.track || {};
+      var t = w.data || w;
+      if (!t || !t.name) return null;
+      var al = t.albumOfTrack || t.album || {};
+      var ar = ((t.artists && t.artists.items) || []).map(function (a) { return (a.profile && a.profile.name) || a.name || ''; }).filter(Boolean);
+      var ms = (t.trackDuration && t.trackDuration.totalMilliseconds) || (t.duration && t.duration.totalMilliseconds) || 0;
+      return { title: t.name, artist: ar.join(', '), album: al.name || '', ms: ms, cover: biggest(al.coverArt && al.coverArt.sources) };
+    });
+  }
+  (async function () {
+    try {
+      var offset = 0, step = 100, guard = 0;
+      while (guard++ < 200) {
+        var got = rows(await call(offset, step));
+        if (got === null) { state.diag = 'unknown answer'; break; }
+        got.forEach(function (x) { if (x) state.items.push(x); });
+        offset += got.length;
+        if (!got.length || (state.total && offset >= state.total)) break;
+      }
+    } catch (e) { state.diag = String(e); }
+    state.done = true;
+  })();
+})()"""
 
     /** The web player's desktop layout (library on the side) in the hidden page. */
     private const val JS_WIDE = """
@@ -629,8 +744,16 @@ object SpotifyAccount {
   (async function () {
     try {
       for (var w = 0; w < 60 && !rows().length; w++) await sleep(500);
-      var h1 = document.querySelector('main h1, [data-testid="entityTitle"] h1, h1');
-      state.name = h1 ? h1.textContent.trim() : (document.title || '').replace(/\s*[|\-–]\s*Spotify.*$/i, '');
+      // Not the side panel's "Your Library" title: the playlist's own title, else the page's.
+      var og = document.querySelector('meta[property="og:title"]');
+      var h1 = document.querySelector('[data-testid="entityTitle"] h1, [data-testid="entityTitle"], [data-testid="playlist-page"] h1, main section h1');
+      var nm = h1 ? h1.textContent.trim() : '';
+      if (!nm || /^your library$/i.test(nm)) nm = og ? (og.getAttribute('content') || '').trim() : '';
+      if (!nm || /^your library$/i.test(nm)) nm = (document.title || '').replace(/\s*[|\-–]\s*(playlist by .*|Spotify.*)$/i, '').trim();
+      state.name = /^your library$/i.test(nm) ? '' : nm;
+      var oi = document.querySelector('meta[property="og:image"]');
+      var hi = document.querySelector('[data-testid="playlist-image"] img, [data-testid="entity-image"] img, main section img');
+      state.cover = (oi && oi.getAttribute('content')) || (hi && (hi.getAttribute('src') || '')) || '';
       if (!rows().length) {
         var txt = (document.body && document.body.innerText) || '';
         state.diag = JSON.stringify({ url: location.href.slice(0, 120), title: document.title.slice(0, 80),
@@ -641,7 +764,7 @@ object SpotifyAccount {
       read();
       var sc = scroller();
       var stale = 0, last = -1, limit = Date.now() + 15 * 60 * 1000;
-      while (Date.now() < limit) {
+      while (Date.now() < limit && !window.__mfpStop) {
         sc.scrollTop = sc.scrollTop + Math.max(200, sc.clientHeight - 150);
         await sleep(400);
         read();
@@ -653,7 +776,7 @@ object SpotifyAccount {
       }
       if (state.total && count() < state.total) {  // a second pass, slower, for the rows that were missed
         sc.scrollTop = 0; await sleep(800);
-        while (Date.now() < limit && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 4) {
+        while (Date.now() < limit && !window.__mfpStop && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 4) {
           sc.scrollTop = sc.scrollTop + Math.max(150, sc.clientHeight / 2);
           await sleep(700); read();
         }
