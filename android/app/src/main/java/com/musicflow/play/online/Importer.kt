@@ -10,7 +10,8 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
-data class ImportPreview(val name: String, val source: String, val tracks: List<OnlineSong>, val cover: String = "")
+/** [complete]: false when the source stopped answering before the end (a playlist then never loses songs, see Dynamic.apply). */
+data class ImportPreview(val name: String, val source: String, val tracks: List<OnlineSong>, val cover: String = "", val complete: Boolean = true)
 
 /** Playlists from a link (Spotify, Deezer, YouTube, YouTube Music), a file (m3u, csv, txt) or "Artist - Title" lines. */
 object Importer {
@@ -329,7 +330,7 @@ object Importer {
             OnlineSong("sc:$i:" + it.url, t, a, "", it.duration.toInt().coerceAtLeast(0), it.thumbnails.maxByOrNull { x -> x.height }?.url.orEmpty().replace("-large.", "-t500x500."))
         }
         if (tracks.isEmpty()) throw Exception("No song in this SoundCloud list.")
-        return ImportPreview(info.name, "soundcloud:$link", tracks, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty().replace("-large.", "-t500x500."))
+        return ImportPreview(info.name, "soundcloud:$link", tracks, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty().replace("-large.", "-t500x500."), complete = next == null)
     }
 
     private fun fromText(text: String): ImportPreview {
@@ -391,7 +392,8 @@ object Importer {
         } ?: entity.opt("visualIdentity")?.toString()?.let { Regex("""https://i\.scdn\.co/image/[A-Za-z0-9]+""").find(it)?.value }
         // An album: its cover is every song's cover.
         val all = if (kind == "album" && !cover.isNullOrEmpty()) tracks.map { it.copy(cover = cover) } else tracks
-        return ImportPreview(name, "spotify:$kind:$id", all, cover.orEmpty())
+        // This public page stops at 100 songs: a longer playlist read with the account before keeps the others.
+        return ImportPreview(name, "spotify:$kind:$id", all, cover.orEmpty(), complete = kind != "playlist" || list.length() < 100)
     }
 
     private fun deezer(link: String): ImportPreview {
@@ -418,7 +420,7 @@ object Importer {
             val next = page.optString("next")
             page = if (next.startsWith("https://api.deezer.com/")) JSONObject(get(next)) else null
         }
-        return ImportPreview(name, "deezer:$kind:$id", out, o.optString("picture_xl").ifEmpty { o.optString("cover_xl") })
+        return ImportPreview(name, "deezer:$kind:$id", out, o.optString("picture_xl").ifEmpty { o.optString("cover_xl") }, complete = page == null)
     }
 
     private fun youtube(link: String): ImportPreview {
@@ -437,7 +439,7 @@ object Importer {
             if (" - " in s.title && (s.artist.isEmpty() || s.artist.endsWith("VEVO", true))) s.copy(artist = s.title.substringBefore(" - ").trim(), title = s.title.substringAfter(" - ").trim())
             else s
         }
-        return ImportPreview(info.name, "youtube:" + info.id, tracks, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty())
+        return ImportPreview(info.name, "youtube:" + info.id, tracks, info.thumbnails.maxByOrNull { it.height }?.url.orEmpty(), complete = next == null)
     }
 
     /**

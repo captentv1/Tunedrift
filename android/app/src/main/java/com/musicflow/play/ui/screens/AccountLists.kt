@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.musicflow.play.data.Playlist
+import com.musicflow.play.online.Dynamic
 import com.musicflow.play.online.ImportPreview
 import com.musicflow.play.online.Importer
 import com.musicflow.play.online.SpotifyAccount
@@ -53,7 +54,7 @@ import com.musicflow.play.ui.theme.Type
 import kotlinx.coroutines.launch
 
 /** One playlist of the person's Spotify or YouTube account, as shown in Library › Playlists. */
-private data class AccList(val id: String, val name: String, val count: Int, val image: String, val liked: Boolean)
+internal data class AccList(val id: String, val name: String, val count: Int, val image: String, val liked: Boolean)
 
 /** The playlists are read again by themselves when the last reading is older than this. */
 private const val STALE_MS = 12 * 60 * 60 * 1000L
@@ -65,10 +66,10 @@ private const val STALE_MS = 12 * 60 * 60 * 1000L
  * Not connected: a button to connect. Connected but no playlist: a button to create one there.
  */
 /** What the screens need of one account (Spotify or YouTube). */
-private class AccSpec(
+internal class AccSpec(
     val service: String, val connected: Boolean, val prefix: String,
     val cached: () -> List<AccList>?, val cachedAt: () -> Long, val read: suspend () -> List<AccList>,
-    val source: (String) -> String, val preview: suspend (String) -> ImportPreview, val connect: () -> Unit, val createUrl: String,
+    val source: (String) -> String, val preview: suspend (String, suspend (ImportPreview) -> Unit) -> ImportPreview, val connect: () -> Unit, val createUrl: String,
 )
 
 private fun spec(m: AppModel, kind: String): AccSpec = if (kind == "youtube") AccSpec(
@@ -77,7 +78,7 @@ private fun spec(m: AppModel, kind: String): AccSpec = if (kind == "youtube") Ac
     cachedAt = { YouTubeAccount.cachedAt() },
     read = { YouTubeAccount.playlists().map { AccList(it.id, it.name, it.count, it.image, it.id == "LM") } },
     source = { id -> "youtube:account:" + id.filter { it.isLetterOrDigit() || it == '_' || it == '-' } },
-    preview = { id -> YouTubeAccount.preview(id) },
+    preview = { id, onPart -> YouTubeAccount.preview(id, onPart) },
     connect = { m.youtubeLogin = true; m.tab(Route.Import) },
     createUrl = "https://music.youtube.com/library/playlists",
 ) else AccSpec(
@@ -86,13 +87,13 @@ private fun spec(m: AppModel, kind: String): AccSpec = if (kind == "youtube") Ac
     cachedAt = { SpotifyAccount.cachedAt() },
     read = { SpotifyAccount.playlists().map { AccList(it.id, it.name, it.count, it.image, it.id == "liked") } },
     source = { id -> "spotify:account:" + if (id == "liked") "liked" else id.filter { it.isLetterOrDigit() } },
-    preview = { id -> SpotifyAccount.preview(id) },
+    preview = { id, onPart -> SpotifyAccount.preview(id, onPart) },
     connect = { m.spotifyLogin = true; m.tab(Route.Import) },
     createUrl = "https://open.spotify.com/collection/playlists",
 )
 
 /** The account's playlists: shown at once from the last reading, read again by itself when old, or by hand. */
-private class AccState(val sp: AccSpec, val m: AppModel) {
+internal class AccState(val sp: AccSpec, val m: AppModel) {
     var shown by mutableStateOf(if (sp.connected) sp.cached() else null)
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
@@ -109,12 +110,12 @@ private class AccState(val sp: AccSpec, val m: AppModel) {
     fun tap(l: AccList, lists: List<Playlist>) {
         val mine = lists.firstOrNull { it.row.source == sp.source(l.id) }
         if (mine != null) m.go(Route.Playlist(mine.id))
-        else if (adding.isEmpty()) { adding = l.id; add(m, l.name, l.id, sp.preview) { adding = "" } }
+        else if (adding.isEmpty()) { adding = l.id; add(m, l, sp) { adding = "" } }
     }
 }
 
 @Composable
-private fun rememberAcc(m: AppModel, kind: String): AccState {
+internal fun rememberAcc(m: AppModel, kind: String): AccState {
     val st = remember(kind) { AccState(spec(m, kind), m) }
     LaunchedEffect(kind) { if (st.sp.connected && (st.shown == null || System.currentTimeMillis() - st.sp.cachedAt() > STALE_MS)) st.refresh() }
     return st
@@ -209,7 +210,7 @@ fun SourcePlaylistsScreen(m: AppModel, kind: String) {
                 }
                 Field(find, { find = it }, "Search in $title", Modifier.padding(bottom = 4.dp), icon = Ic.search)
                 if (kind == "mine") Btn("New playlist", {
-                    m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> m.scope.launch { val id = Td.repo.createPlaylist(name); m.go(Route.Playlist(id)) } }
+                    m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> m.scope.launch { val id = Td.repo.createPlaylist(name); Td.repo.ready(id); m.go(Route.Playlist(id)) } }
                 }, Modifier.padding(top = 8.dp), icon = Ic.plus, kind = BtnKind.Primary)
                 if (st != null && !st.sp.connected) { Spacer(Modifier.height(10.dp)); ConnectPanel(st.sp) }
                 if (inApp.isNotEmpty() && st != null) Section("In Tunedrift")
@@ -248,18 +249,23 @@ fun PlaylistCard(m: AppModel, p: Playlist, onTap: (() -> Unit)? = null) {
         url = p.shownCover(web), onLong = { m.playlistMenu = p.id })
 }
 
-private fun add(m: AppModel, name: String, id: String, preview: suspend (String) -> ImportPreview, done: () -> Unit) {
-    m.say("Reading “$name”…")
+/** Adds a playlist of an account: its page opens at once with its name and cover, the songs come in while it is open. */
+private fun add(m: AppModel, l: AccList, sp: AccSpec, done: () -> Unit) {
     m.scope.launch {
+        var pid = 0L
         try {
-            val p = preview(id)
-            val (pid, missing) = Importer.start(p, p.name.ifBlank { name }, false)
-            m.say(when {
-                missing == 0 -> "“$name”: every song is on your phone"
-                else -> "“$name” added: $missing songs play from the internet"
-            })
-            m.go(Route.Playlist(pid))
-        } catch (e: Exception) { m.say(e.message ?: "The import did not work.") }
-        done()
+            val (id, fresh) = Dynamic.start(sp.source(l.id), l.name, l.image)
+            pid = id
+            Td.repo.ready(id)
+            m.go(Route.Playlist(id))
+            done()
+            if (!fresh) return@launch
+            val missing = Dynamic.fill(id) { onPart -> sp.preview(l.id, onPart) }.await()
+            m.say(if (missing == 0) "“${l.name}”: every song is on your phone" else "“${l.name}” is ready: ${plural(missing, "song")} from the internet")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            // Nothing could be read: the empty playlist was taken away, its page closes.
+            if (m.route == Route.Playlist(pid) && Td.db.playlists().playlist(pid) == null) m.back()
+            m.say(e.message ?: "The import did not work.")
+        } finally { done() }
     }
 }

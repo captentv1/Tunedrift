@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.7.0.0 — 2026-12 (Android)
+
+- **Les playlists s'ajoutent tout de suite** : un appui sur une playlist Spotify ou YouTube ouvre sa page aussitôt, avec
+  son nom et sa photo. Les premiers morceaux arrivent d'abord, le reste suit pendant que tu écoutes.
+- **Grandes playlists lues plus vite** : les morceaux Spotify sont demandés par 4 pages à la fois, plus une par une.
+- **Blocage réparé** : importer une playlist avec « télécharger » pouvait rester bloqué sans fin, et bloquer ensuite
+  tous les autres ajouts jusqu'au redémarrage de l'appli.
+- **Listes plus légères** : l'appli ne relit plus toutes les playlists à chaque écoute, cœur ou téléchargement.
+- **Plus de morceaux perdus** : si une synchro s'arrête au milieu, la playlist garde tous ses morceaux.
+- **Nouvelle page « All » dans la Bibliothèque** : tout au même endroit, un seul appui pour ouvrir.
+  - Une seule recherche pour les playlists, les artistes et les albums.
+  - Affichage en liste ou en grille, tri par **Recent** (les dernières ouvertes), **Date added** ou **Name**.
+  - **Épingler** une playlist en haut (appui long, « Pin to the top of the Library »).
+  - Le bouton **+** crée une playlist, une playlist intelligente ou importe un lien.
+- La Bibliothèque s'ouvre maintenant sur « All ». Tous les autres onglets sont toujours là, aucune fonction n'a été
+  retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.6.4.0 — 2026-12 (Android)
 
 - **Le widget reprend ta musique** : quand l'appli était fermée, le bouton lecture du widget lançait un morceau au

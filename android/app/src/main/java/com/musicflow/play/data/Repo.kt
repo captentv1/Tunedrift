@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -67,19 +68,26 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, Library.EMPTY)
 
+    /** The lines of the playlists that play online, already read: a change (a play, a heart, a new playlist) reads only the new ones. */
+    private var webEntries: Map<String, Entry> = emptyMap()
+
     val playlists: StateFlow<List<Playlist>> = combine(db.playlists().observePlaylists(), db.playlists().observeItems(), library) { rows, items, lib -> Triple(rows, items, lib) }
         .conflate().map { (rows, items, lib) ->
         val byList = items.groupBy { it.playlistId }
-        rows.map { r ->
+        val read = HashMap<String, Entry>()
+        val lists = rows.map { r ->
             val rules = SmartRules.decode(r.source)
             if (rules != null) Playlist(r, Smart.songs(lib, rules), smart = rules)
             else {
                 val entries = byList[r.id].orEmpty().mapNotNull { i ->
-                    lib.byUri[i.uri]?.let { Entry(it) } ?: com.musicflow.play.online.Remote.parse(i.uri)?.let { t -> Entry(t.asSong(), t) }
+                    lib.byUri[i.uri]?.let { Entry(it) } ?: read[i.uri]
+                        ?: (webEntries[i.uri] ?: com.musicflow.play.online.Remote.parse(i.uri)?.let { t -> Entry(t.asSong(), t) })?.also { read[i.uri] = it }
                 }
                 Playlist(r, entries.filter { it.remote == null }.map { it.song }, entries)
             }
         }
+        webEntries = read
+        lists
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /**
@@ -255,6 +263,9 @@ class Repo(private val ctx: Context, val db: TdDatabase, val prefs: Prefs) {
         if (uris.isNotEmpty()) db.playlists().setItems(id, uris)
         return id
     }
+
+    /** Waits until the screens know this new playlist (2 seconds at most): its page then opens already named. */
+    suspend fun ready(id: Long) { kotlinx.coroutines.withTimeoutOrNull(2000) { playlists.first { l -> l.any { it.id == id } } } }
 
     fun addToPlaylist(id: Long, uris: List<String>) = scope.launch {
         val now = db.playlists().items(id).map { it.uri }

@@ -13,12 +13,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -290,7 +295,7 @@ object SpotifyAccount {
         return bearer
     }
 
-    private class ApiError(msg: String, val code: Int) : Exception(msg)
+    private class ApiError(msg: String, val code: Int, val waitSec: Long = 0) : Exception(msg)
 
     private suspend fun api(path: String, post: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val t = token()
@@ -299,7 +304,7 @@ object SpotifyAccount {
         val b = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $t").header("App-Platform", "WebPlayer")
         if (post != null) b.post(post.toString().toRequestBody("application/json".toMediaType()))
         Online.http.newCall(b.build()).execute().use { r ->
-            if (!r.isSuccessful) throw ApiError("Spotify: error ${r.code}", r.code)
+            if (!r.isSuccessful) throw ApiError("Spotify: error ${r.code}", r.code, r.header("Retry-After")?.toLongOrNull() ?: 0)
             val body = r.body!!.string()
             if (body.isBlank()) JSONObject() else JSONObject(body)
         }
@@ -349,6 +354,33 @@ object SpotifyAccount {
         val id = made.optString("id").ifEmpty { throw Exception("Spotify did not create the playlist.") }
         for (part in uris.chunked(100)) api("/playlists/$id/tracks", JSONObject().put("uris", JSONArray(part)))
         return Triple(uris.size, songs.size, "$WEB/playlist/$id")
+    }
+
+    /**
+     * A long list of songs: the first page tells how many there are, then the others are asked four at a time (they
+     * were read one after the other). [onFirst] gets the first page at once.
+     */
+    private suspend fun pagedFast(path: String, onFirst: suspend (List<JSONObject>) -> Unit): List<JSONObject> = coroutineScope {
+        fun rows(d: JSONObject) = (d.optJSONArray("items") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+        val first = api(path)
+        val head = rows(first)
+        val step = first.optInt("limit"); val total = first.optInt("total")
+        val next = first.optString("next").takeIf { it.startsWith("http") } ?: return@coroutineScope head
+        // The size is not told: one page after the other, as before.
+        if (step <= 0 || total <= step) return@coroutineScope head + paged(next, 400)
+        val gate = Semaphore(4)
+        val rest = (step until total step step).map { from ->
+            async { gate.withPermit {
+                var tries = 0
+                while (true) {
+                    try { return@withPermit rows(api("$path&offset=$from")) }
+                    catch (e: ApiError) { if (e.code != 429 || ++tries > 3 || e.waitSec > 20) throw e; delay(1000L * e.waitSec.coerceAtLeast(2)) }
+                }
+                @Suppress("UNREACHABLE_CODE") emptyList<JSONObject>()
+            } }
+        }
+        onFirst(head)
+        head + rest.awaitAll().flatten()
     }
 
     private suspend fun paged(path: String, limit: Int = 80): List<JSONObject> {
@@ -497,7 +529,8 @@ object SpotifyAccount {
         }
     }
 
-    suspend fun preview(id: String): ImportPreview = lock.withLock {
+    /** [onPart]: gets the first songs as soon as they are read, while the others come. */
+    suspend fun preview(id: String, onPart: suspend (ImportPreview) -> Unit = {}): ImportPreview = lock.withLock {
         val pid = if (id == "liked") "liked" else id.filter { it.isLetterOrDigit() }
         val source = "spotify:account:$pid"
         // The name and the cover come from the playlist's details, which Spotify gives for every playlist (its own
@@ -506,16 +539,18 @@ object SpotifyAccount {
         var cover = ""
         try {
             if (pid == "liked") {
-                val songs = paged("/me/tracks?limit=50").mapNotNull { track(it.optJSONObject("track")) }
+                val songs = pagedFast("/me/tracks?limit=50") { part -> part.mapNotNull { track(it.optJSONObject("track")) }.let { if (it.isNotEmpty()) onPart(ImportPreview("Liked Songs", source, it)) } }.mapNotNull { track(it.optJSONObject("track")) }
                 if (songs.isNotEmpty()) return@withLock ImportPreview("Liked Songs", source, songs)
             } else {
                 val head = api("/playlists/$pid?fields=name,images")
                 name = head.optString("name")
                 cover = head.optJSONArray("images")?.optJSONObject(0)?.optString("url").orEmpty()
-                val rows = try { paged("/playlists/$pid/items?limit=100") } catch (e: ApiError) {
-                    if (e.code == 403 || e.code == 404) paged("/playlists/$pid/tracks?limit=100") else throw e
+                fun songsOf(l: List<JSONObject>) = l.mapNotNull { track(it.optJSONObject("item") ?: it.optJSONObject("track")) }
+                val first: suspend (List<JSONObject>) -> Unit = { part -> songsOf(part).let { if (it.isNotEmpty()) onPart(ImportPreview(name.ifEmpty { "Playlist" }, source, it, cover)) } }
+                val rows = try { pagedFast("/playlists/$pid/items?limit=100", first) } catch (e: ApiError) {
+                    if (e.code == 403 || e.code == 404) pagedFast("/playlists/$pid/tracks?limit=100", first) else throw e
                 }
-                val songs = rows.mapNotNull { track(it.optJSONObject("item") ?: it.optJSONObject("track")) }
+                val songs = songsOf(rows)
                 if (songs.isNotEmpty()) return@withLock ImportPreview(name.ifEmpty { "Playlist" }, source, songs, cover)
             }
         } catch (e: Exception) { if (!hasCookie()) throw Exception(e.message ?: "Spotify did not answer.") }
@@ -528,12 +563,18 @@ object SpotifyAccount {
         var out = JSONObject()
         var fast = JSONObject()
         var pulling = false
+        var shown = false
+        fun webSongs(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("title").isNotEmpty() }.mapIndexed { i, x ->
+            val d = x.optInt("ms", 0).let { ms -> if (ms > 0) ms / 1000 else x.optString("duration").split(':').mapNotNull { it.toIntOrNull() }.fold(0) { a, b -> a * 60 + b } }
+            OnlineSong("sp:$pid:$i", x.optString("title"), x.optString("artist"), x.optString("album"), d, x.optString("cover"))
+        }
         val end = System.currentTimeMillis() + 15 * 60 * 1000L
         while (System.currentTimeMillis() < end) {
             delay(700)
             if (!pulling && js("String(!!(window.__mfpHook && window.__mfpHook.req))") == "true") { js(JS_PULL); pulling = true }
             if (pulling) {
                 fast = try { JSONObject(js("JSON.stringify(window.__mfpPull || null)").ifEmpty { "{}" }.let { if (it == "null") "{}" else it }) } catch (e: Exception) { fast }
+                if (!shown) fast.optJSONArray("items")?.takeIf { it.length() > 0 }?.let { shown = true; onPart(ImportPreview(name.ifEmpty { "Playlist" }, source, webSongs(it), cover)) }
                 if (fast.optBoolean("done") && (fast.optJSONArray("items")?.length() ?: 0) > 0) break
                 if (fast.optBoolean("done")) pulling = false.also { js("window.__mfpHook.req = null; window.__mfpHook.failed = true") }
             }
@@ -546,14 +587,13 @@ object SpotifyAccount {
         withContext(Dispatchers.Main) { idleLater() }
         val fastItems = fast.optJSONArray("items") ?: JSONArray()
         val items = if (fastItems.length() >= (out.optJSONArray("items")?.length() ?: 0)) fastItems else out.optJSONArray("items") ?: JSONArray()
-        val songs = (0 until items.length()).map { items.getJSONObject(it) }.filter { it.optString("title").isNotEmpty() }.mapIndexed { i, x ->
-            val d = x.optInt("ms", 0).let { ms -> if (ms > 0) ms / 1000 else x.optString("duration").split(':').mapNotNull { it.toIntOrNull() }.fold(0) { a, b -> a * 60 + b } }
-            OnlineSong("sp:$pid:$i", x.optString("title"), x.optString("artist"), x.optString("album"), d, x.optString("cover"))
-        }
+        val songs = webSongs(items)
+        // Every song read? Otherwise a playlist already in the app keeps the ones that are missing here.
+        val complete = if (items === fastItems) fast.optBoolean("complete") else out.optBoolean("done") && items.length() >= out.optInt("total")
         if (songs.isEmpty()) throw Exception("Spotify showed no songs for this playlist.")
         val pageName = fast.optString("name").ifEmpty { out.optString("name") }.takeUnless { it.isBlank() || it.equals("Your Library", true) || it.equals("Spotify", true) }.orEmpty()
         val pageCover = fast.optString("cover").ifEmpty { out.optString("cover") }.takeIf { it.startsWith("https://") }.orEmpty()
-        ImportPreview(name.ifEmpty { pageName }.ifEmpty { "Playlist" }, source, songs, cover.ifEmpty { pageCover })
+        ImportPreview(name.ifEmpty { pageName }.ifEmpty { "Playlist" }, source, songs, cover.ifEmpty { pageCover }, complete)
     }
 
     /**
@@ -599,7 +639,7 @@ object SpotifyAccount {
 (function(){
   var r = window.__mfpHook && window.__mfpHook.req;
   if (!r || window.__mfpPull) return;
-  var state = window.__mfpPull = { done: false, items: [], total: 0, name: '', cover: '', diag: '' };
+  var state = window.__mfpPull = { done: false, complete: false, items: [], total: 0, name: '', cover: '', diag: '' };
   function biggest(srcs) {
     var best = '', w = -1;
     (srcs || []).forEach(function (s) { var x = s.width || s.maxWidth || 0; if (s.url && x >= w) { w = x; best = s.url; } });
@@ -646,7 +686,8 @@ object SpotifyAccount {
         if (got === null) { state.diag = 'unknown answer'; break; }
         got.forEach(function (x) { if (x) state.items.push(x); });
         offset += got.length;
-        if (!got.length || (state.total && offset >= state.total)) break;
+        if (state.total && offset >= state.total) { state.complete = true; break; }
+        if (!got.length) { state.complete = !state.total; break; }
       }
     } catch (e) { state.diag = String(e); }
     state.done = true;

@@ -200,6 +200,13 @@ interface PlaylistDao {
         touch(id)
     }
 
+    @Query("UPDATE playlist_items SET uri = :new WHERE playlistId = :id AND uri = :old")
+    suspend fun swapUri(id: Long, old: String, new: String)
+
+    /** Some songs get another address (their cover was found): only their lines are written, not the whole playlist. */
+    @Transaction
+    suspend fun swapUris(id: Long, swap: Map<String, String>) { for ((old, new) in swap) swapUri(id, old, new) }
+
     @Transaction
     suspend fun remove(id: Long) {
         clear(id)

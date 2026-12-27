@@ -165,8 +165,8 @@ private fun Page(m: AppModel, r: Route) {
     }
 }
 
-/** The categories of the Library tab, pinned above the list: Playlists first, then the library's own views. */
-private val LIB_CATS = listOf("playlists" to "Playlists") +
+/** The categories of the Library tab, pinned above the list: everything on one page, the playlists, then the library's own views. */
+private val LIB_CATS = listOf("all" to "All", "playlists" to "Playlists") +
     // The playlists of one place: Spotify, YouTube (GitHub version, which imports), or made in Tunedrift.
     (if (Td.isPlay) emptyList() else listOf("spotify" to "Spotify", "youtube" to "YouTube")) + listOf("mine" to "My playlists",
     "songs" to "Songs", "artists" to "Artists", "albums" to "Albums", "favorites" to "Favorites", "folders" to "Folders", "genres" to "Genres")
@@ -184,6 +184,7 @@ private fun LibraryHub(m: AppModel, r: Route) {
         }
         Box(Modifier.weight(1f)) {
             if (r == Route.Playlists) PlaylistsScreen(m)
+            else if (tab == "all") com.musicflow.play.ui.screens.AllLibraryScreen(m)
             else if (tab in SOURCE_TABS && !(Td.isPlay && tab != "mine")) com.musicflow.play.ui.screens.SourcePlaylistsScreen(m, tab)
             else LibraryScreen(m)
         }
