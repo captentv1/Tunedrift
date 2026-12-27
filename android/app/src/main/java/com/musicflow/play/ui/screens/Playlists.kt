@@ -87,7 +87,7 @@ fun PlaylistsScreen(m: AppModel) {
                 Head("Your music", "Playlists", plural(lists.size, "playlist"))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Btn("New playlist", {
-                        m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> scope.launch { val id = Td.repo.createPlaylist(name); m.go(Route.Playlist(id)) } }
+                        m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> scope.launch { val id = Td.repo.createPlaylist(name); Td.repo.ready(id); m.go(Route.Playlist(id)) } }
                     }, icon = Ic.plus, kind = BtnKind.Primary, big = true)
                     Btn("Smart", { m.smartEdit = com.musicflow.play.ui.SmartEdit(null, "", com.musicflow.play.data.SmartRules()) }, icon = Ic.star)
                     if (!Td.isPlay) Btn("Import", { m.tab(Route.Import) }, icon = Ic.download)
@@ -287,16 +287,15 @@ fun OnlineRow(o: OnlineSong, m: AppModel, list: List<OnlineSong> = emptyList()) 
     Row(Modifier.fillMaxWidth().press({
         val all = list.distinctBy { it.id }
         if (all.size > 1) {
-            m.say("Loading “${o.title}”…")
             Td.player.play(all.map(asSong), all.indexOfFirst { it.id == o.id }.coerceAtLeast(0))
-        } else Stream.play(m, o.title, o.artist, o.album, o.durationSec, o.cover, o.url)
+        } else Stream.play(o.title, o.artist, o.album, o.durationSec, o.cover, o.url)
     }, onLong = { m.menu(asSong(o)) }).padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Art(null, 48.dp, url = o.cover)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (o.kind.isNotEmpty() && o.kind != "Song") Txt(o.kind, Type.t2, look.accent,
                     Modifier.padding(end = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(look.accent.copy(alpha = .15f)).padding(horizontal = 6.dp, vertical = 1.dp))
-                Txt(o.title, Type.t1, modifier = Modifier.weight(1f, fill = false))
+                com.musicflow.play.ui.NowTitle(remember(o) { asSong(o).uri }, o.title, Modifier.weight(1f, fill = false))
             }
             Txt(listOf(o.artist, o.album, if (o.durationSec > 0) fmtTime(o.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
         }

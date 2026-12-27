@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The music plays here, with Android's own player (Media3 / ExoPlayer) in a media service: it goes on with the
@@ -218,34 +219,36 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Files of the phone as before; the songs of imported playlists that are not downloaded ("tdstream://…") are
-     * looked for online when the player reaches them, then played from there.
+     * looked for online when the player reaches them, then played from there (see StreamSource).
      */
     private fun streams(): androidx.media3.datasource.DataSource.Factory =
-        androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)) { spec ->
+        com.musicflow.play.player.StreamSource.Factory(androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)) { spec ->
             val t = com.musicflow.play.online.Remote.parse(spec.uri.toString())
             // AI karaoke: the song without its voice (or its voice alone), once it is ready.
             val split = if (t == null && ::karaoke.isInitialized) karaoke.resolve(spec.uri) else null
-            if (split != null) spec.withUri(split) else if (t == null) spec else {
-                val url = try {
-                    kotlinx.coroutines.runBlocking { com.musicflow.play.online.Remote.streamUrl(t) }
-                } catch (e: Exception) { throw java.io.IOException(e.message ?: "“${t.title}” was not found online.", e) }
-                spec.withUri(android.net.Uri.parse(url))
-            }
-        }
+            val pc = t?.let { com.musicflow.play.online.Remote.direct(it) }
+            if (split != null) spec.withUri(split) else if (pc != null) spec.withUri(android.net.Uri.parse(pc)) else spec
+        })
 
     /** A song of the saved queue: a file of the library, or a song of an imported playlist. */
     private fun itemOf(lib: Library, uri: String): MediaItem? =
         lib.byUri[uri]?.let { Items.of(it) } ?: com.musicflow.play.online.Remote.parse(uri)?.let { Items.of(it.asSong()) }
 
     /** The next songs to play from the internet are looked for now: no wait when the player reaches them. */
+    private var nextJob: kotlinx.coroutines.Job? = null
     private fun prefetchNext() {
+        nextJob?.cancel()
         val i = player.currentMediaItemIndex
         if (i < 0 || !com.musicflow.play.online.Online.supported) return
         val next = (1..2).mapNotNull { d ->
             val n = player.currentTimeline.let { tl -> if (tl.isEmpty) -1 else (0 until d).fold(i) { a, _ -> if (a < 0) a else tl.getNextWindowIndex(a, player.repeatMode, player.shuffleModeEnabled) } }
             if (n < 0 || n >= player.mediaItemCount) null else com.musicflow.play.online.Remote.parse(player.getMediaItemAt(n).mediaId)
         }
-        if (next.isNotEmpty()) scope.launch(Dispatchers.IO) { for (t in next) try { com.musicflow.play.online.Remote.streamUrl(t) } catch (e: Exception) { } }
+        if (next.isNotEmpty()) nextJob = scope.launch {
+            // The song just chosen first: the next ones wait until it plays (10 seconds at most).
+            for (n in 0 until 100) { if (player.isPlaying) break; delay(100) }
+            withContext(Dispatchers.IO) { for (t in next) com.musicflow.play.online.Remote.ready(t) }
+        }
     }
 
     // ---- The queue is kept, so the music resumes where it was ----
@@ -288,7 +291,10 @@ class PlaybackService : MediaLibraryService() {
         val cur = player.currentMediaItemIndex
         val kept = ArrayList<String>()
         var idx = 0
-        for (i in 0 until minOf(n, 3000)) {
+        // 3000 songs at most, around the one playing (it was always the first 3000: further in a very long queue, another
+        // song came back).
+        val from = (cur - 1000).coerceIn(0, maxOf(0, n - 3000))
+        for (i in from until minOf(n, from + 3000)) {
             val id = player.getMediaItemAt(i).mediaId
             if (isStream(id)) continue
             if (i <= cur) idx = kept.size
@@ -377,9 +383,14 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             var n = 0
+            var good = 0
             while (isActive) {
                 delay(1000)
                 n++
+                // Five seconds of music: the songs that could not be played before no longer count.
+                good = if (player.isPlaying) good + 1 else 0
+                if (good >= 5) errorsInARow = 0
+                autoplay()
                 val item = player.currentMediaItem
                 if (item != null && player.isPlaying && countedUri != item.mediaId && player.currentPosition > 15_000) {
                     countedUri = item.mediaId
@@ -409,6 +420,44 @@ class PlaybackService : MediaLibraryService() {
                 // The progress bar of the widgets moves while the music plays (only that part is sent).
                 if (n % 2 == 0 && player.isPlaying) PlayerWidget.progress(this@PlaybackService)
             }
+        }
+    }
+
+    // ---- Autoplay ----
+
+    private var autoplayFor = ""
+    private var autoplayJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Autoplay: near the end of the last song of the queue, similar songs of the library are added after it, so the
+     * music goes on (before the end, for the crossfade and the DJ transitions). Off in "Up next" or Settings →
+     * Playback. Not with repeat, "stop at the end of the song", a radio, or a long track (podcast, audiobook).
+     */
+    private fun autoplay() {
+        if (!Td.prefs.autoplay.value || !player.isPlaying || player.hasNextMediaItem() || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        if (sleepAt.value == -1L) return
+        val dur = player.duration
+        if (dur <= 0 || dur > LONG_MS || dur - player.currentPosition > 40_000) return
+        val here = player.currentMediaItem?.takeIf { !Items.isRadio(it) }?.mediaId ?: return
+        if (autoplayJob?.isActive == true || autoplayFor == here) return
+        autoplayFor = here
+        val n = player.mediaItemCount
+        val played = (maxOf(0, n - 60) until n).map { player.getMediaItemAt(it).mediaId }
+        // The song playing counts the most, then the ones before it in the queue.
+        val seeds = (played.takeLast(5) + here).distinct()
+        autoplayJob = scope.launch {
+            val lib = Td.repo.library.value
+            val more = kotlinx.coroutines.withContext(Dispatchers.Default) { com.musicflow.play.data.Similar.songs(lib, seeds, played.toSet() + here, 15) }
+            // Another song or another queue was chosen meanwhile.
+            if (more.isEmpty() || player.mediaItemCount != n || player.currentMediaItem?.mediaId != here || player.hasNextMediaItem()) return@launch
+            // With shuffle on, the new songs come after everything already played, in their order.
+            val order = ArrayList<Int>()
+            val tl = player.currentTimeline
+            var i = if (tl.isEmpty) C.INDEX_UNSET else tl.getFirstWindowIndex(player.shuffleModeEnabled)
+            while (i != C.INDEX_UNSET && order.size < n) { order.add(i); i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled) }
+            player.addMediaItems(more.map { Items.of(it) })
+            if (player.shuffleModeEnabled && order.size == n) player.setShuffleOrder(
+                androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder((order + (n until n + more.size)).toIntArray(), System.nanoTime()))
         }
     }
 
@@ -497,12 +546,19 @@ class PlaybackService : MediaLibraryService() {
                 val at = Resume.get(mediaItem?.mediaId.orEmpty())
                 if (at > 0) player.seekTo(at)
             }
+            autoplayFor = ""
             prefetchNext()
             if (::karaoke.isInitialized) karaoke.songChanged()
-            if (sleepAt.value == -1L && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            // "Stop at the end of the song": also with repeat one (the song starting again is its end too).
+            if (sleepAt.value == -1L && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
                 sleepAt.value = 0L
                 player.pause()
             }
+        }
+
+        /** The last song ended by itself: "stop at the end of the song" is done (it stayed on for the next time). */
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_ENDED && sleepAt.value == -1L) sleepAt.value = 0L
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -524,11 +580,19 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlayerError(error: PlaybackException) {
             // A live radio (iRadio): its other addresses, then a simple message; never another song.
             player.currentMediaItem?.takeIf { Items.isRadio(it) }?.let { radioError(it, error); return }
-            errorsInARow++
             val here = player.currentMediaItem?.mediaId.orEmpty()
+            val at = player.currentPosition
+            // Paused (the queue put back when the app opens, a song from the internet without a connection…): the music
+            // must not start by itself. "Play" tries the song again.
+            if (!player.playWhenReady) {
+                android.util.Log.w("Tunedrift", "Error while paused on $here", error)
+                refreshStream(at)
+                return
+            }
             if (here != failing) { failing = here; stage = 0 }
             stage++
-            val at = player.currentPosition
+            // Counted once for each song, not at each try (two broken songs in a row stopped the music).
+            if (stage == 1) errorsInARow++
             val name = Td.repo.library.value.byUri[here]?.title ?: com.musicflow.play.online.Remote.parse(here)?.title ?: player.mediaMetadata.title?.toString()?.ifEmpty { null } ?: "This song"
             lastProblem.value = "$name: ${error.errorCodeName}" + (error.cause?.message?.let { " (${it.take(100)})" } ?: "")
             android.util.Log.w("Tunedrift", "Playback error on $here at $at ms, stage $stage", error)
@@ -541,14 +605,19 @@ class PlaybackService : MediaLibraryService() {
             // Third error on the same file: it is broken. A song Tunedrift downloaded is downloaded again by itself.
             if (stage >= 3) Td.repo.library.value.byUri[here]?.let { com.musicflow.play.online.Online.repair(it) }
             main.postDelayed({
+                // Another song was chosen meanwhile: that one plays, it is not skipped.
+                if (player.currentMediaItem?.mediaId.orEmpty() != here) {
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    return@postDelayed
+                }
                 when {
                     stage == 1 -> player.seekTo(player.currentMediaItemIndex, at)
                     stage == 2 && (player.duration <= 0 || at + 2000 < player.duration) -> player.seekTo(player.currentMediaItemIndex, at + 2000)
                     errorsInARow < 6 && player.hasNextMediaItem() -> player.seekToNextMediaItem()
-                    else -> { player.pause(); return@postDelayed }
+                    else -> { player.pause(); errorsInARow = 0; stage = 0; return@postDelayed }
                 }
+                // It goes on by itself, unless it was paused in the meantime.
                 player.prepare()
-                player.play()
             }, 300)
         }
     }
@@ -702,7 +771,8 @@ class PlaybackService : MediaLibraryService() {
         when {
             n >= 3 -> { player.seekToPrevious() }
             n == 2 -> session?.player?.seekToNext() ?: player.seekToNext()
-            else -> if (player.isPlaying) player.pause() else { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
+            // As the widget's button: also starts again a queue played to its end, or the last one when there is none.
+            else -> runCommand("toggle")
         }
     }
 
@@ -1066,6 +1136,7 @@ class PlaybackService : MediaLibraryService() {
                 src.delete()
                 android.util.Log.i("TdConvert", "done")
             }
+            "streamtest" -> scope.launch { SelfTest.stream(player) }
             "sametest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.sameSong() }
             "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
             "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }

@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.6.5.0 — 2026-12 (Windows)
+## 3.9.1.0 — 2026-12 (Windows)
 
 - **Tunedrift se met à jour tout seul sur PC** : la nouvelle version se télécharge en arrière-plan pendant que tu
   écoutes ta musique, puis elle s'installe quand tu fermes la fenêtre. Pour l'avoir tout de suite : **Restart now**.
@@ -9,6 +9,64 @@
 - Une seule fois, il faut encore télécharger cette version à la main : les anciennes ne savent pas se remplacer.
 - Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
   Rien ne change sur Android.
+
+## 3.9.0.0 — 2026-12 (Android)
+
+- **Les playlists s'ajoutent tout de suite** : un appui sur une playlist Spotify ou YouTube ouvre sa page aussitôt, avec
+  son nom et sa photo. Les premiers morceaux arrivent d'abord, le reste suit pendant que tu écoutes.
+- **Grandes playlists lues plus vite** : les morceaux Spotify sont demandés par 4 pages à la fois, plus une par une.
+- **Blocage réparé** : importer une playlist avec « télécharger » pouvait rester bloqué sans fin, et bloquer ensuite
+  tous les autres ajouts jusqu'au redémarrage de l'appli.
+- **Listes plus légères** : l'appli ne relit plus toutes les playlists à chaque écoute, cœur ou téléchargement.
+- **Plus de morceaux perdus** : si une synchro s'arrête au milieu, la playlist garde tous ses morceaux.
+- **Nouvelle page « All » dans la Bibliothèque** : tout au même endroit, un seul appui pour ouvrir.
+  - Une seule recherche pour les playlists, les artistes et les albums.
+  - Affichage en liste ou en grille, tri par **Recent** (les dernières ouvertes), **Date added** ou **Name**.
+  - **Épingler** une playlist en haut (appui long, « Pin to the top of the Library »).
+  - Le bouton **+** crée une playlist, une playlist intelligente ou importe un lien.
+- La Bibliothèque s'ouvre maintenant sur « All ». Tous les autres onglets sont toujours là, aucune fonction n'a été
+  retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
+## 3.8.1.0 — 2026-12 (Android)
+
+- **Les musiques en ligne démarrent plus vite** :
+  - Un morceau déjà écouté en ligne n'est plus cherché de nouveau, même après avoir fermé l'appli.
+  - Le son déjà écouté est gardé un moment sur le téléphone (150 Mo au maximum, le plus ancien part tout seul) : le
+    réécouter ne demande presque plus rien à internet.
+  - Tunedrift demande moins de choses à YouTube avant de lancer un morceau, et prépare le lecteur YouTube à l'ouverture.
+  - En Wi-Fi, les premières secondes des premiers résultats et des 2 morceaux suivants sont prêtes à l'avance.
+  - Le morceau touché passe avant ceux qui se préparent.
+- **On voit tout de suite que l'appui a marché** : le lecteur affiche le titre et la pochette aussitôt, et un anneau
+  tourne autour du bouton (et devant le titre dans la liste) pendant le chargement. Le bouton pause marche toujours.
+- Corrigé : après un changement de réseau (Wi-Fi vers 4G) ou une longue pause, un morceau en ligne d'une playlist
+  pouvait être sauté. Son adresse est redemandée toute seule.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
+## 3.8.0.0 — 2026-12 (Android)
+
+Un contrôle complet de l'appli : les fonctions des versions 1 et 2 qui avaient disparu sont de retour, et plusieurs
+bugs sont corrigés.
+
+- **De retour : Autoplay**. À la fin de la file d'attente, la musique continue avec des morceaux proches de ta
+  bibliothèque (mêmes artistes, même genre, mêmes années, tes préférés d'abord). Ça se coupe en bas de **Up next** ou
+  dans Settings › Playback.
+- **De retour : enregistrer un mix DJ**. Dans le mode DJ, bouton réglages › **Save or open a mix** : les deux
+  morceaux, leur position, la vitesse, le point CUE, le volume et les basses/aigus sont gardés sous un nom.
+- **De retour : la liste de téléchargements reprend toute seule** quand tu rouvres l'appli après l'avoir fermée.
+- **De retour : ce qui prend de la place** (Settings › Storage) : la taille par format, les plus gros morceaux et ceux
+  jamais écoutés depuis plus de 2 mois, à cocher pour les supprimer. Les favoris n'apparaissent pas dans les jamais écoutés.
+- **De retour : le graphique d'écoute** dans Stats, jour par jour ou mois par mois. Touche une barre pour voir son temps.
+- **De retour : le message « new songs added »** quand de nouveaux morceaux arrivent sur le téléphone.
+- **De retour : la sortie de secours**. Si l'appli plante deux fois de suite en s'ouvrant, elle revient à un affichage
+  simple au lieu de rester bloquée.
+- **De retour : les réglages de son Rap et Acoustic** dans l'égaliseur.
+- Corrigé : la musique pouvait démarrer toute seule à l'ouverture quand le dernier morceau ne se lisait pas.
+- Corrigé : un morceau choisi juste après un morceau illisible pouvait être sauté, et deux morceaux illisibles de suite
+  arrêtaient la musique.
+- Corrigé : le bouton des écouteurs ne faisait rien quand la file d'attente était finie.
+- Corrigé : « arrêter à la fin du morceau » ne marchait pas avec la répétition d'un seul morceau.
+- Corrigé : dans une file de plus de 3000 morceaux, un autre morceau pouvait revenir à la réouverture.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
 
 ## 3.6.4.0 — 2026-12 (Android)
 

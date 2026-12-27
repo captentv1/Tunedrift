@@ -130,8 +130,19 @@ class PlayerConnection(private val ctx: Context) {
         if (songs.isEmpty()) return
         // A new list chosen while muted: the sound comes back (else it looks like nothing plays).
         if (muted.value) setMuted(false)
+        building?.cancel()
+        // A long list is prepared aside: thousands of songs made here froze the screen for a moment at each tap.
+        if (songs.size > 200) building = scope.launch {
+            val items = kotlinx.coroutines.withContext(Dispatchers.Default) { songs.map { Items.of(it) } }
+            startList(songs, items, start, shuffle)
+        } else startList(songs, songs.map { Items.of(it) }, start, shuffle)
+    }
+
+    /** The long list being prepared (see [play]): something else chosen meanwhile takes its place. */
+    private var building: kotlinx.coroutines.Job? = null
+
+    private fun startList(songs: List<Song>, items: List<MediaItem>, start: Int, shuffle: Boolean) {
         withPlayer { c ->
-            val items = songs.map { Items.of(it) }
             c.shuffleModeEnabled = shuffle
             val first = if (shuffle && start == 0) firstOfShuffle(songs) else start.coerceIn(0, songs.lastIndex)
             c.setMediaItems(items, first, 0L)
@@ -149,6 +160,7 @@ class PlayerConnection(private val ctx: Context) {
 
     /** A file opened from another app ("Open with"), maybe not in the library. */
     fun playUri(uri: android.net.Uri, title: String = "", artist: String = "", album: String = "") = withPlayer { c ->
+        building?.cancel()
         val item = androidx.media3.common.MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
             .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
             .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
@@ -166,25 +178,11 @@ class PlayerConnection(private val ctx: Context) {
     /** The cover found online of a song that is not a file of the phone ("" if none). */
     fun webCover(uri: String): String = streamCovers[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.cover.orEmpty()
 
-    /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
-    fun playStream(url: String, title: String, artist: String, album: String, cover: String, durationSec: Int = 0) = withPlayer { c ->
-        if (cover.isNotEmpty()) streamCovers[url] = cover
-        if (durationSec > 0) streamSeconds[url] = durationSec
-        val uri = android.net.Uri.parse(url)
-        val item = androidx.media3.common.MediaItem.Builder().setMediaId(url).setUri(uri)
-            .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(title).setArtist(artist)
-                .setAlbumTitle(album.ifEmpty { null }).setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) })
-                .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
-                .setExtras(android.os.Bundle().apply { putString(Items.EXTRA_URI, url) }).build())
-            .build()
-        c.setMediaItem(item); c.prepare(); c.play()
-    }
-
     /** A live radio of iRadio: played by the same player (notification, lock screen, Android Auto). */
     fun playRadio(s: com.musicflow.play.online.Radios.Station) {
         if (muted.value) setMuted(false)
         withPlayer { c ->
+            building?.cancel()
             if (s.favicon.isNotEmpty()) streamCovers[s.url] = s.favicon
             c.shuffleModeEnabled = false
             c.setMediaItem(Items.radio(s)); c.prepare(); c.play()
@@ -215,13 +213,15 @@ class PlayerConnection(private val ctx: Context) {
     }
 
     fun pause() = withPlayer { it.pause() }
-    fun next() = withPlayer { it.seekToNextMediaItem() }
-    fun previous() = withPlayer { if (it.currentPosition > 4000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem() }
+    /** A player stopped by an error does nothing until it is prepared again: the song chosen then must play. */
+    private fun awake(c: MediaController) { if (c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0) c.prepare() }
+    fun next() = withPlayer { it.seekToNextMediaItem(); awake(it) }
+    fun previous() = withPlayer { if (it.currentPosition > 4000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem(); awake(it) }
     /** The song before, whatever the position (the cover swiped: the one seen coming is the one that plays). */
-    fun previousSong() = withPlayer { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0) }
+    fun previousSong() = withPlayer { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0); awake(it) }
     fun seekTo(ms: Long) = withPlayer { it.seekTo(ms.coerceAtLeast(0)) }
     fun seekBy(ms: Long) = withPlayer { it.seekTo((it.currentPosition + ms).coerceIn(0, maxOf(0, it.duration))) }
-    fun jumpTo(index: Int) = withPlayer { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }
+    fun jumpTo(index: Int) = withPlayer { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); awake(it); it.play() } }
     fun setShuffle(on: Boolean) = withPlayer { it.shuffleModeEnabled = on }
     fun cycleRepeat() = withPlayer { it.repeatMode = when (it.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }
     fun removeAt(index: Int) = withPlayer { if (index in 0 until it.mediaItemCount) it.removeMediaItem(index) }

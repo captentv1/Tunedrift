@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -122,10 +123,11 @@ fun DjScreen(engine: DjEngine, vinylAtStart: Boolean = true, onClose: () -> Unit
     var loadTo by remember { mutableStateOf(-1) }
     var vinyl by remember { mutableStateOf(vinylAtStart) }
     var settings by remember { mutableStateOf(false) }
+    var mixes by remember { mutableStateOf(false) }
     val frame = remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) withFrameNanos { frame.longValue = it } }
     LaunchedEffect(engine.cross, engine.master, engine.a.volume, engine.b.volume, engine.a.gain, engine.b.gain, engine.curve, engine.samplerVolume) { engine.applyVolumes() }
-    BackHandler { if (loadTo >= 0) loadTo = -1 else if (settings) settings = false else onClose() }
+    BackHandler { if (loadTo >= 0) loadTo = -1 else if (mixes) mixes = false else if (settings) settings = false else onClose() }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Bg)) {
         val compact = maxHeight < 420.dp
@@ -138,7 +140,8 @@ fun DjScreen(engine: DjEngine, vinylAtStart: Boolean = true, onClose: () -> Unit
                 DeckPanel(engine, engine.b, colorB, true, vinyl, compact, frame, Modifier.weight(1f)) { loadTo = 1 }
             }
         }
-        Settings(settings, engine, vinyl, { vinyl = it }) { settings = false }
+        Settings(settings, engine, vinyl, { vinyl = it }, { settings = false; mixes = true }) { settings = false }
+        MixSheet(mixes, engine) { mixes = false }
         LoadSheet(loadTo, if (loadTo == 1) colorB else colorA, onPick = { s ->
             engine.deck(loadTo).load(s)
             loadTo = -1
@@ -898,16 +901,17 @@ private fun CrossFader(engine: DjEngine, ca: Color, cb: Color, modifier: Modifie
 
 /** The gear: turntable or CDJ jog wheel, the tempo range. */
 @Composable
-private fun Settings(open: Boolean, engine: DjEngine, vinyl: Boolean, setVinyl: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun Settings(open: Boolean, engine: DjEngine, vinyl: Boolean, setVinyl: (Boolean) -> Unit, onMixes: () -> Unit, onDismiss: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f)).clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss))
         }
         AnimatedVisibility(open, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.safeDrawingPadding().padding(top = 44.dp, end = 10.dp).width(250.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF18181A))
-                .border(1.dp, PanelLine, RoundedCornerShape(12.dp)).clickable(remember { MutableInteractionSource() }, null) {}.padding(12.dp),
+                .border(1.dp, PanelLine, RoundedCornerShape(12.dp)).clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt("DJ settings", Type.t1.copy(fontWeight = FontWeight.Bold), Ink)
+                DjButton(Modifier.fillMaxWidth().height(34.dp), onClick = onMixes) { BtnText("Save or open a mix", Ink, 12) }
                 SettingRow("Jog wheel", listOf("Vinyl" to vinyl, "CDJ" to !vinyl)) { setVinyl(it == 0) }
                 SettingRow("Tempo range", listOf("±8%" to (engine.pitchRange == 8), "±16%" to (engine.pitchRange == 16), "±50%" to (engine.pitchRange == 50))) {
                     engine.changePitchRange(listOf(8, 16, 50)[it])
@@ -927,6 +931,63 @@ private fun SettingRow(title: String, options: List<Pair<String, Boolean>>, onPi
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             options.forEachIndexed { i, (name, on) ->
                 DjButton(Modifier.weight(1f).height(30.dp), on = on, color = Color(0xFF29C8F0), onClick = { onPick(i) }) { BtnText(name, if (on) Color(0xFF29C8F0) else Ink, 12) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- saved mixes
+
+/** The saved mixes: the two decks as they are now can be saved under a name, and opened again another day. */
+@Composable
+private fun MixSheet(open: Boolean, engine: DjEngine, onDismiss: () -> Unit) {
+    val blue = Color(0xFF29C8F0)
+    val json by Td.prefs.djMixes.state.collectAsStateWithLifecycle()
+    val list = remember(json) { DjMixes.list(json) }
+    var name by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    /** The mix whose cross was tapped: a second tap deletes it. */
+    var sure by remember { mutableStateOf(0L) }
+    LaunchedEffect(open) { if (open) { name = DjMixes.nameOf(engine); note = ""; sure = 0L } }
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)).clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss))
+        }
+        AnimatedVisibility(open, Modifier.align(Alignment.CenterEnd), enter = slideInHorizontally { it }, exit = slideOutHorizontally { it }) {
+            Column(
+                Modifier.widthIn(max = 460.dp).fillMaxWidth(.55f).fillMaxHeight().safeDrawingPadding().padding(8.dp)
+                    .clip(RoundedCornerShape(22.dp)).background(Color(0xF20B0D16)).border(1.dp, PanelLine, RoundedCornerShape(22.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {}.padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt("My mixes", Type.h2.copy(fontSize = 17.sp), blue, Modifier.weight(1f))
+                    Box(Modifier.size(32.dp).clip(CircleShape).press(onDismiss), contentAlignment = Alignment.Center) { Ico(Ic.close, Ink, 18.dp) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field(name, { name = it }, "Name of the mix", Modifier.weight(1f))
+                    DjButton(Modifier.width(74.dp).height(40.dp), on = true, color = blue, onClick = {
+                        note = if (DjMixes.save(engine, name)) "Saved" else "Load a song on a deck first"
+                    }) { BtnText("Save", blue, 13, bold = true) }
+                }
+                if (note.isNotEmpty()) Txt(note, Type.t2, Dim, Modifier.padding(top = 6.dp), maxLines = 2)
+                Spacer(Modifier.height(8.dp))
+                if (list.isEmpty()) Txt("No mix yet. Saving keeps both songs, their place, tempo, cue, volume and EQ.", Type.t2, Dim, Modifier.padding(8.dp), maxLines = 3)
+                LazyColumn(Modifier.weight(1f)) {
+                    items(list, key = { it.id }) { mix ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                            val lost = DjMixes.open(engine, mix)
+                            if (lost.isEmpty()) onDismiss() else note = "No longer on the phone: " + lost.joinToString(", ")
+                        }.padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(mix.name, Type.t1.copy(fontSize = 13.sp), Ink)
+                                Txt(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(mix.id)), Type.t2.copy(fontSize = 11.sp), Dim)
+                            }
+                            Box(Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).press({ if (sure == mix.id) { DjMixes.delete(mix.id); sure = 0L } else sure = mix.id }).padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center) { if (sure == mix.id) Txt("Delete?", Type.t2, Rec) else Ico(Ic.trash, Dim, 18.dp) }
+                        }
+                    }
+                }
             }
         }
     }

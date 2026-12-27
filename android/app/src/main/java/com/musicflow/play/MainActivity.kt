@@ -102,11 +102,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The songs already there (their title and artist, and their files), to tell the new ones. */
+    private var knownSongs: Set<String>? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val safe = CrashLog.opening()
         // Chromecast: started once the first screen is shown (it slowed the opening of the app).
         lifecycleScope.launch { kotlinx.coroutines.delay(1500); try { com.musicflow.play.player.Cast.init(this@MainActivity) } catch (e: Throwable) { } }
         m = AppModel(lifecycleScope)
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(5000)
+            CrashLog.opened()
+            if (safe) m.say("Tunedrift stopped twice while opening: a simple look is on. Change it in Settings → Look.")
+        }
+        // The downloads that were waiting when the app was closed go on.
+        if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(3000); withContext(Dispatchers.IO) { Online.resumeQueue() } }
+        newSongs()
+        // The first song of the internet of the day starts faster (see Online.warm).
+        if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(2500); com.musicflow.play.online.Online.warm() }
         com.musicflow.play.online.SpotifyAccount.host = { findViewById(android.R.id.content) }
         // Imported playlists (Spotify, Deezer, YouTube) follow their source: synced again when they are old.
         if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(4000); com.musicflow.play.online.Dynamic.syncStale() }
@@ -204,6 +218,31 @@ class MainActivity : ComponentActivity() {
         askAndStart()
     }
 
+    /**
+     * New music on the phone (copied from a computer, received from someone…): said once, with how many songs. Not
+     * for the downloads of the app (they have their own message), nor for songs moved or converted.
+     */
+    private fun newSongs() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                fun key(s: com.musicflow.play.data.Song) = com.musicflow.play.online.Remote.key(s.title, s.artist)
+                Td.repo.library.collectLatest { lib ->
+                    if (lib.songs.isEmpty()) return@collectLatest
+                    // Several files copied one after the other: said together, once they are all there.
+                    val before = knownSongs
+                    if (before != null) kotlinx.coroutines.delay(3000)
+                    val now = withContext(Dispatchers.Default) { lib.songs.associateBy { key(it) } }
+                    // Their files too: a song whose title was edited is not a new one.
+                    knownSongs = before.orEmpty() + now.keys + lib.byUri.keys
+                    if (before == null) return@collectLatest
+                    val mine = Online.queue.value.map { com.musicflow.play.online.Remote.key(it.song.title, it.song.artist) }.toSet()
+                    val fresh = now.filterKeys { it !in before && it !in mine }.values.filter { it.uri !in before && !Online.isOwnDownload(it) }
+                    if (fresh.isNotEmpty()) m.say(if (fresh.size == 1) "New song added: ${fresh.first().title}" else "${fresh.size} new songs added")
+                }
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -254,6 +293,8 @@ class MainActivity : ComponentActivity() {
                 m.smartEdit = com.musicflow.play.ui.SmartEdit(null, "Lossless", com.musicflow.play.data.SmartRules(
                     rules = listOf(com.musicflow.play.data.Rule("format", "is", "flac")), sort = "title"))
             }
+            "settings-storage" -> m.go(Route.Settings("storage"))
+            "stats" -> { m.nowOpen = false; m.go(Route.Stats) }
             "settings-downloads" -> m.go(Route.Settings("downloads"))
             "explore" -> m.tab(Route.Explore)
             "dj" -> m.openDj(null, 0)

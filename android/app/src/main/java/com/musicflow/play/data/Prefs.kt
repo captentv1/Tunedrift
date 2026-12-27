@@ -72,7 +72,13 @@ class Prefs(ctx: Context) {
     val hiddenFolders = Pref("hidden_folders", emptySet<String>())
     /** Single songs hidden from the library (file paths). */
     val hiddenSongs = Pref("hidden_songs", emptySet<String>())
-    val libraryTab = Pref("library_tab", "songs")
+    /** The Library opens on "All" (3.9): its own key, so everyone sees the new page once. */
+    val libraryTab = Pref("library_tab_37", "all")
+    /** Library › All: "list" or "grid", its order (recent, added, name), and the playlists pinned at the top (see markOf). */
+    val allView = Pref("library_all_view", "list")
+    val allSort = Pref("library_all_sort", "recent")
+    val allSortFlip = Pref("library_all_sort_flip", false)
+    val pinnedLists = Pref("library_pins", emptySet<String>())
     val songSort = Pref("song_sort", "title")
     /** The song sort turned around (Z→A, oldest first…), with the Sort button. */
     val songSortFlip = Pref("song_sort_flip", false)
@@ -259,6 +265,11 @@ class Prefs(ctx: Context) {
     val lastPosition = Pref("last_position", 0L)
     val shuffle = Pref("shuffle", false)
     val repeat = Pref("repeat", 0)
+
+    /** At the end of the queue, the music goes on with similar songs of the library. */
+    val autoplay = Pref("autoplay", true)
+    /** The DJ mode's saved mixes (JSON, see DjMixes). */
+    val djMixes = Pref("dj_mixes", "")
 
     // 2.10: playback that adapts, sharing, automatic backup
     /** Shuffle avoids the songs heard lately and the ones often skipped, and two songs of one artist in a row. */
