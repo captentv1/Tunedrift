@@ -116,10 +116,20 @@ object Remote {
     }
 
     /** The address of the sound of a song of a playlist (asked when the player reaches it). */
-    suspend fun streamUrl(t: RemoteTrack): String {
-        if (t.id.startsWith("pc:") && t.url.startsWith("http")) return t.url
-        return Online.stream(t.title, t.artist, t.durationSec, if (t.url.contains("youtu")) t.url else "")
-    }
+    suspend fun streamUrl(t: RemoteTrack): String = direct(t) ?: sound(t).url
+
+    /** A song of a computer: its own address, nothing to look for. */
+    fun direct(t: RemoteTrack): String? = t.url.takeIf { t.id.startsWith("pc:") && it.startsWith("http") }
+
+    suspend fun sound(t: RemoteTrack): Sounds.Sound = Online.sound(t.title, t.artist, t.durationSec, page(t))
+
+    /** Made ready before its turn (see Online.ready). */
+    suspend fun ready(t: RemoteTrack) { if (direct(t) == null) Online.ready(t.title, t.artist, t.durationSec, page(t)) }
+
+    /** Its address was refused: a fresh one is asked the next time. */
+    fun forget(t: RemoteTrack) = Online.forgetStream(t.title, t.artist, page(t))
+
+    private fun page(t: RemoteTrack) = if (t.url.contains("youtu")) t.url else ""
 
     // ---------------------------------------------------------------- covers
 

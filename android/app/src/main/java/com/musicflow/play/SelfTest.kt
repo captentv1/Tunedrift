@@ -40,6 +40,44 @@ object SelfTest {
         Log.i("TdSame", "result=end")
     }
 
+    /**
+     * A song of the internet, served by the test computer as YouTube does: it plays, plays again from the cache when
+     * the address no longer answers, and the time from the tap to the sound is told. Then a real one (told only:
+     * YouTube often refuses the test machines).
+     */
+    suspend fun stream(player: androidx.media3.common.Player) {
+        suspend fun play(t: com.musicflow.play.online.RemoteTrack): Long {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            player.setMediaItem(com.musicflow.play.player.Items.of(t.asSong())); player.prepare(); player.play()
+            while (android.os.SystemClock.elapsedRealtime() - t0 < 60_000) { if (player.isPlaying && player.currentPosition > 0) return android.os.SystemClock.elapsedRealtime() - t0; delay(20) }
+            return -1
+        }
+        val t = com.musicflow.play.online.RemoteTrack("Selftest Stream", "Tester", durationSec = 90)
+        val soon = System.currentTimeMillis() / 1000 + 3600
+        fun known(path: String) = com.musicflow.play.online.Sounds.put("tester|selftest stream",
+            com.musicflow.play.online.Sounds.Sound("https://www.youtube.com/watch?v=selftest", "http://10.0.2.2:8123/$path?itag=140&lmt=1&clen=${STREAM_SIZE}&expire=$soon"))
+        known("stream")
+        val first = play(t)
+        // All of it is read ahead: the whole song ends in the cache.
+        for (i in 0 until 30) { if (player.bufferedPosition >= player.duration - 1000 && player.duration > 0) break; delay(500) }
+        delay(1000)
+        player.stop()
+        known("refused")
+        val again = play(t)
+        player.seekTo(60_000); delay(2000)
+        val far = player.isPlaying && player.currentPosition >= 60_000
+        Log.i("TdStream", (if (first >= 0) "OK " else "FAIL ") + "first=${first}ms")
+        Log.i("TdStream", (if (again >= 0 && far) "OK " else "FAIL ") + "again=${again}ms seek=$far")
+        player.stop()
+        val real = com.musicflow.play.online.RemoteTrack("Around the World", "Daft Punk")
+        val a = play(real); player.stop(); delay(500)
+        val b = if (a >= 0) play(real) else -1
+        Log.i("TdStream", "real first=${a}ms again=${b}ms")
+        player.pause()
+        Log.i("TdStream", "result=end")
+    }
+    private const val STREAM_SIZE = 3_700_000
+
     /** A song looked for on YouTube Music, downloaded with its info and cover, then checked in the file. */
     suspend fun download(ctx: Context) {
         val t0 = System.currentTimeMillis()

@@ -160,6 +160,16 @@ fun ListScreen(m: AppModel, r: Route) {
     // Opened: it goes first in the Library's "Recent".
     androidx.compose.runtime.LaunchedEffect(playlist?.id) { playlist?.let { markOpened(it) } }
 
+    // A playlist looked at for a moment: its first online songs are made ready, so Play starts at once.
+    val firsts = if (playlistId != null && com.musicflow.play.online.Online.supported) shown.take(2).map { it.uri } else emptyList()
+    androidx.compose.runtime.LaunchedEffect(firsts) {
+        kotlinx.coroutines.delay(700)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            for (t in firsts.mapNotNull { com.musicflow.play.online.Remote.parse(it) }) try { com.musicflow.play.online.Remote.ready(t) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
+        }
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(18.dp)) {

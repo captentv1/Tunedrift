@@ -178,22 +178,6 @@ class PlayerConnection(private val ctx: Context) {
     /** The cover found online of a song that is not a file of the phone ("" if none). */
     fun webCover(uri: String): String = streamCovers[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.cover.orEmpty()
 
-    /** A song played from the internet without downloading it (the sound's address, with its info and cover). */
-    fun playStream(url: String, title: String, artist: String, album: String, cover: String, durationSec: Int = 0) = withPlayer { c ->
-        building?.cancel()
-        if (cover.isNotEmpty()) streamCovers[url] = cover
-        if (durationSec > 0) streamSeconds[url] = durationSec
-        val uri = android.net.Uri.parse(url)
-        val item = androidx.media3.common.MediaItem.Builder().setMediaId(url).setUri(uri)
-            .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(title).setArtist(artist)
-                .setAlbumTitle(album.ifEmpty { null }).setArtworkUri(cover.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) })
-                .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
-                .setExtras(android.os.Bundle().apply { putString(Items.EXTRA_URI, url) }).build())
-            .build()
-        c.setMediaItem(item); c.prepare(); c.play()
-    }
-
     /** A live radio of iRadio: played by the same player (notification, lock screen, Android Auto). */
     fun playRadio(s: com.musicflow.play.online.Radios.Station) {
         if (muted.value) setMuted(false)

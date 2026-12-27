@@ -287,16 +287,15 @@ fun OnlineRow(o: OnlineSong, m: AppModel, list: List<OnlineSong> = emptyList()) 
     Row(Modifier.fillMaxWidth().press({
         val all = list.distinctBy { it.id }
         if (all.size > 1) {
-            m.say("Loading “${o.title}”…")
             Td.player.play(all.map(asSong), all.indexOfFirst { it.id == o.id }.coerceAtLeast(0))
-        } else Stream.play(m, o.title, o.artist, o.album, o.durationSec, o.cover, o.url)
+        } else Stream.play(o.title, o.artist, o.album, o.durationSec, o.cover, o.url)
     }, onLong = { m.menu(asSong(o)) }).padding(vertical = 6.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Art(null, 48.dp, url = o.cover)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (o.kind.isNotEmpty() && o.kind != "Song") Txt(o.kind, Type.t2, look.accent,
                     Modifier.padding(end = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(look.accent.copy(alpha = .15f)).padding(horizontal = 6.dp, vertical = 1.dp))
-                Txt(o.title, Type.t1, modifier = Modifier.weight(1f, fill = false))
+                com.musicflow.play.ui.NowTitle(remember(o) { asSong(o).uri }, o.title, Modifier.weight(1f, fill = false))
             }
             Txt(listOf(o.artist, o.album, if (o.durationSec > 0) fmtTime(o.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
         }

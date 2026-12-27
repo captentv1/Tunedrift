@@ -48,10 +48,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musicflow.play.data.Song
 import com.musicflow.play.media.Artwork
 import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** The cover of a song (or a note when it has none), loaded in the background and kept in memory. */
 @Composable
@@ -141,6 +144,44 @@ fun EqBars(playing: Boolean, color: Color) {
     Box(Modifier.size(14.dp, 12.dp).drawBehind { eqDraw(color, a.value, b.value, c.value) })
 }
 
+/**
+ * A ring that turns around a round button while the song loads; the button still works. Nothing shows when the sound
+ * starts within a quarter of a second.
+ */
+@Composable
+fun Modifier.loadingRing(loading: Boolean, color: Color, gap: Dp = 4.dp, stroke: Dp = 2.5.dp): Modifier {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) { if (loading) kotlinx.coroutines.delay(250); show = loading }
+    if (!show) return this
+    val turn = rememberInfiniteTransition(label = "loading").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "turn")
+    return drawBehind {
+        val g = gap.toPx()
+        val at = Offset(-g, -g)
+        val box = Size(size.width + 2 * g, size.height + 2 * g)
+        drawArc(color.copy(alpha = .2f), 0f, 360f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke.toPx()))
+        drawArc(color, turn.value, 90f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    }
+}
+
+/** What goes before the title of the song playing: a small ring while it loads, then the moving bars. */
+@Composable
+fun NowBars(playing: Boolean, loading: Boolean, color: Color) {
+    if (playing && loading) Box(Modifier.size(14.dp, 12.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(11.dp).loadingRing(true, color, 0.dp, 2.dp)) }
+    else EqBars(playing, color)
+}
+
+/** The title of a song found online: it answers to the tap at once (loading, then playing), as in the library. */
+@Composable
+fun NowTitle(uri: String, title: String, modifier: Modifier = Modifier) {
+    val look = LocalTd.current
+    // Only the row concerned is redrawn when the player changes.
+    val now by remember(uri) { com.musicflow.play.Td.player.state.map { if (it.uri != uri) 0 else if (!it.playing) 1 else if (it.buffering) 2 else 3 }.distinctUntilChanged() }.collectAsStateWithLifecycle(0)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (now > 0) { NowBars(now > 1, now == 2, look.accent); Spacer(Modifier.width(6.dp)) }
+        Txt(title, Type.t1, if (now > 0) look.accent else look.ink)
+    }
+}
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.eqDraw(color: Color, a: Float, b: Float, c: Float) {
     val w = 3.dp.toPx()
     for ((i, h) in floatArrayOf(a, b, c).withIndex()) drawRoundRect(color, Offset(i * 5.dp.toPx(), size.height * (1 - h)), Size(w, size.height * h), CornerRadius(1f))
@@ -171,7 +212,9 @@ fun SongRow(
         if (showArt) Art(song, 48.dp)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (current) { EqBars(playing, look.accent); Spacer(Modifier.width(6.dp)) }
+                if (current) {
+                    val loading by remember { com.musicflow.play.Td.player.state.map { it.buffering }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
+                    NowBars(playing, loading, look.accent); Spacer(Modifier.width(6.dp)) }
                 Txt(song.title, Type.t1, if (current) look.accent else look.ink)
             }
             Spacer(Modifier.height(3.dp))

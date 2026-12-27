@@ -375,7 +375,7 @@ private fun MiniPlayer(m: AppModel, pulse: Pulse) {
             }
             if (song != null) IconBtn(if (song.favorite) Ic.heartFilled else Ic.heart, { Td.repo.toggleFavorite(song.uri) }, plain = true, size = 38.dp, tint = if (song.favorite) look.p.fav else look.muted)
             Box(
-                Modifier.size(46.dp).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
+                Modifier.size(46.dp).loadingRing(ps.buffering && ps.playing, look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
                 contentAlignment = Alignment.Center,
             ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 22.dp) }
             if (!radio) IconBtn(Ic.next, { Td.player.next() }, plain = true, size = 38.dp)

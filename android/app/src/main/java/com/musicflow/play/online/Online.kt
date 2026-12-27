@@ -98,7 +98,7 @@ object Online {
         if (!local) throw java.io.IOException("Offline mode is on (Settings → Playback).")
     }
     private val PRIVATE_172 = Regex("""^172\.(1[6-9]|2\d|3[01])\.""")
-    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+    const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val keys = AtomicLong(1)
@@ -116,6 +116,12 @@ object Online {
             if (ready) return
             NewPipe.init(object : Downloader() {
                 override fun execute(request: Request): Response {
+                    // The code of YouTube's player (2.5 MB, a new one every few days): read once, then kept.
+                    if (request.httpMethod() == "GET" && PLAYER_CODE.containsMatchIn(request.url())) return playerCode(request.url())
+                    return ask(request)
+                }
+
+                private fun ask(request: Request): Response {
                     val b = okhttp3.Request.Builder().url(request.url()).header("User-Agent", UA)
                     request.headers().forEach { (k, vs) -> b.removeHeader(k); vs.forEach { v -> b.addHeader(k, v) } }
                     val data = request.dataToSend()
@@ -124,14 +130,36 @@ object Online {
                         "HEAD" -> b.head()
                         else -> b.get()
                     }
-                    http.newCall(b.build()).execute().use { r ->
+                    pagesHttp.newCall(b.build()).execute().use { r ->
                         return Response(r.code, r.message, r.headers.toMultimap(), r.body?.string(), r.request.url.toString())
                     }
+                }
+
+                /** One at a time: a second song that needs it waits for the first one's, instead of downloading it too. */
+                private fun playerCode(url: String): Response = synchronized(PLAYER_CODE) {
+                    val dir = File(Td.app.cacheDir, "yt-player").apply { mkdirs() }
+                    val f = File(dir, url.substringAfter("/s/player/").replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                    if (f.length() > 100_000) return@synchronized Response(200, "OK", emptyMap(), f.readText(), url)
+                    val r = ask(Request.newBuilder().get(url).build())
+                    val code = r.responseBody()
+                    if (r.responseCode() == 200 && code.length > 100_000) try {
+                        // Written apart then renamed: never a cut file. The two last ones stay.
+                        val tmp = File(dir, f.name + ".part")
+                        tmp.writeText(code)
+                        tmp.renameTo(f)
+                        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() }
+                    } catch (e: Exception) { }
+                    r
                 }
             })
             ready = true
         }
     }
+
+    private val PLAYER_CODE = Regex("""youtube\.com/s/player/[^?]+\.js$""")
+
+    /** For YouTube's pages: a request without an answer is given up after 12 seconds, not 30. */
+    private val pagesHttp: OkHttpClient by lazy { http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).build() }
 
     // ---- Search ----
 
@@ -254,52 +282,102 @@ object Online {
         }.firstOrNull()
     }
 
+    /** The address of the sound of a song, to play it without downloading it (see [sound]). */
+    suspend fun stream(title: String, artist: String, durationSec: Int, url: String = ""): String = sound(title, artist, durationSec, url).url
+
     /**
-     * The address of the sound of a song, to play it without downloading it. Asked again when YouTube refuses
-     * once, then another upload of the same song is tried.
+     * The sound of a song on the internet. Known already (see [Sounds]): answered at once. Else YouTube is asked, and
+     * another upload of the same song is tried when it refuses the first one.
      */
-    suspend fun stream(title: String, artist: String, durationSec: Int, url: String = ""): String {
-        val key = "${artist.lowercase()}|${title.lowercase()}"
-        streamCache[key]?.let { (u, at) -> if (System.currentTimeMillis() - at < 3 * 3600_000L) return u }
+    suspend fun sound(title: String, artist: String, durationSec: Int, url: String = ""): Sounds.Sound {
+        val key = streamKey(title, artist, url)
+        withContext(Dispatchers.IO) { Sounds.get(key) }?.let { return it }
+        // It just failed: the player asks several times in a row, YouTube is not asked again each time.
+        failed[key]?.let { (why, at) -> if (System.currentTimeMillis() - at < 10_000L) throw Exception(why) else failed.remove(key) }
         // Already being looked for (a prefetch): wait for that one instead of asking YouTube twice.
-        val job = synchronized(streamJobs) { streamJobs.getOrPut(key) { scope.async { resolve(title, artist, durationSec, url) } } }
-        try {
-            val u = job.await()
-            streamCache[key] = u to System.currentTimeMillis()
-            return u
-        } finally { synchronized(streamJobs) { if (streamJobs[key] === job) streamJobs.remove(key) } }
+        val job = synchronized(streamJobs) {
+            streamJobs.getOrPut(key) {
+                scope.async {
+                    try { resolve(key, title, artist, durationSec, url).also { Sounds.put(key, it) } }
+                    catch (e: Exception) {
+                        // Without internet nothing is wrong with the song: it is tried again at once.
+                        if (e !is kotlinx.coroutines.CancellationException && hasInternet()) failed[key] = (e.message ?: "Could not read this song on YouTube.") to System.currentTimeMillis()
+                        throw e
+                    } finally { synchronized(streamJobs) { streamJobs.remove(key) } }
+                }
+            }
+        }
+        return job.await()
     }
 
-    private val streamCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    /** With the YouTube page when it is known: a music video and a song of the same name are two different sounds. */
+    private fun streamKey(title: String, artist: String, url: String) = "${artist.lowercase()}|${title.lowercase()}".replace('\n', ' ') +
+        (if (url.isEmpty()) "" else "|" + url.substringAfter("v=").substringBefore('&'))
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
 
-    /** The address of this song stopped working (expired, refused): the next [stream] asks YouTube again. */
-    fun forgetStream(title: String, artist: String) { streamCache.remove("${artist.lowercase()}|${title.lowercase()}") }
-    private val streamJobs = HashMap<String, kotlinx.coroutines.Deferred<String>>()
+    /** The address of this song stopped working (expired, refused): the next [sound] asks YouTube again. */
+    fun forgetStream(title: String, artist: String, url: String = "") = Sounds.forget(streamKey(title, artist, url))
+    private val streamJobs = HashMap<String, kotlinx.coroutines.Deferred<Sounds.Sound>>()
+
+    /** Two songs at a time are made ready, no more: the song tapped is never slowed down by them. */
+    private val ahead = Semaphore(2)
+
+    /** A song made ready before its turn: its address, and its first seconds on Wi-Fi. */
+    suspend fun ready(title: String, artist: String, durationSec: Int, url: String = "") {
+        if (!supported) return
+        try { ahead.withPermit { val s = sound(title, artist, durationSec, url); withContext(Dispatchers.IO) { Sounds.head(s) } } }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
+    }
 
     /** Looks for the first songs of a list in the background, so a tap on them plays at once. */
     fun prefetch(songs: List<Triple<String, String, Int>>) {
-        if (!supported) return
-        for ((title, artist, sec) in songs.take(4)) scope.launch { try { stream(title, artist, sec) } catch (e: Exception) { } }
+        for ((title, artist, sec) in songs.take(4)) scope.launch { ready(title, artist, sec) }
     }
 
     /** Same, for songs found by a search (their YouTube address is known: no search needed). */
     fun prefetchFound(songs: List<OnlineSong>) {
-        if (!supported) return
-        for (o in songs.take(3)) scope.launch { try { stream(o.title, o.artist, o.durationSec, o.url) } catch (e: Exception) { } }
+        for (o in songs.take(3)) scope.launch { ready(o.title, o.artist, o.durationSec, o.url) }
     }
 
-    private suspend fun resolve(title: String, artist: String, durationSec: Int, url: String): String = withContext(Dispatchers.IO) {
+    @Volatile private var warmed = false
+
+    /**
+     * What every first song of the day waits for: the code of YouTube's own player is read once, in the background,
+     * a moment after the app opens. Only for the people who play songs from the internet.
+     */
+    fun warm() {
+        if (!supported || warmed || Td.prefs.offline.value) return
+        warmed = true
+        scope.launch {
+            try {
+                if (!Sounds.used()) return@launch
+                init()
+                org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.getSignatureTimestamp(WARM_ID)
+                org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
+                    .getUrlWithThrottlingParameterDeobfuscated(WARM_ID, "https://r1.googlevideo.com/videoplayback?n=Xk3vQw8ZtR1bYp0sL")
+            } catch (e: Throwable) { warmed = false }
+        }
+    }
+    private const val WARM_ID = "dQw4w9WgXcQ"
+
+    private suspend fun resolve(key: String, title: String, artist: String, durationSec: Int, url: String): Sounds.Sound = withContext(Dispatchers.IO) {
         init()
-        val first = url.ifEmpty { find(title, artist, durationSec)?.url ?: throw Exception("“$title” was not found online.") }
-        fun sound(u: String): String? {
-            val info = StreamInfo.getInfo(ServiceList.YouTube, u)
-            val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
-            return (streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate } ?: streams.maxByOrNull { it.averageBitrate })?.content
+        // Its page was found another day: no search.
+        val known = if (url.isEmpty()) Sounds.page(key) else null
+        val first = url.ifEmpty { known ?: find(title, artist, durationSec)?.url ?: throw Exception("“$title” was not found online.") }
+        fun sound(u: String): Sounds.Sound? {
+            // Only the sounds are read (not the list of videos, the similar songs…: work for nothing here).
+            val page = ServiceList.YouTube.getStreamExtractor(u)
+            page.fetchPage()
+            val streams = page.audioStreams.filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
+            return (streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate } ?: streams.maxByOrNull { it.averageBitrate })?.let { Sounds.Sound(u, it.content) }
         }
         // The song found is tried at once; other uploads of it are only looked for when YouTube refuses it (before,
         // a second search was always made first: a second or two lost at every tap).
         var last: Exception? = null
         try { sound(first)?.let { return@withContext it } } catch (e: Exception) { last = e }
+        // The page kept no longer works: it is not kept any more.
+        if (known != null) Sounds.forget(key, page = true)
         val others = try { search("$artist $title".trim(), 6).map { it.url }.filter { it.isNotEmpty() && it != first }.take(2) } catch (e: Exception) { emptyList() }
         for (u in others) {
             delay(500)
