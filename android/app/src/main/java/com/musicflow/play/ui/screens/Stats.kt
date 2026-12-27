@@ -3,16 +3,20 @@ package com.musicflow.play.ui.screens
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +64,76 @@ import com.musicflow.play.ui.theme.Type
 
 private class Stats(val plays: Int, val minutes: Long, val songs: List<Pair<Song, Int>>, val artists: List<Pair<String, Int>>, val genres: List<Pair<String, Int>>, val days: Int,
     /** The year in music only: the busiest hour and month, the longest run of days, the artists heard for the first time, the top 50. */
-    val hour: Int = -1, val month: Int = -1, val streak: Int = 0, val discovered: List<String> = emptyList(), val top50: List<Song> = emptyList())
+    val hour: Int = -1, val month: Int = -1, val streak: Int = 0, val discovered: List<String> = emptyList(), val top50: List<Song> = emptyList(),
+    /** The listening time of each day, month or year of the period, the oldest first. */
+    val bars: List<Bar> = emptyList())
+
+/** One bar of the chart: its name in full, the short one under it, and the minutes listened to. */
+private class Bar(val name: String, val short: String, val minutes: Long)
+
+/** The time listened to: day by day for a week or a month, then month by month, and by year after two years. */
+private fun barsOf(period: String, plays: List<Pair<Long, Song>>): List<Bar> {
+    if (plays.isEmpty()) return emptyList()
+    val c = java.util.Calendar.getInstance()
+    fun months(at: Long): Int { c.timeInMillis = at; return c.get(java.util.Calendar.YEAR) * 12 + c.get(java.util.Calendar.MONTH) }
+    val now = System.currentTimeMillis()
+    val thisMonth = months(now)
+    val en = java.util.Locale.ENGLISH
+    if (period == "week" || period == "month") {
+        val key = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+        val sums = plays.groupBy({ key.format(java.util.Date(it.first)) }, { it.second.durationMs }).mapValues { it.value.sum() }
+        val name = java.text.SimpleDateFormat("EEE d MMM", en); val short = java.text.SimpleDateFormat(if (period == "week") "EEE" else "d MMM", en)
+        return ((if (period == "week") 6 else 29) downTo 0).map { back ->
+            c.timeInMillis = now; c.add(java.util.Calendar.DAY_OF_YEAR, -back)
+            Bar(name.format(c.time), short.format(c.time), (sums[key.format(c.time)] ?: 0L) / 60_000)
+        }
+    }
+    val sums = plays.groupBy({ months(it.first) }, { it.second.durationMs }).mapValues { it.value.sum() }
+    val names = java.text.DateFormatSymbols.getInstance(en).shortMonths
+    val first = when (period) { "wrapped" -> thisMonth / 12 * 12; "year" -> thisMonth - 11; else -> minOf(sums.keys.min(), thisMonth - 5) }
+    if (thisMonth - first >= 24) return (first / 12..thisMonth / 12).map { y ->
+        Bar("$y", "$y", sums.filterKeys { it / 12 == y }.values.sum() / 60_000)
+    }
+    return (first..thisMonth).map { k -> Bar("${names[k % 12]} ${k / 12}", names[k % 12], (sums[k] ?: 0L) / 60_000) }
+}
+
+private fun minutesText(min: Long) = if (min >= 60) "${min / 60} h %02d".format(min % 60) else "$min min"
+
+/** The chart of the listening time: one bar for each day or month; a tap on a bar says its time. */
+@Composable
+private fun ListeningChart(bars: List<Bar>) {
+    val look = LocalTd.current
+    val best = bars.indices.maxByOrNull { bars[it].minutes } ?: return
+    var picked by remember(bars) { mutableStateOf(-1) }
+    val shown = if (picked in bars.indices) picked else best
+    val max = bars[best].minutes.coerceAtLeast(1)
+    com.musicflow.play.ui.Panel(Modifier.padding(top = 12.dp), title = "Listening time") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Txt((if (picked < 0) "Best: " else "") + bars[shown].name, Type.t2, look.muted, Modifier.weight(1f))
+            Txt(minutesText(bars[shown].minutes), Type.t1, look.ink)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(if (bars.size > 14) 2.dp else 8.dp), verticalAlignment = Alignment.Bottom) {
+            bars.forEachIndexed { i, b ->
+                // The whole height answers to the finger, not only the bar.
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "${b.name}: ${minutesText(b.minutes)}") { picked = i },
+                    contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.widthIn(max = 26.dp).fillMaxWidth().fillMaxHeight((b.minutes.toFloat() / max).coerceIn(.015f, 1f))
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(look.accent.copy(alpha = if (i == shown) 1f else .45f)))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(look.muted.copy(alpha = .3f)))
+        Spacer(Modifier.height(6.dp))
+        val small = Type.t2.copy(fontSize = 11.sp)
+        if (bars.size <= 12) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Twelve months: one letter each, or they would touch.
+            for (b in bars) Txt(if (bars.size > 8 && b.short.length == 3) b.short.take(1) else b.short, small.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), look.muted, Modifier.weight(1f))
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (b in listOf(bars.first(), bars[bars.size / 2], bars.last())) Txt(b.short, small, look.muted)
+        }
+    }
+}
 
 /** Listening statistics: the week, the month, the year or always, and a recap card. */
 @Composable
@@ -92,6 +165,7 @@ fun StatsScreen(m: AppModel) {
             top50 = bySong.entries.sortedByDescending { it.value }.take(50).mapNotNull { lib.byUri[it.key] }
         }
         stats = Stats(
+            bars = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { barsOf(period, plays) },
             hour = hour, month = month, streak = streak, discovered = discovered, top50 = top50,
             plays = plays.size,
             minutes = plays.sumOf { it.second.durationMs } / 60_000,
@@ -154,6 +228,7 @@ fun StatsScreen(m: AppModel) {
                 }
             }
         }
+        item { ListeningChart(st.bars) }
         if (period == "wrapped") item {
             val ctx = LocalContext.current
             val months = java.text.DateFormatSymbols.getInstance(java.util.Locale.ENGLISH).months

@@ -260,6 +260,11 @@ class Prefs(ctx: Context) {
     val shuffle = Pref("shuffle", false)
     val repeat = Pref("repeat", 0)
 
+    /** At the end of the queue, the music goes on with similar songs of the library. */
+    val autoplay = Pref("autoplay", true)
+    /** The DJ mode's saved mixes (JSON, see DjMixes). */
+    val djMixes = Pref("dj_mixes", "")
+
     // 2.10: playback that adapts, sharing, automatic backup
     /** Shuffle avoids the songs heard lately and the ones often skipped, and two songs of one artist in a row. */
     val smartShuffle = Pref("smart_shuffle", true)

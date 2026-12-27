@@ -413,6 +413,63 @@ object Online {
         return true
     }
 
+    // ---- The list kept when the app is closed ----
+
+    private fun listFile() = File(Td.app.filesDir, "downloads.json")
+    @Volatile private var keeping = false
+
+    /**
+     * When the app opens: the songs that were still waiting (or downloading) when it was closed go back in the list,
+     * with their playlists, then the list is kept up to date in a small file. The pause is kept too.
+     */
+    fun resumeQueue() {
+        if (!supported) return
+        synchronized(this) { if (keeping) return; keeping = true }
+        try {
+            val o = listFile().takeIf { it.isFile }?.let { org.json.JSONObject(it.readText()) }
+            val a = o?.optJSONArray("songs")
+            val items = (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.map { j ->
+                val s = OnlineSong(j.optString("id"), j.optString("title"), j.optString("artist"), j.optString("album"), j.optInt("sec"),
+                    j.optString("cover"), j.optString("url"), j.optString("ext"), j.optString("ref"), j.optString("kind"))
+                Triple(s, j.optLong("list", -1L).takeIf { it >= 0 }, j.optInt("place", -1))
+            }
+            if (items.isNotEmpty()) {
+                if (o!!.optBoolean("paused")) _paused.value = true
+                // In the same order: one call for each run of songs of the same playlist.
+                var from = 0
+                for (i in 1..items.size) if (i == items.size || items[i].second != items[from].second) {
+                    val part = items.subList(from, i)
+                    download(part.map { it.first }, part.first().second, part.map { it.third })
+                    from = i
+                }
+            }
+        } catch (e: Exception) { android.util.Log.w("Tunedrift", "Download list not read", e) }
+        scope.launch {
+            var last: Any? = null
+            kotlinx.coroutines.flow.combine(_queue, _paused) { q, p -> q to p }.collect { (q, p) ->
+                val left = synchronized(this@Online) { q.filter { it.state == "queued" || it.state == "working" }.flatMap { listOf(it) + twins[it.key].orEmpty() } }
+                // Only when a song comes or goes: not at each percent.
+                val now = left.map { it.key } to p
+                if (now == last) return@collect
+                last = now
+                try { keep(left, p) } catch (e: Exception) { }
+                delay(1500)
+            }
+        }
+    }
+
+    private fun keep(items: List<DlItem>, paused: Boolean) {
+        val f = listFile()
+        if (items.isEmpty()) { f.delete(); return }
+        val a = org.json.JSONArray()
+        for (it in items) a.put(org.json.JSONObject().put("id", it.song.id).put("title", it.song.title).put("artist", it.song.artist)
+            .put("album", it.song.album).put("sec", it.song.durationSec).put("cover", it.song.cover).put("url", it.song.url)
+            .put("ext", it.song.ext).put("ref", it.song.ref).put("kind", it.song.kind).put("list", it.playlistId ?: -1L).put("place", it.position))
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(org.json.JSONObject().put("paused", paused).put("songs", a).toString())
+        if (!tmp.renameTo(f)) tmp.delete()
+    }
+
     private const val FIX = "fix:"
 
     /** Pause for every download: nothing new starts and the songs downloading stop where they are. */
@@ -461,7 +518,8 @@ object Online {
     }
 
     private fun startWorker() {
-        synchronized(this) { if (working) return; working = true }
+        // Paused: "Resume" starts it (no notification left all day for a list on pause).
+        synchronized(this) { if (working || _paused.value) return; working = true }
         worker = scope.launch {
             val ctx = Td.app
             // The songs already done before this round: the notification at the end tells only the new ones.
@@ -483,7 +541,8 @@ object Online {
                 if (hold.isNotEmpty()) {
                     val end = synchronized(this@Online) {
                         if (hold.startsWith("Waiting")) _queue.value = _queue.value.map { if (it.state == "queued") it.copy(msg = hold) else it }
-                        (running.isEmpty() && _queue.value.none { it.state == "queued" }).also { if (it) working = false }
+                        // On pause, once the songs downloading are done: "Resume" starts again from here.
+                        (running.isEmpty() && (_paused.value || _queue.value.none { it.state == "queued" })).also { if (it) working = false }
                     }
                     if (end) { try { WorkService.stop(ctx) } catch (e: Exception) { }; break }
                     try { WorkService.update(ctx, hold, 0) } catch (e: Exception) { }
