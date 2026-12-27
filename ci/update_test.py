@@ -60,6 +60,9 @@ shutil.copyfile(new, data / "update" / "Tunedrift.exe")
 (data / "update" / "ready.json").write_text(json.dumps(
     {"version": "999.0.0.0", "sha256": sha(new), "size": new.stat().st_size}), encoding="utf-8")
 os.environ["MFP_DATA_DIR"] = str(data)
+# The step before leaves its Tunedrift running (only its launcher is stopped): it would answer instead of this one.
+subprocess.run(["taskkill", "/F", "/T", "/IM", new.name], check=False)
+time.sleep(3)
 log = data / "tunedrift.log"
 try:
     # With its window, as a user has it.
