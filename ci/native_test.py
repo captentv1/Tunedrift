@@ -107,6 +107,12 @@ adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
 time.sleep(8)
 shot("01-home")
 check(alive(), "the app opens")
+# The Library opens on its "All" page (a list).
+adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "library", check=False)
+time.sleep(4)
+shot("01b-library")
+adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+check(alive() and "Your Library" in adb("shell", "cat", "/sdcard/ui.xml", check=False), "the Library opens on the page All")
 adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 
 # 3. The music plays (as the "Shuffle everything" widget button does) and the position moves.
