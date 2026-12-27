@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.8.0.0 — 2026-12 (Android)
+
+Un contrôle complet de l'appli : les fonctions des versions 1 et 2 qui avaient disparu sont de retour, et plusieurs
+bugs sont corrigés.
+
+- **De retour : Autoplay**. À la fin de la file d'attente, la musique continue avec des morceaux proches de ta
+  bibliothèque (mêmes artistes, même genre, mêmes années, tes préférés d'abord). Ça se coupe en bas de **Up next** ou
+  dans Settings › Playback.
+- **De retour : enregistrer un mix DJ**. Dans le mode DJ, bouton réglages › **Save or open a mix** : les deux
+  morceaux, leur position, la vitesse, le point CUE, le volume et les basses/aigus sont gardés sous un nom.
+- **De retour : la liste de téléchargements reprend toute seule** quand tu rouvres l'appli après l'avoir fermée.
+- **De retour : ce qui prend de la place** (Settings › Storage) : la taille par format, les plus gros morceaux et ceux
+  jamais écoutés depuis plus de 2 mois, à cocher pour les supprimer. Les favoris n'apparaissent pas dans les jamais écoutés.
+- **De retour : le graphique d'écoute** dans Stats, jour par jour ou mois par mois. Touche une barre pour voir son temps.
+- **De retour : le message « new songs added »** quand de nouveaux morceaux arrivent sur le téléphone.
+- **De retour : la sortie de secours**. Si l'appli plante deux fois de suite en s'ouvrant, elle revient à un affichage
+  simple au lieu de rester bloquée.
+- **De retour : les réglages de son Rap et Acoustic** dans l'égaliseur.
+- Corrigé : la musique pouvait démarrer toute seule à l'ouverture quand le dernier morceau ne se lisait pas.
+- Corrigé : un morceau choisi juste après un morceau illisible pouvait être sauté, et deux morceaux illisibles de suite
+  arrêtaient la musique.
+- Corrigé : le bouton des écouteurs ne faisait rien quand la file d'attente était finie.
+- Corrigé : « arrêter à la fin du morceau » ne marchait pas avec la répétition d'un seul morceau.
+- Corrigé : dans une file de plus de 3000 morceaux, un autre morceau pouvait revenir à la réouverture.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.6.4.0 — 2026-12 (Android)
 
 - **Le widget reprend ta musique** : quand l'appli était fermée, le bouton lecture du widget lançait un morceau au

@@ -305,6 +305,8 @@ private fun PlaybackSection() {
         ToggleRow("Tap the cover", "One tap: next song · two taps: the lyrics. (Swipes always work.)", taps, Ic.album) { p.coverTaps.value = it }
         val smart by p.smartShuffle.state.collectAsStateWithLifecycle()
         ToggleRow("Smart shuffle", "Songs heard lately and the ones you often skip come later, and never two songs of the same artist in a row.", smart, Ic.shuffle) { p.smartShuffle.value = it }
+        val auto by p.autoplay.state.collectAsStateWithLifecycle()
+        ToggleRow("Autoplay", "At the end of the queue, the music goes on with similar songs of your library.", auto, Ic.play) { p.autoplay.value = it }
         val offline by p.offline.state.collectAsStateWithLifecycle()
         ToggleRow("Offline mode", "Nothing goes on the internet: no streaming, no covers or lyrics from the web, no updates. Only the music on the phone.", offline, Ic.storage) { p.offline.value = it }
         val resume by p.resumeLong.state.collectAsStateWithLifecycle()
@@ -378,6 +380,7 @@ private val PRESETS = linkedMapOf(
     "flat" to "0,0,0,0,0,0,0,0,0,0", "bass" to "6,5,4,2,0,0,0,0,0,0", "rock" to "4,3,1,0,-1,0,2,3,4,4",
     "pop" to "-1,0,2,3,4,3,1,0,-1,-1", "vocal" to "-2,-2,-1,1,3,4,4,2,0,-1", "electronic" to "5,4,1,0,-2,1,0,2,4,5",
     "classical" to "3,2,1,0,0,0,-1,1,2,3", "treble" to "0,0,0,0,0,1,2,4,5,6", "night" to "-3,-2,0,1,2,2,1,-1,-3,-4",
+    "rap" to "5,5,3,1,-1,-1,1,1,2,2", "acoustic" to "3,3,2,1,1,1,2,2,2,1",
 )
 
 @Composable
@@ -1165,6 +1168,7 @@ private fun StorageSection(m: AppModel) {
             })
         }
     }
+    StorageDetails(m, lib.songs)
     // Every song into one folder the person chooses (on the phone or the SD card), with everything attached to it.
     Panel(title = "All songs in one folder") {
         val g by com.musicflow.play.media.Gather.state.collectAsStateWithLifecycle()

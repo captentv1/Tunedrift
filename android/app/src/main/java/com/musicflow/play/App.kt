@@ -66,11 +66,36 @@ class App : Application() {
  */
 object CrashLog {
     private const val FILE = "crashes.txt"
+    /** How many times in a row the app crashed while it was opening. */
+    private const val STARTS = "crashed_starts"
+    @Volatile private var opening = false
+
+    /**
+     * The main screen opens. True when the app crashed while opening twice in a row: a simple look is put back
+     * (theme, effects, text size), so the app can always be opened, whatever setting or theme caused it. Nothing else
+     * changes: the music, the playlists and the other settings stay.
+     */
+    fun opening(): Boolean {
+        opening = true
+        val p = Td.prefs
+        if (p.sp.getInt(STARTS, 0) < 2) return false
+        p.sp.edit().remove(STARTS).commit()
+        p.style.value = "classic"; p.palette.value = "liquid"; p.textSize.value = 1f
+        p.reactive.value = false; p.animations.value = false; p.batterySaver.value = true; p.coverBackground.value = false
+        return true
+    }
+
+    /** The app opened well. */
+    fun opened() {
+        opening = false
+        if (Td.prefs.sp.contains(STARTS)) Td.prefs.sp.edit().remove(STARTS).apply()
+    }
 
     fun install(ctx: Context) {
         val app = ctx.applicationContext
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            if (opening) try { Td.prefs.sp.edit().putInt(STARTS, Td.prefs.sp.getInt(STARTS, 0) + 1).commit() } catch (x: Throwable) { }
             try {
                 val f = java.io.File(app.filesDir, FILE)
                 val old = if (f.exists() && f.length() < 64_000) f.readText() else ""

@@ -901,6 +901,12 @@ private fun QueuePane(m: AppModel) {
                     }
                 })
             }
+            // Where the queue ends: what comes after it.
+            item(key = "autoplay") {
+                val auto by Td.prefs.autoplay.state.collectAsStateWithLifecycle()
+                Spacer(Modifier.height(6.dp))
+                com.musicflow.play.ui.ToggleRow("Autoplay", if (auto) "Then similar songs of your library" else "The music stops at the end of the queue", auto, Ic.play) { Td.prefs.autoplay.value = it }
+            }
         }
     }
 }
