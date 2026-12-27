@@ -38,13 +38,14 @@ import importer
 import lyrics
 import mf_bridge
 import pair
+import updater
 import window
 from collections_store import Collections, JsonStore, Plays
 from library_index import LibraryIndex, cover_bytes, file_lyrics, plain_from_synced
 
 PORT = 5091
 RELEASES = "https://github.com/captentv1/tunedrift/releases"
-VERSION = "3.6.4.0"
+VERSION = "3.6.5.0"
 DATA_DIR = paths.data_dir()
 DEFAULT_FOLDERS = [f for f in os.environ.get("MFP_DEFAULT_FOLDERS", "").split(os.pathsep) if f] or [str(Path.home() / "Music")]
 BROWSE_ROOTS = [f for f in os.environ.get("MFP_BROWSE_ROOTS", "").split(os.pathsep) if f]
@@ -223,6 +224,20 @@ def api_latest_version():
         return jsonify({"error": "No release found."}), 502
     return jsonify({"tag_name": tag, "body": "", "assets": [
         {"name": n, "url": f"{releases}/download/{tag}/{n}"} for n in ("Tunedrift.apk", "Tunedrift.exe", "MusicFlowPlay.apk", "MusicFlowPlay.exe")]})
+
+
+@app.route("/api/update", methods=["GET", "POST"])
+def api_update():
+    """The Windows app updates itself (updater.py). Only from this computer, not from a phone."""
+    if not _is_local_request():
+        return jsonify({"usable": False})
+    if request.method == "POST" and updater.usable():
+        do = (request.get_json(silent=True) or {}).get("do")
+        if do == "check":
+            updater.check(VERSION)
+        elif do == "restart" and not updater.restart(VERSION):
+            return jsonify({"error": "No update is ready."}), 409
+    return jsonify({**updater.STATE, "usable": updater.usable(), "ready": updater.ready(VERSION)})
 
 
 @app.route("/api/folders", methods=["POST"])
@@ -1010,7 +1025,11 @@ def main(argv=None):
     parser.add_argument("--browser", action="store_true", help="open the player in the browser instead of its own window")
     parser.add_argument("--no-musicflow", action="store_true", help="don't start MusicFlow (search and download)")
     parser.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--apply-update", metavar="EXE", help=argparse.SUPPRESS)
+    parser.add_argument("--reopen", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.apply_update:
+        sys.exit(updater.apply(args.apply_update, args.reopen))
     if args.check_window:
         sys.exit(window.check())
     url = f"http://127.0.0.1:{PORT}"
@@ -1034,6 +1053,7 @@ def main(argv=None):
         start_musicflow()
     _scan_async()
     PAIRING.start_if_on()
+    updater.clean(VERSION)
     print(f"Tunedrift {VERSION} on {url}")
     if args.lan:
         print(f"On your phone (same Wi-Fi): http://{_lan_address()}:{PORT}/?t={CONFIG['token']}")
@@ -1045,6 +1065,7 @@ def main(argv=None):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         if window.open_window(url, paths.data_dir()):
             server.shutdown()
+            updater.on_exit(VERSION)
             os._exit(0)
         import webbrowser
         webbrowser.open(url)

@@ -196,7 +196,7 @@ jobs:
             --collect-submodules mutagen --collect-submodules flask --collect-submodules werkzeug --collect-submodules certifi `
             --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all imageio_ffmpeg --collect-submodules selenium `
             --hidden-import truststore --hidden-import library --hidden-import app --hidden-import spotify_scan `
-            --hidden-import downloads --hidden-import pair --hidden-import segno --hidden-import importer --hidden-import mf_bridge @std server/mfp_server.py
+            --hidden-import downloads --hidden-import pair --hidden-import segno --hidden-import importer --hidden-import mf_bridge --hidden-import updater @std server/mfp_server.py
 
       - name: The exe can open its own window (pywebview and WebView2 load)
         shell: pwsh
@@ -224,6 +224,13 @@ jobs:
           Stop-Process $p -Force
           if (-not $ok) { throw "the exe did not serve the player page" }
           if ($mf -ne "ready") { throw "MusicFlow's search and download did not load in the exe ($mf)" }
+
+      # The real path of an update: an older Tunedrift.exe is running with a new version ready; the new one waits for
+      # it to close, takes its place, opens again, and the data folder keeps its files.
+      - name: The exe replaces an older one and opens again
+        shell: pwsh
+        run: |
+          python ci/update_test.py dist\MusicFlowPlay.exe
 
       - uses: actions/upload-artifact@v4
         with:

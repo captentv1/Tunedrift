@@ -2952,6 +2952,7 @@ const Upd = {
     try { this.ready = (NATIVE && NATIVE.updateReady && NATIVE.updateReady()) || ""; } catch {}
     if (this.ready) { this.state(`Version ${this.ready} is downloaded.`); this.button(`Install ${this.ready}`); if (auto) this.offer(this.ready, ""); return; }
     if (!auto) this.state("Checking…");
+    if (!NATIVE && await this.pc(auto)) return;
     try {
       let d = null;
       try { const c = JSON.parse(localStorage.getItem("mfp.updCache") || "null"); if (auto && c && Date.now() - c.t < 6 * 3600e3) d = c.d; } catch {}
@@ -2969,13 +2970,49 @@ const Upd = {
       if (auto) this.offer(v, this.info.notes);
     } catch (e) { if (!auto) this.state("Could not check for updates (no connection?)"); }
   },
+  // Windows app: the server downloads the new version by itself; it takes its place when the window is closed.
+  // false: not the Windows app (started from source), the old way below is used.
+  async pc(auto) {
+    let s;
+    try { s = await api("update"); if (!s.usable) return false; s = await api("update", {do: "check"}); } catch { return false; }
+    clearTimeout(this.pcAgain);
+    this.pcAgain = setTimeout(() => { if (this.on()) this.pc(true); }, 6 * 3600e3);
+    if (this.pcBusy) return true;
+    this.pcBusy = true;
+    try {
+      while (s.state === "checking" || s.state === "downloading") {
+        if (s.state === "downloading") this.state(`Downloading version ${s.version}… ${s.percent}%`);
+        await new Promise(r => setTimeout(r, 1000));
+        s = await api("update");
+      }
+      this.pcReady = s.ready || "";
+      this.pcShow(s.state === "error" ? "Could not check for updates (no connection?)" : `Up to date (${Upd.version || ""})`);
+      if (this.pcReady && auto) this.offer(this.pcReady, s.notes);
+    } catch { if (!auto) this.state("Could not check for updates"); }
+    finally { this.pcBusy = false; }
+    return true;
+  },
+  pcShow(other) {
+    this.button(this.pcReady ? "Restart now" : "Check for updates");
+    this.state(this.pcReady ? `Version ${this.pcReady} is ready: it installs by itself when you close Tunedrift.` : other);
+  },
+  async pcRestart() {
+    this.state("Tunedrift closes, then opens again in the new version…");
+    try { await api("update", {do: "restart"}); } catch (e) { this.state(e.message); toast(e.message); }
+  },
   offer(v, notes) {
     try { if (localStorage.getItem("mfp.updLater") === v) return; localStorage.setItem("mfp.updLater", v); } catch {}
     if ($("#dialog")) return;
+    if (this.pcReady) {
+      dialog(`Tunedrift ${v} is ready`, `<p class="muted" style="margin:0 0 8px">It installs by itself when you close Tunedrift, or now: the app closes and opens again.</p><p class="muted" style="margin:0;white-space:pre-wrap;max-height:40vh;overflow:auto">${esc(notes || "")}</p>`, "Restart now", () => { Upd.pcRestart(); });
+      const x = $("#dialog [data-x]"); if (x) x.textContent = "Later";
+      return;
+    }
     dialog(`Tunedrift ${v} is available`, `<p class="muted" style="margin:0;white-space:pre-wrap;max-height:40vh;overflow:auto">${esc(notes || "A new version is ready.")}</p>`, "Install", () => { Upd.install(); });
   },
   button(t) { const b = $("#u-btn"); if (b) { b.textContent = t; b.classList.toggle("primary", t !== "Check for updates"); } },
   install() {
+    if (this.pcReady) return this.pcRestart();
     if (this.ready) { this.ready = ""; this.state("Opening the installer… Confirm “Install”."); native("installDownloadedUpdate"); return; }
     if (!this.info) return this.check(false);
     if (NATIVE) {
@@ -3222,7 +3259,7 @@ const VIEWS = {
         <div style="display:flex;align-items:center;gap:10px;margin-top:14px"><span>Text size</span><select id="f-zoom">${[["0.9", "Small"], ["1", "Normal"], ["1.12", "Large"], ["1.25", "Very large"]].map(([v, n]) => `<option value="${v}"${(localStorage.getItem("mfp.textsize") || "1") === v ? " selected" : ""}>${n}</option>`).join("")}</select></div></div>
       ${Upd.usable() ? `<div class="set"><h3>Updates</h3><p id="u-state">Tunedrift ${esc(st.version)}</p>
         <button class="btn" id="u-btn">Check for updates</button> <button class="btn" id="u-new">What's new</button>
-        <label class="chk"><input type="checkbox" id="u-auto"${Upd.on() ? " checked" : ""}> Check for new versions and offer them automatically</label></div>` : ""}
+        <label class="chk"><input type="checkbox" id="u-auto"${Upd.on() ? " checked" : ""}> ${NATIVE ? "Check for new versions and offer them automatically" : "Update by itself: new versions are downloaded in the background"}</label></div>` : ""}
       <div class="set"><h3>Downloads</h3><p>Search online from the search box (press Enter) and download with one tap. The root folder,
         the format, your Spotify and YouTube accounts and the playlists to import are in the Import tab.</p>
         <div class="actions" style="margin:0"><button class="btn" data-r="download">${ico("download")} Import tab</button></div></div>
@@ -3276,7 +3313,8 @@ const VIEWS = {
     if (ub) {
       ub.onclick = () => Upd.install();
       $("#u-auto").onchange = e => { try { localStorage.setItem("mfp.updatesOff", e.target.checked ? "0" : "1"); } catch {} if (e.target.checked) Upd.check(false); };
-      if (Upd.info) { Upd.button(`Update to ${Upd.info.v}`); Upd.state(`Version ${Upd.info.v} is available (you have ${st.version}).`); }
+      if (Upd.pcReady) Upd.pcShow("");
+      else if (Upd.info) { Upd.button(`Update to ${Upd.info.v}`); Upd.state(`Version ${Upd.info.v} is available (you have ${st.version}).`); }
     }
     const save = async folders => { try { await api("folders", {folders}); toast("Reading the folders…"); L.scan.running = true; setTimeout(() => loadLibrary(true), 800); render(); } catch (e) { toast(e.message); } };
     for (const b of $$("[data-rm]")) b.onclick = () => save(st.folders.filter((_, k) => k !== +b.dataset.rm));

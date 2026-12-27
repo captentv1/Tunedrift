@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.6.5.0 — 2026-12 (Windows)
+
+- **Tunedrift se met à jour tout seul sur PC** : la nouvelle version se télécharge en arrière-plan pendant que tu
+  écoutes ta musique, puis elle s'installe quand tu fermes la fenêtre. Pour l'avoir tout de suite : **Restart now**.
+- Le fichier téléchargé est vérifié avant d'être installé. Si la nouvelle version ne démarre pas, l'ancienne reste.
+- Pour ne plus l'avoir : Settings › Updates, décoche **Update by itself**. Le bouton **Check for updates** reste.
+- Une seule fois, il faut encore télécharger cette version à la main : les anciennes ne savent pas se remplacer.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+  Rien ne change sur Android.
+
 ## 3.6.4.0 — 2026-12 (Android)
 
 - **Le widget reprend ta musique** : quand l'appli était fermée, le bouton lecture du widget lançait un morceau au

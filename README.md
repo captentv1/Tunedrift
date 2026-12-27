@@ -55,6 +55,7 @@ In **Import**, choose the root folder (e.g. `Music/MusicFlow`) and allow access 
 **Windows 10/11**
 1. Download [`Tunedrift.exe`](https://github.com/captentv1/tunedrift/releases/latest/download/Tunedrift.exe).
 2. Double-click it: the player opens in its own window (`--browser` opens it in the browser instead). (If Windows shows “Windows protected your PC”: *More info › Run anyway*.)
+3. Later versions install by themselves when you close Tunedrift (Settings › Updates to turn it off).
 
 Search, download and **Import** come from MusicFlow's code inside the player. From source they need
 MusicFlow's packages: `pip install -r musicflow/desktop/requirements.txt`.
