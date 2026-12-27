@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.8.1.0 — 2026-12 (Android)
+
+- **Les musiques en ligne démarrent plus vite** :
+  - Un morceau déjà écouté en ligne n'est plus cherché de nouveau, même après avoir fermé l'appli.
+  - Le son déjà écouté est gardé un moment sur le téléphone (150 Mo au maximum, le plus ancien part tout seul) : le
+    réécouter ne demande presque plus rien à internet.
+  - Tunedrift demande moins de choses à YouTube avant de lancer un morceau, et prépare le lecteur YouTube à l'ouverture.
+  - En Wi-Fi, les premières secondes des premiers résultats et des 2 morceaux suivants sont prêtes à l'avance.
+  - Le morceau touché passe avant ceux qui se préparent.
+- **On voit tout de suite que l'appui a marché** : le lecteur affiche le titre et la pochette aussitôt, et un anneau
+  tourne autour du bouton (et devant le titre dans la liste) pendant le chargement. Le bouton pause marche toujours.
+- Corrigé : après un changement de réseau (Wi-Fi vers 4G) ou une longue pause, un morceau en ligne d'une playlist
+  pouvait être sauté. Son adresse est redemandée toute seule.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.8.0.0 — 2026-12 (Android)
 
 Un contrôle complet de l'appli : les fonctions des versions 1 et 2 qui avaient disparu sont de retour, et plusieurs

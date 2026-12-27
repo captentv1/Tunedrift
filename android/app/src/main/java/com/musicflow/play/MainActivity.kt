@@ -119,6 +119,8 @@ class MainActivity : ComponentActivity() {
         // The downloads that were waiting when the app was closed go on.
         if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(3000); withContext(Dispatchers.IO) { Online.resumeQueue() } }
         newSongs()
+        // The first song of the internet of the day starts faster (see Online.warm).
+        if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(2500); com.musicflow.play.online.Online.warm() }
         com.musicflow.play.online.SpotifyAccount.host = { findViewById(android.R.id.content) }
         // Imported playlists (Spotify, Deezer, YouTube) follow their source: synced again when they are old.
         if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(4000); com.musicflow.play.online.Dynamic.syncStale() }

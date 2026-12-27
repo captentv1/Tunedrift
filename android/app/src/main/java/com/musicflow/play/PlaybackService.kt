@@ -218,34 +218,36 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Files of the phone as before; the songs of imported playlists that are not downloaded ("tdstream://…") are
-     * looked for online when the player reaches them, then played from there.
+     * looked for online when the player reaches them, then played from there (see StreamSource).
      */
     private fun streams(): androidx.media3.datasource.DataSource.Factory =
-        androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)) { spec ->
+        com.musicflow.play.player.StreamSource.Factory(androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)) { spec ->
             val t = com.musicflow.play.online.Remote.parse(spec.uri.toString())
             // AI karaoke: the song without its voice (or its voice alone), once it is ready.
             val split = if (t == null && ::karaoke.isInitialized) karaoke.resolve(spec.uri) else null
-            if (split != null) spec.withUri(split) else if (t == null) spec else {
-                val url = try {
-                    kotlinx.coroutines.runBlocking { com.musicflow.play.online.Remote.streamUrl(t) }
-                } catch (e: Exception) { throw java.io.IOException(e.message ?: "“${t.title}” was not found online.", e) }
-                spec.withUri(android.net.Uri.parse(url))
-            }
-        }
+            val pc = t?.let { com.musicflow.play.online.Remote.direct(it) }
+            if (split != null) spec.withUri(split) else if (pc != null) spec.withUri(android.net.Uri.parse(pc)) else spec
+        })
 
     /** A song of the saved queue: a file of the library, or a song of an imported playlist. */
     private fun itemOf(lib: Library, uri: String): MediaItem? =
         lib.byUri[uri]?.let { Items.of(it) } ?: com.musicflow.play.online.Remote.parse(uri)?.let { Items.of(it.asSong()) }
 
     /** The next songs to play from the internet are looked for now: no wait when the player reaches them. */
+    private var nextJob: kotlinx.coroutines.Job? = null
     private fun prefetchNext() {
+        nextJob?.cancel()
         val i = player.currentMediaItemIndex
         if (i < 0 || !com.musicflow.play.online.Online.supported) return
         val next = (1..2).mapNotNull { d ->
             val n = player.currentTimeline.let { tl -> if (tl.isEmpty) -1 else (0 until d).fold(i) { a, _ -> if (a < 0) a else tl.getNextWindowIndex(a, player.repeatMode, player.shuffleModeEnabled) } }
             if (n < 0 || n >= player.mediaItemCount) null else com.musicflow.play.online.Remote.parse(player.getMediaItemAt(n).mediaId)
         }
-        if (next.isNotEmpty()) scope.launch(Dispatchers.IO) { for (t in next) try { com.musicflow.play.online.Remote.streamUrl(t) } catch (e: Exception) { } }
+        if (next.isNotEmpty()) nextJob = scope.launch {
+            // The song just chosen first: the next ones wait until it plays (10 seconds at most).
+            for (n in 0 until 100) { if (player.isPlaying) break; delay(100) }
+            withContext(Dispatchers.IO) { for (t in next) com.musicflow.play.online.Remote.ready(t) }
+        }
     }
 
     // ---- The queue is kept, so the music resumes where it was ----
@@ -1133,6 +1135,7 @@ class PlaybackService : MediaLibraryService() {
                 src.delete()
                 android.util.Log.i("TdConvert", "done")
             }
+            "streamtest" -> scope.launch { SelfTest.stream(player) }
             "sametest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.sameSong() }
             "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
             "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }

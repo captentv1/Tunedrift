@@ -199,10 +199,24 @@ import http.server
 import threading
 
 SONG = next(SONGS.glob("*.mp3")).read_bytes()
+# The same song at the size the app is told (see SelfTest.stream), given by pieces as YouTube does.
+STREAM = SONG[:3_700_000].ljust(3_700_000, b"\0")
 
 
 class OneSong(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/refused"):
+            self.send_error(403)
+            return
+        if self.path.startswith("/stream"):
+            a, b = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", "bytes=0-")).groups()
+            a, b = int(a), int(b or len(STREAM) - 1)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {a}-{b}/{len(STREAM)}")
+            self.send_header("Content-Length", str(b - a + 1))
+            self.end_headers()
+            self.wfile.write(STREAM[a:b + 1])
+            return
         self.send_response(200)
         self.send_header("Content-Length", str(len(SONG)))
         self.end_headers()
@@ -220,6 +234,18 @@ for _ in range(40):
         break
 print(same)
 check("result=end" in same and "FAIL" not in same, "a song downloads, and is not downloaded twice")
+
+# A song of the internet plays, then plays again from the cache although its address no longer answers.
+adb("logcat", "-c", check=False)
+adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "streamtest", check=False)
+stream = ""
+for _ in range(80):
+    time.sleep(3)
+    stream = adb("logcat", "-d", "-s", "TdStream:I", check=False)
+    if "result=" in stream:
+        break
+print(stream)
+check(stream.count("OK ") == 2 and "FAIL" not in stream, "a song of the internet plays, and plays again from the cache")
 
 # The cover swiped in the player: the next song's cover is seen beside it.
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "now", check=False)
