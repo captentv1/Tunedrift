@@ -42,6 +42,8 @@ object PcRemote {
                 if (!visible && !playing && !streaming) break
                 val ok = try { beat(); true } catch (e: Exception) { false }
                 misses = if (ok) 0 else misses + 1
+                // The computer was closed while it played the phone's songs: no longer looked for all day.
+                if (misses > 10) streaming = false
                 if (!ok) pc.value = null
                 delay(if (misses > 2) 30_000L else if (visible) 2_500L else 6_000L)
             }

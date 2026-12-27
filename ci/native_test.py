@@ -156,6 +156,7 @@ time.sleep(4)
 s, p1 = session()
 time.sleep(4)
 s2, p2 = session()
+print("background session", s, p1, "→", s2, p2)
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
 
 # 6. A real song downloads (YouTube Music: outside our control, reported only).
@@ -273,6 +274,22 @@ print("seeks (second before, second reached, length):", seeks)
 check(len(seeks) == 3 and seeks[1][2] < 60 < seeks[0][2] and all(b < 10 and abs(p - n * .75) <= 3 for b, p, n in seeks),
       "the time bar goes to the second chosen, in every song")
 shot("03-seek")
+# Autoplay: the only song of the queue is near its end (just moved to 3/4 of its 90 s): another one is added after it.
+adb("logcat", "-c", check=False)
+command("play")
+time.sleep(5)
+command("pause")
+time.sleep(1)
+queue = re.findall(r"pause: .*index=(\d+)/(\d+)", adb("logcat", "-d", "-s", "TdCmd:I", check=False))
+print("autoplay queue (index, songs):", queue)
+check(bool(queue) and int(queue[-1][1]) > 1, "Autoplay adds similar songs at the end of the queue")
+# The screens with something new, for a look by eye.
+for route, name in (("queue", "06-queue"), ("stats", "07-stats"), ("settings-storage", "08-storage"), ("dj", "09-dj")):
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", route, check=False)
+    time.sleep(4)
+    shot(name)
+    check(alive(), f"the screen opens: {route}")
+adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 # The newest theme, on the settings screen and on the home screen (a look by eye).
 adb("shell", "am", "force-stop", PACKAGE)
 SETTINGS = f"/data/data/{PACKAGE}/shared_prefs/tunedrift.xml"
@@ -294,7 +311,7 @@ check(alive(), "the app opens with the newest theme")
 
 # Small, in the job's log too: looked at without downloading the results.
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=False)
-for name in ("02-swipe", "03-after-swipe", "04-theme-home", "05-theme-settings"):
+for name in ("02-swipe", "03-after-swipe", "04-theme-home", "05-theme-settings", "06-queue", "07-stats", "08-storage", "09-dj"):
     try:
         from PIL import Image
         im = Image.open(OUT / f"{name}.png").convert("RGB")
