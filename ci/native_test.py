@@ -150,6 +150,7 @@ time.sleep(4)
 s, p1 = session()
 time.sleep(4)
 s2, p2 = session()
+print("background session", s, p1, "→", s2, p2)
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
 
 # 6. A real song downloads (YouTube Music: outside our control, reported only).
@@ -303,11 +304,20 @@ queue = re.findall(r"pause: .*index=(\d+)/(\d+)", adb("logcat", "-d", "-s", "TdC
 print("autoplay queue (index, songs):", queue)
 check(bool(queue) and int(queue[-1][1]) > 1, "Autoplay adds similar songs at the end of the queue")
 # The screens with something new, for a look by eye.
-for route, name in (("queue", "06-queue"), ("stats", "07-stats"), ("settings-storage", "08-storage"), ("dj", "09-dj")):
+for route, name in (("library", "10-library"), ("queue", "06-queue"), ("stats", "07-stats"), ("settings-storage", "08-storage"), ("dj", "09-dj")):
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", route, check=False)
     time.sleep(4)
     shot(name)
     check(alive(), f"the screen opens: {route}")
+    if route == "library":
+        for _ in range(3):
+            said = adb("shell", "uiautomator", "dump", "/sdcard/ui-lib.xml", check=False)
+            texts = re.findall(r'text="([^"]+)"', adb("shell", "cat", "/sdcard/ui-lib.xml", check=False))
+            if texts:
+                break
+            time.sleep(2)
+        print("library page:", said.strip(), texts[:40])
+        check("Your Library" in texts, "the Library opens on the page All")
 adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 # The newest theme, on the settings screen and on the home screen (a look by eye).
 adb("shell", "am", "force-stop", PACKAGE)
@@ -330,7 +340,7 @@ check(alive(), "the app opens with the newest theme")
 
 # Small, in the job's log too: looked at without downloading the results.
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=False)
-for name in ("02-swipe", "03-after-swipe", "04-theme-home", "05-theme-settings", "06-queue", "07-stats", "08-storage", "09-dj"):
+for name in ("10-library", "02-swipe", "03-after-swipe", "04-theme-home", "05-theme-settings", "06-queue", "07-stats", "08-storage", "09-dj"):
     try:
         from PIL import Image
         im = Image.open(OUT / f"{name}.png").convert("RGB")

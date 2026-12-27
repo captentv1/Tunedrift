@@ -135,19 +135,39 @@ fun ListScreen(m: AppModel, r: Route) {
     // The sorts of 3.6.3 (recent, az, za) read as a sort and its direction.
     val (inSort, inFlip) = when (inRaw) { "recent" -> "added" to false; "az" -> "title" to false; "za" -> "title" to true; else -> inRaw to inFlipRaw }
     val sortable = playlistId != null && smart == null
-    if (sortable && !ordering && (inSort != "custom" || inFlip)) songs = when (inSort) {
-        "title" -> songs.sortedBy { com.musicflow.play.data.Library.fold(it.title) }
-        "artist" -> songs.sortedWith(compareBy({ com.musicflow.play.data.Library.fold(it.artist) }, { com.musicflow.play.data.Library.fold(it.title) }))
-        "album" -> songs.sortedWith(compareBy({ com.musicflow.play.data.Library.fold(it.album) }, { it.trackNo }))
+    // Worked out once, not at each change of the player or of a download (seconds of work on a long playlist).
+    if (sortable && !ordering && (inSort != "custom" || inFlip)) songs = remember(head, inSort, inFlip) { when (inSort) {
+        "title" -> head.songs.sortedBy { com.musicflow.play.data.Library.fold(it.title) }
+        "artist" -> head.songs.sortedWith(compareBy({ com.musicflow.play.data.Library.fold(it.artist) }, { com.musicflow.play.data.Library.fold(it.title) }))
+        "album" -> head.songs.sortedWith(compareBy({ com.musicflow.play.data.Library.fold(it.album) }, { it.trackNo }))
         // The playlist's order is the order the songs were added: the last added first.
-        "added" -> songs.asReversed()
-        else -> songs
-    }.let { if (inFlip) it.asReversed() else it }
+        "added" -> head.songs.asReversed()
+        else -> head.songs
+    }.let { if (inFlip) it.asReversed() else it } }
     // Search in the list (title, artist, album): only the songs shown change, the list itself stays as it is.
     var find by remember(r) { mutableStateOf("") }
     val shown = remember(songs, find, ordering) {
         val f = com.musicflow.play.data.Library.fold(find.trim())
         if (ordering || f.isEmpty()) songs else songs.filter { com.musicflow.play.data.Library.fold(it.title + " " + it.artist + " " + it.album).contains(f) }
+    }
+
+    // The downloads by song, and the songs still to download: once per change of the queue, not once per row.
+    val dlOf = remember(dl) { HashMap<String, com.musicflow.play.online.DlItem>().apply {
+        for (d in dl) if (d.song.ref.isNotEmpty()) { put(d.song.ref, d); com.musicflow.play.online.Remote.parse(d.song.ref)?.let { put(it.key, d) } }
+    } }
+    val online = remember(songs) { songs.mapNotNull { com.musicflow.play.online.Remote.parse(it.uri) }.distinctBy { it.key } }
+    val rest = remember(online, dlOf) { online.filter { t -> (dlOf[t.key] ?: dlOf[t.uri])?.state.let { it != "queued" && it != "working" } } }
+    // Opened: it goes first in the Library's "Recent".
+    androidx.compose.runtime.LaunchedEffect(playlist?.id) { playlist?.let { markOpened(it) } }
+
+    // A playlist looked at for a moment: its first online songs are made ready, so Play starts at once.
+    val firsts = if (playlistId != null && com.musicflow.play.online.Online.supported) shown.take(2).map { it.uri } else emptyList()
+    androidx.compose.runtime.LaunchedEffect(firsts) {
+        kotlinx.coroutines.delay(700)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            for (t in firsts.mapNotNull { com.musicflow.play.online.Remote.parse(it) }) try { com.musicflow.play.online.Remote.ready(t) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
+        }
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
@@ -235,6 +255,7 @@ fun ListScreen(m: AppModel, r: Route) {
         if (songs.isEmpty()) item {
             Empty(Ic.note, when {
                 smart != null -> "No song matches the rules yet."
+                playlistId in syncing -> "Reading the songs… the first ones show in a moment."
                 playlist?.dynamic == true -> "No song yet. Sync it with its source."
                 playlistId != null -> "This playlist is empty. Add songs from their menu (⋮)."
                 else -> "Nothing here yet."
@@ -245,8 +266,6 @@ fun ListScreen(m: AppModel, r: Route) {
         }
         // Some songs of the playlist still play from the internet: download all of them at once.
         if (playlistId != null && com.musicflow.play.online.Online.supported) {
-            val busy = dl.filter { it.state == "queued" || it.state == "working" }.mapNotNull { com.musicflow.play.online.Remote.parse(it.song.ref)?.key ?: it.song.ref.takeIf { r -> r.isNotEmpty() } }.toSet()
-            val rest = songs.mapNotNull { com.musicflow.play.online.Remote.parse(it.uri) }.distinctBy { it.key }.filter { it.key !in busy && it.uri !in busy }
             if (rest.isNotEmpty()) item(key = "rest") {
                 com.musicflow.play.ui.Btn("Download the rest (${rest.size})", {
                     com.musicflow.play.online.Online.download(rest.map { it.toOnline() }, playlistId)
@@ -299,7 +318,7 @@ fun ListScreen(m: AppModel, r: Route) {
                     })
             } else {
                 // Not on the phone: plays from the internet; its download, and taking it out of the playlist.
-                val d = dl.lastOrNull { it.song.ref.isNotEmpty() && (it.song.ref == s.uri || com.musicflow.play.online.Remote.parse(it.song.ref)?.key == web.key) }
+                val d = dlOf[web.key] ?: dlOf[s.uri]
                 SongRow(s, s.uri == ps.uri, ps.playing, { Td.player.play(shown, i) }, { m.menu(s, MenuContext(playlistId = if (smart == null) playlistId else null)) }, sub = listOf(s.artist, when (d?.state) {
                     "queued" -> "Waiting to download"
                     "working" -> "Downloading ${d.pct}%"

@@ -352,6 +352,10 @@ fun Overlays(m: AppModel) {
             MenuItem(Ic.shuffle, "Shuffle") { close(); Td.player.play(all, 0, true) }
         }
         val rules = p.smart
+        val pins by Td.prefs.pinnedLists.state.collectAsStateWithLifecycle()
+        val mark = com.musicflow.play.ui.screens.markOf(p)
+        val pinned = mark in pins
+        MenuItem(Ic.pin, if (pinned) "Unpin" else "Pin to the top of the Library") { close(); Td.prefs.pinnedLists.value = if (pinned) pins - mark else pins + mark }
         if (rules != null) MenuItem(Ic.edit, "Edit the rules") { close(); m.smartEdit = SmartEdit(p.id, p.name, rules) }
         else MenuItem(Ic.edit, "Rename") { close(); m.prompt = Prompt("Rename the playlist", p.name, "Rename", "Name") { Td.repo.renamePlaylist(p.id, it) } }
         MenuItem(Ic.album, "Change the cover") { close(); m.playlistCover = p.id }

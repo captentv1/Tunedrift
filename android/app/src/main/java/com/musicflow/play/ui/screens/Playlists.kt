@@ -87,7 +87,7 @@ fun PlaylistsScreen(m: AppModel) {
                 Head("Your music", "Playlists", plural(lists.size, "playlist"))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Btn("New playlist", {
-                        m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> scope.launch { val id = Td.repo.createPlaylist(name); m.go(Route.Playlist(id)) } }
+                        m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> scope.launch { val id = Td.repo.createPlaylist(name); Td.repo.ready(id); m.go(Route.Playlist(id)) } }
                     }, icon = Ic.plus, kind = BtnKind.Primary, big = true)
                     Btn("Smart", { m.smartEdit = com.musicflow.play.ui.SmartEdit(null, "", com.musicflow.play.data.SmartRules()) }, icon = Ic.star)
                     if (!Td.isPlay) Btn("Import", { m.tab(Route.Import) }, icon = Ic.download)

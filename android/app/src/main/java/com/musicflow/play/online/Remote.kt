@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -37,8 +38,8 @@ data class RemoteTrack(
     /** The file's extension, for a song copied from a computer. */
     val ext: String = "",
 ) {
-    val uri: String
-        get() = Uri.Builder().scheme(SCHEME).authority("song")
+    val uri: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        Uri.Builder().scheme(SCHEME).authority("song")
             .appendQueryParameter("t", title).appendQueryParameter("a", artist)
             .apply {
                 if (album.isNotEmpty()) appendQueryParameter("al", album)
@@ -48,9 +49,10 @@ data class RemoteTrack(
                 if (url.isNotEmpty()) appendQueryParameter("u", url)
                 if (ext.isNotEmpty()) appendQueryParameter("x", ext)
             }.build().toString()
+    }
 
-    /** Same song, whatever the source wrote around it. */
-    val key: String get() = Remote.key(title, artist)
+    /** Same song, whatever the source wrote around it. Worked out once. */
+    val key: String by lazy(LazyThreadSafetyMode.PUBLICATION) { Remote.key(title, artist) }
 
     fun toOnline() = OnlineSong(id.ifEmpty { "rt:" + key }, title, artist, album, durationSec, cover,
         url = if (id.startsWith("pc:") || url.contains("youtu")) url else "", ext = ext, ref = uri)
@@ -68,8 +70,15 @@ data class RemoteTrack(
 object Remote {
     fun isRemote(uri: String?) = uri != null && uri.startsWith(RemoteTrack.SCHEME + "://")
 
+    /** The addresses already read: the lists ask for the same ones again and again (each row, each download step). */
+    private val parsed = android.util.LruCache<String, RemoteTrack>(8000)
+
     fun parse(uri: String?): RemoteTrack? {
-        if (!isRemote(uri)) return null
+        if (uri == null || !isRemote(uri)) return null
+        return parsed.get(uri) ?: read(uri)?.also { parsed.put(uri, it) }
+    }
+
+    private fun read(uri: String): RemoteTrack? {
         return try {
             val u = Uri.parse(uri)
             RemoteTrack(
@@ -196,9 +205,14 @@ object Dynamic {
         e.apply()
     }
 
+    /** The index of the library is long to build with thousands of songs: kept until the library changes. */
+    @Volatile private var lastIndex: Pair<com.musicflow.play.data.Library, Remote.LocalIndex>? = null
+    private fun localIndex(lib: com.musicflow.play.data.Library): Remote.LocalIndex =
+        lastIndex?.takeIf { it.first === lib }?.second ?: Remote.LocalIndex(lib).also { lastIndex = lib to it }
+
     /** The playlist's order: the songs on the phone by their file, the others by their tdstream address. */
     private fun uris(tracks: List<OnlineSong>, keep: Map<String, String>): List<String> {
-        val index = Remote.LocalIndex(Td.repo.library.value)
+        val index = localIndex(Td.repo.library.value)
         return tracks.map { t ->
             index.find(t.title, t.artist, t.durationSec)?.uri ?: keep[Remote.key(t.title, t.artist)] ?: RemoteTrack.of(t).uri
         }.distinct()
@@ -206,20 +220,66 @@ object Dynamic {
 
     /** A new playlist from an import. [download] also downloads every song that is not on the phone. */
     suspend fun create(p: ImportPreview, name: String, download: Boolean): Pair<Long, Int> = withContext(Dispatchers.IO) {
-        lock.withLock {
+        var fresh = false
+        val made = lock.withLock {
             val existing = if (p.source.isNotEmpty()) Td.db.playlists().bySource(p.source) else null
-            if (existing != null) {
-                val r = apply(existing.id, p)
-                if (download) downloadMissing(existing.id)
-                return@withLock existing.id to r.added
-            }
+            if (existing != null) return@withLock existing.id to apply(existing.id, p).added
+            fresh = true
             val list = uris(p.tracks, emptyMap())
             val id = Td.repo.createPlaylist(name, list, p.source)
             mark(id, p.cover)
-            if (download) { setAutoDownload(id, true); downloadMissing(id) }
-            fillCovers(id)
             id to list.count { Remote.isRemote(it) }
         }
+        // Outside the lock: downloadMissing takes it too (relink). Inside, it waited for itself for ever, and every
+        // playlist added or synced after that waited as well, until the app was restarted.
+        if (download) { if (fresh) setAutoDownload(made.first, true); downloadMissing(made.first) }
+        if (fresh) fillCovers(made.first)
+        made
+    }
+
+    /**
+     * A playlist of an account, added at once: it is there (name, cover) before its songs are read, see [fill].
+     * Returns its id, and whether it is new (false: it was already in the app).
+     */
+    suspend fun start(source: String, name: String, cover: String): Pair<Long, Boolean> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            Td.db.playlists().bySource(source)?.let { return@withLock it.id to false }
+            val id = Td.repo.createPlaylist(name, source = source)
+            // Not synced by itself meanwhile; if the app is closed before the songs are read, the next sync reads them.
+            val e = Td.prefs.sp.edit().putLong("dyn_tried:$id", System.currentTimeMillis())
+            if (cover.isNotEmpty()) e.putString("dyn_cover:$id", cover)
+            e.apply()
+            id to true
+        }
+    }
+
+    /**
+     * The songs of a playlist just added with [start]. [read] gives its first songs to the function it receives as soon
+     * as they come: they show and play while the rest is read. Goes on if the screen is left. Nothing could be read:
+     * the empty playlist is taken away. Gives the number of songs that play from the internet.
+     */
+    fun fill(id: Long, read: suspend (onPart: suspend (ImportPreview) -> Unit) -> ImportPreview): kotlinx.coroutines.Deferred<Int> = scope.async {
+        syncing.update { it + id }
+        try {
+            // Deleted meanwhile by the person: nothing is written.
+            suspend fun put(p: ImportPreview) = lock.withLock { if (Td.db.playlists().playlist(id) != null) apply(id, p) }
+            val p = read { part -> put(part.copy(complete = false)) }
+            put(p)
+            noteRead(id, p)
+            fillCovers(id)
+            Td.db.playlists().items(id).count { Remote.isRemote(it.uri) }
+        } catch (e: Exception) {
+            if (Td.db.playlists().items(id).isEmpty()) Td.db.playlists().remove(id)
+            else Td.prefs.sp.edit().putString("dyn_err:$id", e.message ?: "Some songs could not be read.").apply()
+            throw e
+        } finally { syncing.update { it - id } }
+    }
+
+    /** After a reading: no error left, or a word when the source stopped before the end. */
+    private fun noteRead(id: Long, p: ImportPreview) {
+        val e = Td.prefs.sp.edit().remove("dyn_gone:$id")
+        if (p.complete) e.remove("dyn_err:$id") else e.putString("dyn_err:$id", "only a part of the list could be read. No song was removed; sync again to get the rest.")
+        e.apply()
     }
 
     /** The songs of the playlist still without a cover get one, in the background. */
@@ -233,10 +293,7 @@ object Dynamic {
                 val swap = HashMap<String, String>()
                 part.zip(found).forEach { (t, f) -> if (f.cover.isNotEmpty()) swap[t.uri] = t.copy(cover = f.cover, album = t.album.ifEmpty { f.album }).uri }
                 if (swap.isEmpty()) continue
-                lock.withLock {
-                    val now = Td.db.playlists().items(id).map { it.uri }
-                    Td.db.playlists().setItems(id, now.map { swap[it] ?: it }.distinct())
-                }
+                lock.withLock { Td.db.playlists().swapUris(id, swap) }
             }
         }
     }
@@ -278,19 +335,19 @@ object Dynamic {
     suspend fun sync(id: Long): SyncResult = withContext(Dispatchers.IO) {
         val row = Td.db.playlists().playlist(id) ?: throw Exception("This playlist no longer exists.")
         if (!isDynamic(row.source)) throw Exception("This playlist was not imported from a link.")
-        syncing.value = syncing.value + id
+        syncing.update { it + id }
         try {
             val p = Importer.refetch(row.source)
             if (p.tracks.isEmpty()) throw Exception("The source showed no song: the playlist is kept as it is.")
             val r = lock.withLock { apply(id, p) }
-            Td.prefs.sp.edit().remove("dyn_err:$id").remove("dyn_gone:$id").apply()
+            noteRead(id, p)
             if (autoDownload(id) && r.added > 0) downloadMissing(id, byItself = true)
             fillCovers(id)
             r
         } catch (e: Exception) {
             Td.prefs.sp.edit().putString("dyn_err:$id", e.message ?: "The sync did not work.").putBoolean("dyn_gone:$id", looksGone(e)).apply()
             throw e
-        } finally { syncing.value = syncing.value - id }
+        } finally { syncing.update { it - id } }
     }
 
     private suspend fun apply(id: Long, p: ImportPreview): SyncResult {
@@ -303,16 +360,18 @@ object Dynamic {
             if (r != null) keep[r.key] = u
             else lib.byUri[u]?.let { s -> keep[Remote.key(s.title, s.artist)] = u }
         }
-        val after = uris(p.tracks, keep)
+        // Read only in part (the connection dropped, the source stopped): the new songs are added, none is taken away.
+        val after = uris(p.tracks, keep).let { got -> if (p.complete) got else (before + got).distinct() }
         val beforeKeys = before.mapNotNull { u -> Remote.parse(u)?.key ?: lib.byUri[u]?.let { Remote.key(it.title, it.artist) } }.toSet()
         val afterKeys = p.tracks.map { Remote.key(it.title, it.artist) }.toSet()
-        Td.db.playlists().setItems(id, after)
+        // Nothing new: nothing is written (each writing made every list be worked out again).
+        if (after != before) Td.db.playlists().setItems(id, after)
         mark(id, p.cover)
         // Spotify playlists imported before 3.6.3 could be named after the web player's side panel ("Your Library"):
         // they get their real name back at the next sync. A name the person chose stays.
         val now = Td.repo.playlists.value.firstOrNull { it.id == id }?.name.orEmpty()
         if (now.equals("Your Library", true) && p.name.isNotBlank() && !p.name.equals("Your Library", true) && p.name != "Playlist") Td.repo.renamePlaylist(id, p.name)
-        return SyncResult((afterKeys - beforeKeys).size, (beforeKeys - afterKeys).size, after.size)
+        return SyncResult((afterKeys - beforeKeys).size, if (p.complete) (beforeKeys - afterKeys).size else 0, after.size)
     }
 
     /** The last time a sync was tried (worked or not): a failed one is not tried again at once. */
@@ -367,7 +426,6 @@ object Dynamic {
             try {
                 val r = sync(row.id)
                 done++; added += r.added; removed += r.removed
-                Td.prefs.sp.edit().remove("dyn_err:${row.id}").apply()
             } catch (e: Exception) {
                 failed++
                 Td.prefs.sp.edit().putString("dyn_err:${row.id}", e.message ?: "The sync did not work.").putBoolean("dyn_gone:${row.id}", looksGone(e)).apply()

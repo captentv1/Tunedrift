@@ -130,8 +130,19 @@ class PlayerConnection(private val ctx: Context) {
         if (songs.isEmpty()) return
         // A new list chosen while muted: the sound comes back (else it looks like nothing plays).
         if (muted.value) setMuted(false)
+        building?.cancel()
+        // A long list is prepared aside: thousands of songs made here froze the screen for a moment at each tap.
+        if (songs.size > 200) building = scope.launch {
+            val items = kotlinx.coroutines.withContext(Dispatchers.Default) { songs.map { Items.of(it) } }
+            startList(songs, items, start, shuffle)
+        } else startList(songs, songs.map { Items.of(it) }, start, shuffle)
+    }
+
+    /** The long list being prepared (see [play]): something else chosen meanwhile takes its place. */
+    private var building: kotlinx.coroutines.Job? = null
+
+    private fun startList(songs: List<Song>, items: List<MediaItem>, start: Int, shuffle: Boolean) {
         withPlayer { c ->
-            val items = songs.map { Items.of(it) }
             c.shuffleModeEnabled = shuffle
             val first = if (shuffle && start == 0) firstOfShuffle(songs) else start.coerceIn(0, songs.lastIndex)
             c.setMediaItems(items, first, 0L)
@@ -149,6 +160,7 @@ class PlayerConnection(private val ctx: Context) {
 
     /** A file opened from another app ("Open with"), maybe not in the library. */
     fun playUri(uri: android.net.Uri, title: String = "", artist: String = "", album: String = "") = withPlayer { c ->
+        building?.cancel()
         val item = androidx.media3.common.MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
             .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
             .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
@@ -170,6 +182,7 @@ class PlayerConnection(private val ctx: Context) {
     fun playRadio(s: com.musicflow.play.online.Radios.Station) {
         if (muted.value) setMuted(false)
         withPlayer { c ->
+            building?.cancel()
             if (s.favicon.isNotEmpty()) streamCovers[s.url] = s.favicon
             c.shuffleModeEnabled = false
             c.setMediaItem(Items.radio(s)); c.prepare(); c.play()

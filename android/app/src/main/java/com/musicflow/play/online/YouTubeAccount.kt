@@ -146,13 +146,14 @@ object YouTubeAccount {
      * One playlist of the account, with its songs (private playlists too, read with the account's session).
      * Public ones that the account can't read are read without it, as a pasted link would be.
      */
-    suspend fun preview(id: String): ImportPreview = withContext(Dispatchers.IO) {
+    suspend fun preview(id: String, onPart: suspend (ImportPreview) -> Unit = {}): ImportPreview = withContext(Dispatchers.IO) {
         val pid = id.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         val source = "youtube:account:$pid"
         val songs = ArrayList<OnlineSong>()
         val seen = HashSet<String>()
         var name = if (pid == "LM") "Liked music" else ""
         var cover = ""
+        var complete = false
         try {
             var res = post("browse", JSONObject().put("browseId", "VL$pid"))
             if (name.isEmpty()) name = (findAll(res, "musicResponsiveHeaderRenderer") + findAll(res, "musicDetailHeaderRenderer") + findAll(res, "musicEditablePlaylistDetailHeaderRenderer"))
@@ -175,7 +176,9 @@ object YouTubeAccount {
                 }
                 val token = findAll(res, "continuationCommand").firstNotNullOfOrNull { it.optString("token").ifEmpty { null } }
                     ?: findAll(res, "nextContinuationData").firstNotNullOfOrNull { it.optString("continuation").ifEmpty { null } }
-                    ?: break
+                if (token == null) { complete = true; break }
+                // The first songs show while the next pages are read.
+                if (guard == 1 && songs.isNotEmpty()) onPart(ImportPreview(name.ifEmpty { "YouTube playlist" }, source, songs.toList(), cover))
                 res = post("browse", JSONObject().put("continuation", token))
             }
         } catch (e: Exception) { if (songs.isEmpty() && pid == "LM") throw Exception(e.message ?: "YouTube did not answer.") }
@@ -185,6 +188,6 @@ object YouTubeAccount {
             return@withContext p.copy(name = name.ifEmpty { p.name }, source = source)
         }
         if (songs.isEmpty()) throw Exception("YouTube showed no songs for this playlist.")
-        ImportPreview(name.ifEmpty { "YouTube playlist" }, source, songs, cover)
+        ImportPreview(name.ifEmpty { "YouTube playlist" }, source, songs, cover, complete)
     }
 }
