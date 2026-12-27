@@ -88,6 +88,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.interaction.DragInteraction
 import com.musicflow.play.media.LyricsStore
+import com.musicflow.play.ui.loadingRing
 import com.musicflow.play.ui.AppModel
 import com.musicflow.play.ui.Art
 import com.musicflow.play.ui.Btn
@@ -370,7 +371,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
                 IconBtn(Ic.prev, { com.musicflow.play.online.Radios.step(ps.uri, -1)?.let { playRadio(m, it) } ?: m.say("No other radio in this list") }, plain = true, size = 52.dp)
                 Skip15(back = true) { if (!com.musicflow.play.player.TimeShift.jump(-15_000)) m.say(if (com.musicflow.play.player.TimeShift.canShift()) "Can't go further back" else "This radio can't go back") }
                 Box(
-                    Modifier.size(72.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
+                    Modifier.size(72.dp).loadingRing(ps.buffering && ps.playing, look.accent, 6.dp, 3.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
                     contentAlignment = Alignment.Center,
                 ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 32.dp) }
                 Skip15(back = false) { if (behind < 1_000 || !com.musicflow.play.player.TimeShift.jump(15_000)) m.say("Already live") }
@@ -387,7 +388,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             IconBtn(Ic.shuffle, { Td.player.setShuffle(!ps.shuffle) }, plain = true, tint = if (ps.shuffle) look.accent else look.muted)
             IconBtn(Ic.prev, { Td.player.previous() }, plain = true, size = 52.dp)
             Box(
-                Modifier.size(72.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
+                Modifier.size(72.dp).loadingRing(ps.buffering && ps.playing, look.accent, 6.dp, 3.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
                 contentAlignment = Alignment.Center,
             ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 32.dp) }
             IconBtn(Ic.next, { Td.player.next() }, plain = true, size = 52.dp)
@@ -596,8 +597,7 @@ private fun WebButtons(m: AppModel, web: Song, uri: String) {
     val remote = com.musicflow.play.online.Remote.parse(uri)
     // Its address in the favorites (and in the downloads): the playlist's own one, or one made from its title.
     val address = remember(uri, web.title, web.artist) {
-        remote?.uri ?: com.musicflow.play.online.RemoteTrack(web.title, web.artist, web.album, (web.durationMs / 1000).toInt(),
-            url = Stream.pages[uri].orEmpty()).uri
+        remote?.uri ?: com.musicflow.play.online.RemoteTrack(web.title, web.artist, web.album, (web.durationMs / 1000).toInt()).uri
     }
     if (com.musicflow.play.online.Online.supported) {
         val queue by com.musicflow.play.online.Online.queue.collectAsStateWithLifecycle()
@@ -606,7 +606,7 @@ private fun WebButtons(m: AppModel, web: Song, uri: String) {
         when (item?.state) {
             null, "error", "stopped" -> IconBtn(Ic.download, {
                 val o = remote?.toOnline() ?: com.musicflow.play.online.OnlineSong("rt:$key", web.title, web.artist, web.album,
-                    (web.durationMs / 1000).toInt(), url = Stream.pages[uri].orEmpty().takeIf { it.contains("youtu") }.orEmpty())
+                    (web.durationMs / 1000).toInt())
                 com.musicflow.play.online.Online.download(listOf(o))
                 m.say("Downloading “${web.title}”")
             }, plain = true, tint = look.ink)

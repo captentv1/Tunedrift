@@ -156,7 +156,7 @@ fun VideoView(m: AppModel) {
         try {
             val uri = ps.uri
             val song = Td.repo.library.value.byUri[uri]
-            val own = com.musicflow.play.ui.screens.Stream.pages[uri] ?: com.musicflow.play.online.Remote.parse(uri)?.url?.takeIf { "youtu" in it }
+            val own = com.musicflow.play.online.Remote.parse(uri)?.url?.takeIf { "youtu" in it }
             same = own != null
             val page = own ?: com.musicflow.play.online.Online.findVideo(song?.title ?: com.musicflow.play.PlaybackService.title, song?.artist ?: com.musicflow.play.PlaybackService.artist)
                 ?: throw Exception("No video found for this song.")

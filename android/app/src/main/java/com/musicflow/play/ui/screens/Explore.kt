@@ -89,21 +89,13 @@ object Preview {
     }
 }
 
-/** Plays a song that is not on the phone, in full, from YouTube (GitHub version only). */
+/**
+ * Plays a song that is not on the phone, in full, from YouTube (GitHub version only). The player shows it at once,
+ * with its title and cover, while its sound is looked for.
+ */
 object Stream {
-    /** The YouTube page of each sound played from a search (for the Video button). */
-    val pages = java.util.concurrent.ConcurrentHashMap<String, String>()
-
-    fun play(m: AppModel, title: String, artist: String, album: String, durationSec: Int, cover: String, url: String = "") {
-        m.say("Loading “$title”…")
-        m.scope.launch {
-            try {
-                val s = Online.stream(title, artist, durationSec, url)
-                if (url.isNotEmpty()) pages[s] = url
-                Td.player.playStream(s, title, artist, album, cover, durationSec)
-            } catch (e: Exception) { m.say(e.message ?: "This song can't be played now.") }
-        }
-    }
+    fun play(title: String, artist: String, album: String, durationSec: Int, cover: String, url: String = "") =
+        Td.player.play(listOf(com.musicflow.play.online.RemoteTrack(title, artist, album, durationSec, cover, url = url).asSong()))
 }
 
 /** What was already fetched from Deezer, so going back and forth does not ask again. */
@@ -373,6 +365,7 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0, li
     val dl by Online.queue.collectAsStateWithLifecycle()
     val item = dl.lastOrNull { it.song.title == t.title && it.song.artist == t.artist }
     val scope = rememberCoroutineScope()
+    val address = remember(t.id, owned) { owned?.uri ?: com.musicflow.play.online.RemoteTrack.of(t.toOnline()).uri }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).press({
             when {
@@ -381,7 +374,7 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0, li
                 (owned != null || Online.supported) && list.size > 1 -> { Preview.stop(); playWebList(m, list, t, lib) }
                 owned != null -> { Preview.stop(); Td.player.play(listOf(owned)) }
                 // The whole song, streamed (GitHub version); the Play version plays the 30-second preview.
-                Online.supported -> { Preview.stop(); Stream.play(m, t.title, t.artist, t.album, t.durationSec, t.cover) }
+                Online.supported -> { Preview.stop(); Stream.play(t.title, t.artist, t.album, t.durationSec, t.cover) }
                 t.preview.isNotEmpty() -> Preview.toggle(t.preview)
                 else -> m.say("No preview for this song.")
             }
@@ -391,7 +384,7 @@ fun WebTrackRow(m: AppModel, t: Deezer.Track, lib: List<Song>, rank: Int = 0, li
         if (rank > 0) Txt("$rank", Type.t2, look.muted, Modifier.padding(end = 2.dp))
         Art(owned, 48.dp, url = if (owned == null) t.thumb else "")
         Column(Modifier.weight(1f)) {
-            Txt(t.title, Type.t1)
+            com.musicflow.play.ui.NowTitle(address, t.title)
             Txt(listOf(if (owned != null) "On your phone" else "", t.artist, t.album, if (t.durationSec > 0) fmtTime(t.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString(" · "), Type.t2, if (owned != null) look.accent else look.muted)
         }
         when {
@@ -428,7 +421,6 @@ internal fun playWebList(m: AppModel, list: List<Deezer.Track>, t: Deezer.Track,
     }
     if (songs.isEmpty()) return
     val at = songs.indexOfFirst { it.first == t.id }.coerceAtLeast(0)
-    if (com.musicflow.play.online.Remote.isRemote(songs[at].second.uri)) m.say("Loading “${t.title}”…")
     Td.player.play(songs.map { it.second }, at)
 }
 
@@ -521,6 +513,7 @@ fun WebAlbumScreen(m: AppModel, r: Route.WebAlbum) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(r.id) { try { album = WebCache.get("album:${r.id}") { Deezer.album(r.id) } } catch (e: Exception) { error = e.message ?: "No connection." } }
     val a = album
+    LaunchedEffect(a) { a?.let { x -> Online.prefetch(x.tracks.take(2).filter { inLibrary(lib.songs, it) == null }.map { Triple(it.title, it.artist, it.durationSec) }) } }
     val owned = remember(a, lib.songs.size) { a?.tracks?.mapNotNull { inLibrary(lib.songs, it) }.orEmpty() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item {
@@ -564,6 +557,8 @@ fun WebPlaylistScreen(m: AppModel, r: Route.WebPlaylist) {
         catch (e: Exception) { error = e.message ?: "No connection." }
     }
     val pl = p
+    // The first songs are made ready: "Play" starts at once.
+    LaunchedEffect(pl) { pl?.let { x -> Online.prefetch(x.tracks.take(2).map { Triple(it.title, it.artist, it.durationSec) }) } }
     val songs = remember(pl) { pl?.tracks?.map { com.musicflow.play.online.RemoteTrack.of(it).asSong() }.orEmpty() }
     fun add(download: Boolean) {
         val x = pl ?: return
