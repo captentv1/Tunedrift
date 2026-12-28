@@ -303,7 +303,7 @@ object AutoLibrary {
         val at = if (kind == "youtube") com.musicflow.play.online.YouTubeAccount.cachedAt() else com.musicflow.play.online.SpotifyAccount.cachedAt()
         val kept = cachedLists(kind)
         // Shown at once from the last reading; read again meanwhile when it is old (for the next opening).
-        val reading = if (kept == null || System.currentTimeMillis() - at > 2 * HOURS) bg.async { try { readLists(kind) } catch (e: Exception) { null } } else null
+        val reading: kotlinx.coroutines.Deferred<List<AccList>?>? = if (kept == null || System.currentTimeMillis() - at > 2 * HOURS) bg.async { try { readLists(kind) } catch (e: Exception) { null } } else null
         val all = kept ?: kotlinx.coroutines.withTimeoutOrNull(30_000) { reading?.await() }
             ?: return mine + note("${service(kind)} did not answer", "Try again in a moment")
         val others = all.filter { l -> here.none { it.row.source == "$kind:account:${l.id}" || it.row.source == "$kind:playlist:${l.id}" } }
@@ -507,14 +507,15 @@ object AutoLibrary {
         val out = ArrayList<MediaItem>()
         Td.repo.playlists.value.filter { it.entries.isNotEmpty() && Library.fold(it.name).contains(f) }.take(5)
             .forEach { out.add(folder("pl:${it.id}", it.name, count(it.entries.size), AutoArt.playlist(it.id), MediaMetadata.MEDIA_TYPE_PLAYLIST, group = "Playlists", play = LIST)) }
+        // The playlists of the accounts too.
+        for (kind in listOf("spotify", "youtube")) cachedLists(kind).orEmpty().filter { Library.fold(it.name).contains(f) }.take(3)
+            .forEach { out.add(folder("acl:$kind:${it.id}", it.name, service(kind), AutoArt.web(it.image), MediaMetadata.MEDIA_TYPE_PLAYLIST, group = "Playlists", play = LIST)) }
         lib.artists.filter { Library.fold(it.name).contains(f) }.take(5)
             .forEach { out.add(folder("ar:" + AutoArt.b64(it.key), it.name, count(it.songs.size), AutoArt.artist(it.key), MediaMetadata.MEDIA_TYPE_ARTIST, group = "Artists", play = LIST)) }
         lib.albums.filter { Library.fold(it.title).contains(f) }.take(5)
             .forEach { out.add(folder("al:" + AutoArt.b64(it.key), it.title, it.artist, AutoArt.album(it.key), MediaMetadata.MEDIA_TYPE_ALBUM, group = "Albums", play = LIST)) }
-        // The playlists of the accounts, and the radios (looked for while the songs are).
-        for (kind in listOf("spotify", "youtube")) cachedLists(kind).orEmpty().filter { Library.fold(it.name).contains(f) }.take(3)
-            .forEach { out.add(folder("acl:$kind:${it.id}", it.name, service(kind), AutoArt.web(it.image), MediaMetadata.MEDIA_TYPE_PLAYLIST, group = "Playlists", play = LIST)) }
-        val radios = if (online(ctx)) bg.async { try { com.musicflow.play.online.Radios.search(q, limit = 10).take(5) } catch (e: Exception) { emptyList() } } else null
+        // The radios, looked for while the songs are.
+        val radios: kotlinx.coroutines.Deferred<List<com.musicflow.play.online.Radios.Station>>? = if (online(ctx)) bg.async { try { com.musicflow.play.online.Radios.search(q, limit = 10).take(5) } catch (e: Exception) { emptyList() } } else null
         val songs = lib.search(q).take(50)
         songs.forEach { out.add(songItem(it, "q:$q", "Songs")) }
         // Few songs on the phone: the ones online too (they play from the internet).
