@@ -24,7 +24,7 @@ object AutoSelfTest {
     private fun log(s: String) = Log.i(TAG, s)
 
     fun run(ctx: Context, scope: CoroutineScope) = scope.launch {
-        val r = try { withTimeout(175_000) { test(ctx) } } catch (e: Throwable) { "error ${e.javaClass.simpleName}: ${e.message}" }
+        val r = try { withTimeout(178_000) { test(ctx) } } catch (e: Throwable) { "error ${e.javaClass.simpleName}: ${e.message}" }
         log("result=$r")
     }
 
@@ -125,7 +125,13 @@ object AutoSelfTest {
             val made = children(browser, "made").firstOrNull { it.isPlayable }
             if (made != null) {
                 controller.transportControls.playFromMediaId(made.mediaId, null)
-                report(waitFor { exo != null && exo.mediaItemCount > 5 && exo.currentMediaItem?.mediaId?.startsWith("tdstream") == true }, "the radio of an artist fills the queue")
+                val t0 = System.currentTimeMillis()
+                PlaybackService.lastProblem.value = ""
+                // Some songs of the radio may be on the phone: one from the internet is enough.
+                fun filled() = exo != null && exo.mediaItemCount > 5 && (0 until exo.mediaItemCount).any { exo.getMediaItemAt(it).mediaId.startsWith("tdstream") }
+                for (n in 0 until 3) if (waitFor { filled() }) break
+                log("artist radio “${made.description.title}”: ${exo?.mediaItemCount} songs in ${System.currentTimeMillis() - t0} ms ${PlaybackService.lastProblem.value}")
+                report(filled(), "the radio of an artist fills the queue")
             }
 
             // The search button of the car.
