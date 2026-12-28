@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.9.2.0 — 2026-12 (Android)
+
+Une appli plus légère : chaque section a été relue, et ce qui était affiché à deux endroits n'est plus qu'à un seul.
+
+- **Bibliothèque** : la page Playlists ne répète plus tes playlists Spotify et YouTube, elles ont déjà leurs onglets.
+  « Playlists » et « My playlists » montraient presque la même chose : il ne reste que **My playlists**.
+- **Page d'une playlist, d'un album ou d'un artiste** : jusqu'à 10 boutons côte à côte, dont certains sortaient de
+  l'écran. Maintenant : Play, Shuffle, ↻ pour les playlists synchronisées, et tout le reste dans **⋮**.
+- **Accueil** : 6 raccourcis au lieu de 8, et 3 filtres au lieu de 5. « Never played » est dans « Made for you ».
+- **Explorer** : les réglages des artistes suivis (être prévenu, télécharger) sont dans Settings › Library.
+- **Import** : tes playlists ne sont plus recopiées ici, un bouton **See my playlists** ouvre leur onglet. L'aperçu d'un
+  lien s'affiche juste sous la case, plus tout en bas de la page.
+- **Menu ⋮ d'un morceau** : plus court. Le karaoké est dans le bouton Son du lecteur, le mode voiture dans son ⋮.
+- **Outils** : sans « Settings » (le bouton est déjà en haut) ni « One folder » (Settings › Storage).
+- **Réglages** : « Mute » n'est plus que dans le ⋮ du lecteur, et les deux cadres sur les doublons n'en font qu'un.
+- Ces fonctions ont changé de place, aucune n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes
+  réglages restent comme avant. Rien ne change sur PC.
+
 ## 3.9.1.0 — 2026-12 (Windows)
 
 - **Tunedrift se met à jour tout seul sur PC** : la nouvelle version se télécharge en arrière-plan pendant que tu

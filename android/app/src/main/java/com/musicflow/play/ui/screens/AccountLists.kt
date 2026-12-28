@@ -17,11 +17,8 @@ import com.musicflow.play.data.Library
 import com.musicflow.play.ui.Empty
 import com.musicflow.play.ui.Field
 import com.musicflow.play.ui.Head
-import com.musicflow.play.ui.Prompt
 import com.musicflow.play.ui.contentPadding
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,18 +50,12 @@ import com.musicflow.play.ui.theme.LocalTd
 import com.musicflow.play.ui.theme.Type
 import kotlinx.coroutines.launch
 
-/** One playlist of the person's Spotify or YouTube account, as shown in Library › Playlists. */
+/** One playlist of the person's Spotify or YouTube account, as shown in Library › Spotify and Library › YouTube. */
 internal data class AccList(val id: String, val name: String, val count: Int, val image: String, val liked: Boolean)
 
 /** The playlists are read again by themselves when the last reading is older than this. */
 private const val STALE_MS = 12 * 60 * 60 * 1000L
 
-/**
- * Library › Playlists: the playlists of the Spotify account and of the YouTube account, each in its own section.
- * A tap adds one to the app's playlists at once, without a question (it then stays in sync), and opens it; it only
- * opens it when it is already there. Its page has the button to download all its songs.
- * Not connected: a button to connect. Connected but no playlist: a button to create one there.
- */
 /** What the screens need of one account (Spotify or YouTube). */
 internal class AccSpec(
     val service: String, val connected: Boolean, val prefix: String,
@@ -121,18 +112,6 @@ internal fun rememberAcc(m: AppModel, kind: String): AccState {
     return st
 }
 
-/**
- * Library › Playlists: the playlists of the Spotify account and of the YouTube account, each in its own section.
- * A tap adds one to the app's playlists at once, without a question (it then stays in sync), and opens it; it only
- * opens it when it is already there. Its page has the button to download all its songs.
- * Not connected: a button to connect. Connected but no playlist: a button to create one there.
- */
-@Composable
-fun AccountPlaylists(m: AppModel, lists: List<Playlist>) {
-    AccountSection(lists, "Spotify playlists", rememberAcc(m, "spotify"))
-    AccountSection(lists, "YouTube playlists", rememberAcc(m, "youtube"))
-}
-
 @Composable
 private fun ConnectPanel(sp: AccSpec) {
     val look = LocalTd.current
@@ -156,32 +135,10 @@ private fun NonePanel(st: AccState) {
     }
 }
 
-@Composable
-private fun AccountSection(lists: List<Playlist>, title: String, st: AccState) {
-    val look = LocalTd.current
-    val sp = st.sp
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Section(title, Modifier.weight(1f))
-        if (sp.connected) IconBtn(Ic.refresh, { st.refresh() }, size = 36.dp, plain = true, on = st.busy)
-    }
-    if (!sp.connected) { ConnectPanel(sp); return }
-    val all = st.shown.orEmpty()
-    if (all.isEmpty() && st.busy) { Txt("Reading your ${sp.service} playlists…", Type.t2, look.muted); return }
-    if (all.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(all, key = { it.id }) { l ->
-            val mine = lists.firstOrNull { it.row.source == sp.source(l.id) }
-            Card(l.name, if (mine != null) "In your playlists" else if (l.count >= 0) plural(l.count, "song") else sp.service, null, { st.tap(l, lists) },
-                null, icon = if (l.liked) Ic.heart else Ic.list, width = 132.dp, url = l.image)
-        }
-    }
-    // Only Liked Songs / Liked music: the account has no playlist of its own.
-    if (all.none { !it.liked } && !st.busy) NonePanel(st)
-    else if (st.error.isNotEmpty()) Txt(st.error, Type.t2, look.p.err, maxLines = 2)
-}
-
 /**
- * A tab of the Library: "spotify" or "youtube" (the playlists of that service: the ones already in Tunedrift, then the
- * other ones of the account), or "mine" (the playlists made in Tunedrift). Each with a search by name.
+ * A tab of the Library: "spotify" or "youtube", the playlists of that service: the ones already in Tunedrift, then the
+ * other ones of the account, with a search by name. A tap on one of the account adds it at once (it then stays in sync)
+ * and opens it. Not connected: a button to connect. Connected but no playlist: a button to create one there.
  * A long press on a playlist of Tunedrift opens its menu (open, rename, cover, delete…).
  */
 @Composable
@@ -189,35 +146,27 @@ fun SourcePlaylistsScreen(m: AppModel, kind: String) {
     val look = LocalTd.current
     val lists by Td.repo.playlists.collectAsStateWithLifecycle()
     var find by remember(kind) { mutableStateOf("") }
-    val st = if (kind == "mine") null else rememberAcc(m, kind)
+    val st = rememberAcc(m, kind)
     val f = Library.fold(find.trim())
     fun hit(name: String) = f.isEmpty() || Library.fold(name).contains(f)
-    val inApp = lists.filter { p ->
-        when (kind) {
-            "mine" -> p.row.source.isEmpty() || p.isSmart
-            else -> p.row.source.startsWith(st!!.sp.prefix)
-        } && hit(p.name)
-    }
-    val others = st?.shown.orEmpty().filter { l -> lists.none { it.row.source == st!!.sp.source(l.id) } && hit(l.name) }
-    val title = when (kind) { "spotify" -> "Spotify"; "youtube" -> "YouTube"; else -> "My playlists" }
+    val inApp = lists.filter { p -> p.row.source.startsWith(st.sp.prefix) && hit(p.name) }
+    val others = st.shown.orEmpty().filter { l -> lists.none { it.row.source == st.sp.source(l.id) } && hit(l.name) }
+    val title = st.sp.service
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = contentPadding(),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Head("Library", title, plural(inApp.size + others.size, "playlist"), Modifier.weight(1f))
-                    if (st != null && st.sp.connected) IconBtn(Ic.refresh, { st.refresh() }, size = 38.dp, plain = true, on = st.busy)
+                    if (st.sp.connected) IconBtn(Ic.refresh, { st.refresh() }, size = 38.dp, plain = true, on = st.busy)
                 }
                 Field(find, { find = it }, "Search in $title", Modifier.padding(bottom = 4.dp), icon = Ic.search)
-                if (kind == "mine") Btn("New playlist", {
-                    m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> m.scope.launch { val id = Td.repo.createPlaylist(name); Td.repo.ready(id); m.go(Route.Playlist(id)) } }
-                }, Modifier.padding(top = 8.dp), icon = Ic.plus, kind = BtnKind.Primary)
-                if (st != null && !st.sp.connected) { Spacer(Modifier.height(10.dp)); ConnectPanel(st.sp) }
-                if (inApp.isNotEmpty() && st != null) Section("In Tunedrift")
+                if (!st.sp.connected) { Spacer(Modifier.height(10.dp)); ConnectPanel(st.sp) }
+                if (inApp.isNotEmpty()) Section("In Tunedrift")
             }
         }
         gridItems(inApp, key = { "a" + it.id }) { p -> PlaylistCard(m, p) }
-        if (st != null && st.sp.connected) {
+        if (st.sp.connected) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
                     Section("In your ${st.sp.service} account")
@@ -232,8 +181,8 @@ fun SourcePlaylistsScreen(m: AppModel, kind: String) {
                     null, icon = if (l.liked) Ic.heart else Ic.list, width = 400.dp, url = l.image)
             }
         }
-        if (inApp.isEmpty() && others.isEmpty() && (st == null || st.sp.connected) && st?.busy != true) item(span = { GridItemSpan(maxLineSpan) }) {
-            Empty(Ic.list, if (f.isNotEmpty()) "No playlist named “${find.trim()}”." else if (kind == "mine") "No playlist made here yet. Create one, then add songs from their menu (⋮)." else "No $title playlist yet.")
+        if (inApp.isEmpty() && others.isEmpty() && st.sp.connected && !st.busy) item(span = { GridItemSpan(maxLineSpan) }) {
+            Empty(Ic.list, if (f.isNotEmpty()) "No playlist named “${find.trim()}”." else "No $title playlist yet.")
         }
     }
 }

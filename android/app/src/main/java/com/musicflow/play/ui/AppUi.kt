@@ -165,27 +165,31 @@ private fun Page(m: AppModel, r: Route) {
     }
 }
 
-/** The categories of the Library tab, pinned above the list: everything on one page, the playlists, then the library's own views. */
-private val LIB_CATS = listOf("all" to "All", "playlists" to "Playlists") +
-    // The playlists of one place: Spotify, YouTube (GitHub version, which imports), or made in Tunedrift.
-    (if (Td.isPlay) emptyList() else listOf("spotify" to "Spotify", "youtube" to "YouTube")) + listOf("mine" to "My playlists",
+/**
+ * The categories of the Library tab, pinned above the list: everything on one page, the playlists that are yours, the
+ * ones of Spotify and YouTube (GitHub version, which imports), then the library's own views. Each thing has one place.
+ */
+private val LIB_CATS = listOf("all" to "All", "playlists" to "My playlists") +
+    (if (Td.isPlay) emptyList() else listOf("spotify" to "Spotify", "youtube" to "YouTube")) + listOf(
     "songs" to "Songs", "artists" to "Artists", "albums" to "Albums", "favorites" to "Favorites", "folders" to "Folders", "genres" to "Genres")
 
-private val SOURCE_TABS = setOf("spotify", "youtube", "mine")
+private val SOURCE_TABS = setOf("spotify", "youtube")
 
 @Composable
 private fun LibraryHub(m: AppModel, r: Route) {
     val tab by Td.prefs.libraryTab.state.collectAsStateWithLifecycle()
-    val cur = if (r == Route.Playlists) "playlists" else tab
+    // "mine": the old tab "My playlists" (3.6.4 to 3.9), now the same page as Playlists.
+    val mine = r == Route.Playlists || tab == "mine"
+    val cur = if (mine) "playlists" else tab
     Column(Modifier.fillMaxSize()) {
         CatRow(LIB_CATS, cur) { id ->
             if (id == "playlists") m.tab(Route.Playlists)
             else { Td.prefs.libraryTab.value = id; if (r != Route.Library) m.tab(Route.Library) }
         }
         Box(Modifier.weight(1f)) {
-            if (r == Route.Playlists) PlaylistsScreen(m)
+            if (mine) PlaylistsScreen(m)
             else if (tab == "all") com.musicflow.play.ui.screens.AllLibraryScreen(m)
-            else if (tab in SOURCE_TABS && !(Td.isPlay && tab != "mine")) com.musicflow.play.ui.screens.SourcePlaylistsScreen(m, tab)
+            else if (tab in SOURCE_TABS && !Td.isPlay) com.musicflow.play.ui.screens.SourcePlaylistsScreen(m, tab)
             else LibraryScreen(m)
         }
     }
