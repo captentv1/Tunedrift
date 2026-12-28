@@ -75,14 +75,7 @@ fun HomeScreen(m: AppModel) {
     }
     // Worked out once per change of the library, not at every song or every frame.
     val daily = remember(lists) { lists.filter { com.musicflow.play.online.DailyMix.isDaily(it.row.source) && it.entries.isNotEmpty() }.sortedBy { it.row.source } }
-    val today = remember(lib) {
-        if (lib.songs.isEmpty()) null else {
-            // Song of the day: a song of the library, a new one each day.
-            val c = Calendar.getInstance()
-            val pool = lib.songs.filter { it.rating >= 3 || it.favorite || it.playCount > 0 }.ifEmpty { lib.songs }
-            pool[((c.get(Calendar.YEAR) * 400 + c.get(Calendar.DAY_OF_YEAR)) * 7919 % pool.size + pool.size) % pool.size]
-        }
-    }
+    val today = remember(lib) { com.musicflow.play.data.Library.songOfTheDay(lib) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item(key = "hello") {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {

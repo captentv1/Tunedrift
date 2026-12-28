@@ -152,7 +152,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // The system's media controls (quick settings, lock screen), Android Auto and headphones see AlwaysNext: the
         // "next" button is always there, even on the last song of the queue (it goes back to the first one).
-        session = MediaLibrarySession.Builder(this, AlwaysNext(player), callback)
+        session = MediaLibrarySession.Builder(this, AlwaysNext(player, ::stepRadio), callback)
             .setSessionActivity(open)
             .setBitmapLoader(CoverLoader(this))
             .build()
@@ -738,9 +738,36 @@ class PlaybackService : MediaLibraryService() {
 
     private fun currentSong(): Song? = Td.repo.library.value.byUri[player.currentMediaItem?.mediaId ?: ""]
 
+    /**
+     * The radio before (-1) or after (+1), for the car, the steering wheel and the notification: a radio is alone in the
+     * queue, so "next" only started it again. False: it is not a radio that plays.
+     */
+    private fun stepRadio(d: Int): Boolean {
+        val here = player.currentMediaItem?.takeIf { Items.isRadio(it) } ?: return false
+        val st = com.musicflow.play.online.Radios.step(here.mediaId, d) ?: return true
+        player.setMediaItem(AutoLibrary.tuneIn(st))
+        player.prepare()
+        player.play()
+        return true
+    }
+
+    /** The heart of what plays: a song of the phone, a song from the internet, or a radio ("Your radios"). */
+    private fun isFavoriteNow(): Boolean {
+        val here = player.currentMediaItem ?: return false
+        if (Items.isRadio(here)) return com.musicflow.play.online.Radios.favorites().any { it.url == here.mediaId }
+        currentSong()?.let { return it.favorite }
+        return com.musicflow.play.online.Remote.parse(here.mediaId)?.let { Td.repo.isWebFavorite(it.title, it.artist) } == true
+    }
+
+    private fun toggleFavoriteNow() {
+        val here = player.currentMediaItem ?: return
+        if (Items.isRadio(here)) com.musicflow.play.online.Radios.known(here.mediaId)?.let { com.musicflow.play.online.Radios.toggleFavorite(it) }
+        else currentSong()?.let { Td.repo.setFavorite(it.uri, !it.favorite) } ?: Td.repo.toggleWebFavorite(here.mediaId)
+    }
+
     private fun updateButtons() {
         val s = session ?: return
-        val fav = currentSong()?.favorite == true
+        val fav = isFavoriteNow()
         val favBtn = CommandButton.Builder()
             .setDisplayName(if (fav) "Remove from favorites" else "Add to favorites")
             .setIconResId(if (fav) R.drawable.ic_w_heart_f else R.drawable.ic_w_heart)
@@ -762,7 +789,9 @@ class PlaybackService : MediaLibraryService() {
             .setSessionCommand(SessionCommand(CMD_BACK, Bundle.EMPTY)).build()
         val fwdBtn = CommandButton.Builder().setDisplayName("Forward 15 s").setIconResId(R.drawable.ic_w_fwd)
             .setSessionCommand(SessionCommand(CMD_FWD, Bundle.EMPTY)).build()
-        s.setCustomLayout(ImmutableList.of(favBtn, shuffleBtn, repeatBtn, backBtn, fwdBtn))
+        // A live radio has no shuffle and no repeat (as in the app's player).
+        s.setCustomLayout(if (Items.isRadio(player.currentMediaItem)) ImmutableList.of(favBtn, backBtn, fwdBtn)
+            else ImmutableList.of(favBtn, shuffleBtn, repeatBtn, backBtn, fwdBtn))
     }
 
     private var presses = 0
@@ -791,14 +820,17 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                CMD_FAV -> currentSong()?.let { s ->
-                    Td.repo.setFavorite(s.uri, !s.favorite)
+                CMD_FAV -> {
+                    toggleFavoriteNow()
                     main.postDelayed({ updateButtons(); PlayerWidget.draw(this@PlaybackService) }, 300)
                 }
                 CMD_SHUFFLE -> player.shuffleModeEnabled = !player.shuffleModeEnabled
                 CMD_REPEAT -> player.repeatMode = (player.repeatMode + 1) % 3
-                CMD_BACK -> player.seekTo((player.currentPosition - 15_000).coerceAtLeast(0))
-                CMD_FWD -> if (player.duration <= 0 || player.currentPosition + 15_000 < player.duration) player.seekTo(player.currentPosition + 15_000) else player.seekToNextMediaItem()
+                // A live radio goes back in the sound kept by TimeShift, as with the app's buttons.
+                CMD_BACK -> if (Items.isRadio(player.currentMediaItem)) com.musicflow.play.player.TimeShift.jump(-15_000)
+                    else player.seekTo((player.currentPosition - 15_000).coerceAtLeast(0))
+                CMD_FWD -> if (Items.isRadio(player.currentMediaItem)) com.musicflow.play.player.TimeShift.jump(15_000)
+                    else if (player.duration <= 0 || player.currentPosition + 15_000 < player.duration) player.seekTo(player.currentPosition + 15_000) else player.seekToNextMediaItem()
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
@@ -1235,12 +1267,14 @@ private class CoverLoader(private val ctx: Context) : androidx.media3.common.uti
  * The player as the system's media controls, the notification, Android Auto and the app's buttons see it: "next" is
  * always available, like in Samsung Music. Without it, on the last song of the queue (or a song played alone), Android
  * took away the next button and put another button (favorite) in its place. At the end of the queue, next goes back to
- * the first song of the play order (shuffled order when shuffle is on).
+ * the first song of the play order (shuffled order when shuffle is on). With a radio, previous and next change the
+ * radio ([radio]: true when it did).
  */
-private class AlwaysNext(p: Player) : androidx.media3.common.ForwardingPlayer(p) {
+private class AlwaysNext(p: Player, private val radio: (Int) -> Boolean) : androidx.media3.common.ForwardingPlayer(p) {
     private fun withNext(c: Player.Commands): Player.Commands =
         if (wrappedPlayer.mediaItemCount == 0) c
-        else c.buildUpon().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM).build()
+        else c.buildUpon().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            .apply { if (Items.isRadio(wrappedPlayer.currentMediaItem)) addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) }.build()
 
     override fun getAvailableCommands(): Player.Commands = withNext(super.getAvailableCommands())
     override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
@@ -1253,8 +1287,10 @@ private class AlwaysNext(p: Player) : androidx.media3.common.ForwardingPlayer(p)
         wrappedPlayer.seekTo(tl.getFirstWindowIndex(wrappedPlayer.shuffleModeEnabled), 0L)
     }
 
-    override fun seekToNext() { if (hasRealNext()) super.seekToNext() else toFirst() }
-    override fun seekToNextMediaItem() { if (wrappedPlayer.hasNextMediaItem()) super.seekToNextMediaItem() else toFirst() }
+    override fun seekToPrevious() { if (!radio(-1)) super.seekToPrevious() }
+    override fun seekToPreviousMediaItem() { if (!radio(-1)) super.seekToPreviousMediaItem() }
+    override fun seekToNext() { if (radio(1)) return; if (hasRealNext()) super.seekToNext() else toFirst() }
+    override fun seekToNextMediaItem() { if (radio(1)) return; if (wrappedPlayer.hasNextMediaItem()) super.seekToNextMediaItem() else toFirst() }
 }
 
 /** The phone's notification: play/pause, previous, next, favorite and shuffle (Android Auto has more buttons). */

@@ -63,12 +63,6 @@ fun playRadio(m: AppModel, s: Radios.Station, from: List<Radios.Station>? = null
     m.scope.launch(Dispatchers.IO) { Radios.counted(s) }
 }
 
-/** The phone's country ("FR", "TN"…), for the first visit. */
-private fun phoneCountry(): String = java.util.Locale.getDefault().country.uppercase().takeIf { it.length == 2 }.orEmpty()
-
-private fun countryName(code: String): String =
-    if (code.isEmpty()) "" else java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).ifBlank { code }
-
 /**
  * iRadio: the free radios of the whole world (Radio Browser): search by name, city or style, a country, a style,
  * your favorite radios and the last ones played. A radio plays with the usual player (notification, Android Auto).
@@ -81,7 +75,7 @@ fun RadioScreen(m: AppModel) {
     val favs = remember(favText) { Radios.favorites(favText) }
     val recent = remember(recentText) { Radios.recent(recentText) }
     val countryPref by Td.prefs.radioCountry.state.collectAsStateWithLifecycle()
-    val country = if (countryPref == "auto") phoneCountry() else countryPref
+    val country = Radios.country(countryPref)
     val ps by Td.player.state.collectAsStateWithLifecycle()
     val deadSet by Td.prefs.radioDead.state.collectAsStateWithLifecycle()
     val dead = remember(deadSet) { Radios.dead(deadSet) }
@@ -104,7 +98,7 @@ fun RadioScreen(m: AppModel) {
         list = try { WebCache.get("radio:$words|$country|$style") { Radios.search(words, country, style) } }
         catch (e: Exception) { error = e.message ?: "No connection."; emptyList() }
     }
-    val where = countryName(country).ifEmpty { "the world" }
+    val where = Radios.countryName(country).ifEmpty { "the world" }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
         item { Head("iRadio", "Radios of the world", "More than 50 000 free radios, live: music, news, sport. Search one, or pick a country and a style.") }
@@ -114,9 +108,9 @@ fun RadioScreen(m: AppModel) {
         }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
-                item { Chip(countryName(country).ifEmpty { "All the world" }, choosing, { choosing = !choosing; countryQ = "" }, icon = Ic.down) }
+                item { Chip(Radios.countryName(country).ifEmpty { "All the world" }, choosing, { choosing = !choosing; countryQ = "" }, icon = Ic.down) }
                 item { Chip("All styles", style.isEmpty(), { style = "" }, icon = Ic.radio) }
-                items(Radios.STYLES, key = { "st:$it" }) { t -> Chip(styleName(t), style == t, { style = if (style == t) "" else t }) }
+                items(Radios.STYLES, key = { "st:$it" }) { t -> Chip(Radios.styleName(t), style == t, { style = if (style == t) "" else t }) }
             }
         }
         if (choosing) {
@@ -126,7 +120,7 @@ fun RadioScreen(m: AppModel) {
                 Spacer(Modifier.height(6.dp))
             }
             item { CountryRow("All the world", "Every radio", country.isEmpty()) { Td.prefs.radioCountry.value = ""; choosing = false } }
-            val mine = phoneCountry()
+            val mine = Radios.phoneCountry()
             val shown = countries.filter { countryQ.isBlank() || it.name.contains(countryQ.trim(), true) || it.code.equals(countryQ.trim(), true) }
                 .sortedByDescending { it.code == mine }
             items(shown, key = { "c:" + it.code }) { c ->
@@ -154,7 +148,7 @@ fun RadioScreen(m: AppModel) {
         item {
             Section(when {
                 q.isNotBlank() -> "Found in " + where
-                style.isNotEmpty() -> "${styleName(style)} · $where"
+                style.isNotEmpty() -> "${Radios.styleName(style)} · $where"
                 else -> "Most listened · $where"
             })
         }
@@ -175,13 +169,6 @@ fun RadioScreen(m: AppModel) {
             }
         }
     }
-}
-
-private fun styleName(tag: String) = when (tag) {
-    "hiphop" -> "Hip-hop"
-    "rnb" -> "R&B"
-    "80s", "90s" -> tag
-    else -> tag.replaceFirstChar { it.uppercase() }
 }
 
 @Composable

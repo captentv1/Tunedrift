@@ -62,6 +62,22 @@ object Radios {
         "talk", "oldies", "80s", "90s", "country", "reggae", "latin", "arabic", "african", "lounge", "metal", "soul",
     )
 
+    /** The phone's country ("FR", "TN"…), for the first visit. */
+    fun phoneCountry(): String = java.util.Locale.getDefault().country.uppercase().takeIf { it.length == 2 }.orEmpty()
+
+    /** The country chosen in iRadio (the phone's one until another is chosen; empty: the whole world). */
+    fun country(pref: String = Td.prefs.radioCountry.value): String = if (pref == "auto") phoneCountry() else pref
+
+    fun countryName(code: String): String =
+        if (code.isEmpty()) "" else java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).ifBlank { code }
+
+    fun styleName(tag: String) = when (tag) {
+        "hiphop" -> "Hip-hop"
+        "rnb" -> "R&B"
+        "80s", "90s" -> tag
+        else -> tag.replaceFirstChar { it.uppercase() }
+    }
+
     // ---- The directory ----
 
     /** Its servers (any of them answers the same); the first one that works is kept. */
