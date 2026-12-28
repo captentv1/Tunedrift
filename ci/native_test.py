@@ -304,12 +304,12 @@ queue = re.findall(r"pause: .*index=(\d+)/(\d+)", adb("logcat", "-d", "-s", "TdC
 print("autoplay queue (index, songs):", queue)
 check(bool(queue) and int(queue[-1][1]) > 1, "Autoplay adds similar songs at the end of the queue")
 # The screens with something new, for a look by eye.
-for route, name in (("library", "10-library"), ("queue", "06-queue"), ("stats", "07-stats"), ("settings-storage", "08-storage"), ("dj", "09-dj")):
+for route, name in (("library", "10-library"), ("playlists", "11-playlists"), ("queue", "06-queue"), ("stats", "07-stats"), ("settings-storage", "08-storage"), ("dj", "09-dj")):
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", route, check=False)
     time.sleep(4)
     shot(name)
     check(alive(), f"the screen opens: {route}")
-    if route == "library":
+    if route in ("library", "playlists"):
         for _ in range(3):
             said = adb("shell", "uiautomator", "dump", "/sdcard/ui-lib.xml", check=False)
             texts = re.findall(r'text="([^"]+)"', adb("shell", "cat", "/sdcard/ui-lib.xml", check=False))
@@ -317,7 +317,19 @@ for route, name in (("library", "10-library"), ("queue", "06-queue"), ("stats", 
                 break
             time.sleep(2)
         print("library page:", said.strip(), texts[:40])
-        check("Your Library" in texts, "the Library opens on the page All")
+        if route == "library":
+            check("Your Library" in texts, "the Library opens on the page All")
+        else:
+            # Spotify and YouTube have their own tabs: they are not repeated on this page.
+            check("My playlists" in texts and "Spotify playlists" not in texts, "My playlists shows only the playlists that are yours")
+            # A mix opened: its page, with every other action in the button ⋮ (a look by eye).
+            card = re.search(r'text="Recently added"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]', adb("shell", "cat", "/sdcard/ui-lib.xml", check=False))
+            if card:
+                x1, y1, x2, y2 = map(int, card.groups())
+                adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2), check=False)
+                time.sleep(3)
+                shot("12-mix-page")
+                check(alive(), "a mix opens from My playlists")
 adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
 # The newest theme, on the settings screen and on the home screen (a look by eye).
 adb("shell", "am", "force-stop", PACKAGE)

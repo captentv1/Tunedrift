@@ -334,48 +334,51 @@ fun Overlays(m: AppModel) {
             Art(p.songs.firstOrNull(), 52.dp, icon = if (p.isSmart) Ic.star else Ic.list, url = p.shownCover(web))
             Column(Modifier.weight(1f)) { Txt(p.name, Type.t1); Txt(plural(all.size, "song"), Type.t2, look.muted) }
         }
-        // On the playlist's own page (its ⋮ button), Open, Play and Shuffle are already there.
-        val here = m.route == Route.Playlist(p.id)
-        if (!here) MenuItem(Ic.list, "Open") { close(); m.go(Route.Playlist(p.id)) }
-        if (!here && all.isNotEmpty()) {
-            MenuItem(Ic.play, "Play") { close(); Td.player.play(all) }
-            MenuItem(Ic.shuffle, "Shuffle") { close(); Td.player.play(all, 0, true) }
-        }
-        val rules = p.smart
-        val pins by Td.prefs.pinnedLists.state.collectAsStateWithLifecycle()
-        val mark = com.musicflow.play.ui.screens.markOf(p)
-        val pinned = mark in pins
-        MenuItem(Ic.pin, if (pinned) "Unpin" else "Pin to the top of the Library") { close(); Td.prefs.pinnedLists.value = if (pinned) pins - mark else pins + mark }
-        if (rules != null) MenuItem(Ic.edit, "Edit the rules") { close(); m.smartEdit = SmartEdit(p.id, p.name, rules) }
-        else MenuItem(Ic.edit, "Rename") { close(); m.prompt = Prompt("Rename the playlist", p.name, "Rename", "Name") { Td.repo.renamePlaylist(p.id, it) } }
-        MenuItem(Ic.album, "Change the cover") { close(); m.playlistCover = p.id }
-        // These two happen on the playlist's page: it opens first when the menu comes from a list.
-        fun onPage(act: String) { close(); m.listAct = p.id to act; m.go(Route.Playlist(p.id)) }
-        if (rules == null && all.size > 1) MenuItem(Ic.reorder, "Change the order") { onPage("order") }
-        if (all.isNotEmpty()) {
-            MenuItem(Ic.send, if (com.musicflow.play.online.Online.supported) "Send to a friend, Spotify or YouTube" else "Send to a friend") { onPage("send") }
-            MenuItem(Ic.plus, "Add its songs to a playlist") { close(); m.addTo = all }
-        }
-        if (all.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Open in the DJ mode") {
-            close(); m.openDj(all.firstOrNull { !com.musicflow.play.online.Remote.isRemote(it.uri) }, 0)
-        }
-        if (web) MenuItem(Ic.refresh, "Sync now") {
-            close(); m.say("Syncing “${p.name}”…")
-            m.scope.launch {
-                try {
-                    val r = com.musicflow.play.online.Dynamic.sync(p.id)
-                    m.say(if (r.added == 0 && r.removed == 0) "“${p.name}” is up to date" else "“${p.name}”: ${r.added} new, ${r.removed} removed")
-                } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
+        // Longer than a small screen: it scrolls under the name.
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            // On the playlist's own page (its ⋮ button), Open, Play and Shuffle are already there.
+            val here = m.route == Route.Playlist(p.id)
+            if (!here) MenuItem(Ic.list, "Open") { close(); m.go(Route.Playlist(p.id)) }
+            if (!here && all.isNotEmpty()) {
+                MenuItem(Ic.play, "Play") { close(); Td.player.play(all) }
+                MenuItem(Ic.shuffle, "Shuffle") { close(); Td.player.play(all, 0, true) }
             }
-        }
-        if (com.musicflow.play.online.Online.supported && p.remoteCount > 0) MenuItem(Ic.download, "Download all") {
-            close(); m.scope.launch { val n = com.musicflow.play.online.Dynamic.downloadMissing(p.id); m.say(if (n == 0) "Already downloading" else "Downloading ${plural(n, "song")} of “${p.name}”") }
-        }
-        MenuItem(Ic.trash, "Delete", look.p.err) {
-            close()
-            m.confirm = Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) {
-                Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) }
-                if (m.route == Route.Playlist(p.id)) m.back()
+            val rules = p.smart
+            val pins by Td.prefs.pinnedLists.state.collectAsStateWithLifecycle()
+            val mark = com.musicflow.play.ui.screens.markOf(p)
+            val pinned = mark in pins
+            MenuItem(Ic.pin, if (pinned) "Unpin" else "Pin to the top of the Library") { close(); Td.prefs.pinnedLists.value = if (pinned) pins - mark else pins + mark }
+            if (rules != null) MenuItem(Ic.edit, "Edit the rules") { close(); m.smartEdit = SmartEdit(p.id, p.name, rules) }
+            else MenuItem(Ic.edit, "Rename") { close(); m.prompt = Prompt("Rename the playlist", p.name, "Rename", "Name") { Td.repo.renamePlaylist(p.id, it) } }
+            MenuItem(Ic.album, "Change the cover") { close(); m.playlistCover = p.id }
+            // These two happen on the playlist's page: it opens first when the menu comes from a list.
+            fun onPage(act: String) { close(); m.listAct = p.id to act; m.go(Route.Playlist(p.id)) }
+            if (rules == null && all.size > 1) MenuItem(Ic.reorder, "Change the order") { onPage("order") }
+            if (all.isNotEmpty()) {
+                MenuItem(Ic.send, if (com.musicflow.play.online.Online.supported) "Send to a friend, Spotify or YouTube" else "Send to a friend") { onPage("send") }
+                MenuItem(Ic.plus, "Add its songs to a playlist") { close(); m.addTo = all }
+            }
+            if (all.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Open in the DJ mode") {
+                close(); m.openDj(all.firstOrNull { !com.musicflow.play.online.Remote.isRemote(it.uri) }, 0)
+            }
+            if (web) MenuItem(Ic.refresh, "Sync now") {
+                close(); m.say("Syncing “${p.name}”…")
+                m.scope.launch {
+                    try {
+                        val r = com.musicflow.play.online.Dynamic.sync(p.id)
+                        m.say(if (r.added == 0 && r.removed == 0) "“${p.name}” is up to date" else "“${p.name}”: ${r.added} new, ${r.removed} removed")
+                    } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
+                }
+            }
+            if (com.musicflow.play.online.Online.supported && p.remoteCount > 0) MenuItem(Ic.download, "Download all") {
+                close(); m.scope.launch { val n = com.musicflow.play.online.Dynamic.downloadMissing(p.id); m.say(if (n == 0) "Already downloading" else "Downloading ${plural(n, "song")} of “${p.name}”") }
+            }
+            MenuItem(Ic.trash, "Delete", look.p.err) {
+                close()
+                m.confirm = Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) {
+                    Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) }
+                    if (m.route == Route.Playlist(p.id)) m.back()
+                }
             }
         }
     }
