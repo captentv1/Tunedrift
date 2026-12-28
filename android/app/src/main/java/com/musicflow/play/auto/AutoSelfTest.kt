@@ -24,7 +24,7 @@ object AutoSelfTest {
     private fun log(s: String) = Log.i(TAG, s)
 
     fun run(ctx: Context, scope: CoroutineScope) = scope.launch {
-        val r = try { withTimeout(150_000) { test(ctx) } } catch (e: Throwable) { "error ${e.javaClass.simpleName}: ${e.message}" }
+        val r = try { withTimeout(178_000) { test(ctx) } } catch (e: Throwable) { "error ${e.javaClass.simpleName}: ${e.message}" }
         log("result=$r")
     }
 
@@ -46,7 +46,7 @@ object AutoSelfTest {
 
             val tabs = children(browser, browser.root)
             log("tabs=" + tabs.joinToString { it.description.title.toString() })
-            check(tabs.map { it.description.title.toString() } == listOf("Home", "Playlists", "Library", "Mixes"), "4 tabs: Home, Playlists, Library, Mixes")
+            check(tabs.map { it.description.title.toString() } == listOf("Home", "Library", "Explore", "iRadio"), "4 tabs: Home, Library, Explore, iRadio")
             check(tabs.all { it.isBrowsable && it.description.iconUri != null }, "each tab has its icon")
 
             val home = children(browser, "home")
@@ -54,7 +54,7 @@ object AutoSelfTest {
             check(home.any { it.description.title == "Shuffle everything" && it.isPlayable }, "Home has Shuffle everything")
 
             val library = children(browser, "library")
-            check(library.map { it.mediaId }.containsAll(listOf("albums", "artists", "downloaded", "genres", "songs")), "Library has albums, artists, downloaded, genres, songs")
+            check(library.map { it.mediaId }.containsAll(listOf("lists", "albums", "artists", "downloaded", "genres", "songs")), "Library has playlists, albums, artists, downloaded, genres, songs")
             val songs = children(browser, "songs")
             val playable = songs.filter { it.isPlayable && it.mediaId?.startsWith("c") == true }
             log("songs=${songs.size} first=" + songs.take(4).joinToString { "${it.description.title}|${it.description.subtitle}|${it.description.iconUri}" })
@@ -72,6 +72,12 @@ object AutoSelfTest {
             check(artists.isNotEmpty(), "artists are listed")
             val mixes = children(browser, "mixes")
             log("mixes=" + mixes.joinToString { it.description.title.toString() })
+            val explore = children(browser, "explore")
+            log("explore=" + explore.joinToString { it.description.title.toString() })
+            check(explore.any { it.mediaId == "mixes" } && explore.any { it.mediaId == "decades" }, "Explore has the mixes and the decades")
+            val radio = children(browser, "radios")
+            log("radios=" + radio.joinToString { it.description.title.toString() })
+            check(radio.any { it.mediaId == "rtop:" }, "iRadio opens without a favorite radio")
 
             val controller = MediaControllerCompat(ctx, browser.sessionToken)
             val exo = PlaybackService.exo
@@ -101,6 +107,31 @@ object AutoSelfTest {
                 delay(500)
                 check(exo.repeatMode != repeat, "the repeat button changes the repeat")
                 controller.transportControls.sendCustomAction("td.repeat", null); controller.transportControls.sendCustomAction("td.repeat", null)
+            }
+
+            // Online lists (outside our control, reported only): the radios, one that plays, next radio, the hits, a radio of an artist.
+            fun report(ok: Boolean, what: String) = log((if (ok) "OK " else "WARN ") + what)
+            val world = children(browser, "rtop:").filter { it.isPlayable }
+            log("world radios=${world.size} first=" + world.take(3).joinToString { it.description.title.toString() })
+            report(world.size > 5, "the radios of the world are listed")
+            world.firstOrNull()?.let { r ->
+                controller.transportControls.playFromMediaId(r.mediaId, null)
+                report(waitFor { exo != null && com.musicflow.play.player.Items.isRadio(exo.currentMediaItem) && exo.isPlaying }, "a radio plays")
+                val first = exo?.currentMediaItem?.mediaId
+                controller.transportControls.skipToNext()
+                report(waitFor { exo != null && com.musicflow.play.player.Items.isRadio(exo.currentMediaItem) && exo.currentMediaItem?.mediaId != first }, "next goes to the next radio")
+            }
+            report(children(browser, "popular").count { it.isPlayable } > 5, "the popular songs are listed")
+            val made = children(browser, "made").firstOrNull { it.isPlayable }
+            if (made != null) {
+                controller.transportControls.playFromMediaId(made.mediaId, null)
+                val t0 = System.currentTimeMillis()
+                PlaybackService.lastProblem.value = ""
+                // Some songs of the radio may be on the phone: one from the internet is enough.
+                fun filled() = exo != null && exo.mediaItemCount > 5 && (0 until exo.mediaItemCount).any { exo.getMediaItemAt(it).mediaId.startsWith("tdstream") }
+                for (n in 0 until 3) if (waitFor { filled() }) break
+                log("artist radio “${made.description.title}”: ${exo?.mediaItemCount} songs in ${System.currentTimeMillis() - t0} ms ${PlaybackService.lastProblem.value}")
+                report(filled(), "the radio of an artist fills the queue")
             }
 
             // The search button of the car.

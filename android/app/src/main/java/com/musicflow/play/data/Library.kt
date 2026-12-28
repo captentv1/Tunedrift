@@ -190,6 +190,14 @@ class Library(val songs: List<Song>) {
             Mix("favmix", "Favorites mix", "Your favorites, shuffled") { it.favoritesMix },
             Mix("played", "Played lately", "The last songs heard") { it.recentlyPlayed },
         )
+        /** Song of the day: a song of the library, a new one each day (loved or played ones first). */
+        fun songOfTheDay(lib: Library): Song? {
+            if (lib.songs.isEmpty()) return null
+            val c = java.util.Calendar.getInstance()
+            val pool = lib.songs.filter { it.rating >= 3 || it.favorite || it.playCount > 0 }.ifEmpty { lib.songs }
+            return pool[((c.get(java.util.Calendar.YEAR) * 400 + c.get(java.util.Calendar.DAY_OF_YEAR)) * 7919 % pool.size + pool.size) % pool.size]
+        }
+
         fun mix(kind: String): Mix? = MIXES.firstOrNull { it.kind == kind }
         private val MARKS = Regex("\\p{Mn}+")
 

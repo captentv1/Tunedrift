@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.9.3.0 — 2026-12 (Android Auto)
+
+- **iRadio dans la voiture** : un onglet à part, avec tes radios, les plus écoutées de ton pays et du monde, les styles et
+  les pays. Avant, il fallait déjà avoir une radio en favori pour voir quelque chose.
+- **Les radios de Spotify dans la voiture** : la radio du morceau en cours (Song radio), la radio d'un artiste et
+  « Made for you ». Sans compte Spotify, elles viennent de Deezer.
+- **Tes playlists Spotify et YouTube dans la voiture**, même celles qui ne sont pas encore dans Tunedrift.
+- **Nouvel onglet Explore** : tes mixes, les décennies, les mixes par genre, les morceaux, albums, playlists et artistes
+  populaires, et les nouveautés des artistes que tu suis.
+- L'accueil de la voiture montre aussi le morceau du jour et tes mixes du jour.
+- Pendant une radio, les boutons précédent et suivant changent de radio, et le cœur la garde dans tes radios. Le cœur
+  marche aussi pour un morceau qui vient d'internet.
+- Recherche et voix : « mets la radio … sur Tunedrift » lance une radio.
+- Le mode voiture du téléphone affiche le nom de la radio ou du morceau en ligne (il disait « Nothing playing »).
+- Android Auto ne montre que 4 onglets : **Playlists** est maintenant en haut de Library (et sur l'accueil), et **Mixes**
+  est dans Explore. Aucune fonction n'a été retirée. Rien dans la voiture ne crée de playlist ni de dossier.
+  Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.9.2.0 — 2026-12 (Android)
 
 Une appli plus légère : chaque section a été relue, et ce qui était affiché à deux endroits n'est plus qu'à un seul.

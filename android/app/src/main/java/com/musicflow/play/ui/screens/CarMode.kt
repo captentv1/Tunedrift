@@ -51,12 +51,21 @@ fun CarMode(m: AppModel) {
     val ps by Td.player.state.collectAsStateWithLifecycle()
     val lib by Td.repo.library.collectAsStateWithLifecycle()
     val song = lib.byUri[ps.uri]
+    // A radio or a song from the internet is not in the library: its name comes from the player.
+    val item = if (song == null) Td.player.currentItem()?.takeIf { it.mediaId == ps.uri } else null
+    val title = song?.title ?: item?.mediaMetadata?.title?.toString()
+    val artist = song?.artist ?: item?.mediaMetadata?.artist?.toString()
+    // A radio: previous and next go to the radio before and after, as in the player.
+    fun step(d: Int) {
+        if (com.musicflow.play.player.Items.isRadio(item)) com.musicflow.play.online.Radios.step(ps.uri, d)?.let { playRadio(m, it) }
+        else if (d > 0) Td.player.next() else Td.player.previous()
+    }
     KeepScreenOn(true)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(look.accent.copy(alpha = .35f), Color(0xFF07070C), Color(0xFF07070C))))
-        .pointerInput(Unit) {
+        .pointerInput(ps.uri) {
             var dx = 0f
             detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
-                if (dx < -120) Td.player.next() else if (dx > 120) Td.player.previous()
+                if (dx < -120) step(1) else if (dx > 120) step(-1)
             }) { ch, d -> ch.consume(); dx += d }
         }) {
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp)) {
@@ -72,16 +81,16 @@ fun CarMode(m: AppModel) {
                 Spacer(Modifier.height(12.dp))
                 if (wide) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Art(song, minOf(mh * .55f, 260.dp), shape = RoundedCornerShape(24.dp), stream = ps.uri)
-                    Column(Modifier.weight(1f)) { Titles(song?.title, song?.artist) }
+                    Column(Modifier.weight(1f)) { Titles(title, artist) }
                 } else Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Art(song, minOf(mw * .7f, 320.dp), shape = RoundedCornerShape(28.dp), stream = ps.uri)
                     Spacer(Modifier.height(24.dp))
-                    Titles(song?.title, song?.artist, center = true)
+                    Titles(title, artist, center = true)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    Big(Ic.prev, 96.dp, false) { Td.player.previous() }
+                    Big(Ic.prev, 96.dp, false) { step(-1) }
                     Big(if (ps.playing) Ic.pause else Ic.play, 132.dp, true) { Td.player.toggle() }
-                    Big(Ic.next, 96.dp, false) { Td.player.next() }
+                    Big(Ic.next, 96.dp, false) { step(1) }
                 }
             }
         }
