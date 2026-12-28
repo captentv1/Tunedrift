@@ -934,7 +934,7 @@ fun PlayerMoreSheet(m: AppModel) {
     if (!radio) {
         if (com.musicflow.play.online.Online.supported) com.musicflow.play.ui.MenuItem(Ic.video, "Music video") { close(); m.videoOpen = true }
         com.musicflow.play.ui.MenuItem(Ic.expand, "Full-screen lyrics") { close(); m.lyricsFull = true }
-        com.musicflow.play.ui.MenuItem(Ic.queue, "Up next") { close(); m.nowPane = "queue" }
+        com.musicflow.play.ui.MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
         // The sound on the computer's speakers; the songs stay on the phone.
         if (com.musicflow.play.online.PcRemote.pc.value != null && song != null) com.musicflow.play.ui.MenuItem(Ic.cast, "Play on your computer") {
             close(); m.say(com.musicflow.play.online.PcRemote.moveToComputer() ?: "Playing on your computer")

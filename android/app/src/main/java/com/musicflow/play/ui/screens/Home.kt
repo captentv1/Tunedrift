@@ -57,8 +57,8 @@ import com.musicflow.play.ui.glass
 import com.musicflow.play.ui.press
 import java.util.Calendar
 
-/** The filters of the home screen, like the big music apps: everything, or one kind of thing. */
-private val HOME_FILTERS = listOf("all" to "All", "mixes" to "Mixes", "recent" to "Recent", "playlists" to "Playlists", "artists" to "Artists")
+/** The filters of the home screen: everything, or one kind of thing (playlists and artists are in the Library). */
+private val HOME_FILTERS = listOf("all" to "All", "mixes" to "Mixes", "recent" to "Recent")
 
 @Composable
 fun HomeScreen(m: AppModel) {
@@ -91,7 +91,7 @@ fun HomeScreen(m: AppModel) {
                     Txt(if (lib.songs.isEmpty()) "Your music, on your phone." else "${plural(lib.songs.size, "song")} · ${plural(lib.artists.size, "artist")} · ${plural(lib.albums.size, "album")}",
                         Type.body, look.muted, Modifier.padding(top = 4.dp))
                 }
-                // All the tools in one button: stats, party, check-up, duplicates, one folder, DJ, car mode.
+                // All the tools in one button: stats, party, check-up, duplicates, DJ, car mode, sleep timer.
                 IconBtn(Ic.grid, { m.toolsOpen = true })
             }
         }
@@ -110,7 +110,7 @@ fun HomeScreen(m: AppModel) {
                 items(HOME_FILTERS, key = { it.first }) { (id, name) -> Chip(name, filter == id, { filter = id }) }
             }
         }
-        // Shortcuts: a compact grid of two columns, like the big music apps (cover on the left, name on the right).
+        // Shortcuts: six at most, in two columns. Only what has no other place on this page or in the bar below.
         if (filter == "all") item(key = "quick") {
             val ps by Td.player.state.collectAsStateWithLifecycle()
             val quick = buildList<@Composable (Modifier) -> Unit> {
@@ -119,13 +119,10 @@ fun HomeScreen(m: AppModel) {
                 today?.let { t -> add { md -> Quick("Song of the day", t, Ic.star, md) { Td.player.play(listOf(t)) } } }
                 // Continue listening: the last song, where it stopped.
                 if (ps.uri.isNotEmpty() && !ps.playing) add { md -> Quick("Continue listening", lib.byUri[ps.uri], Ic.play, md) { Td.player.toggle() } }
-                else add { md -> Quick("Explore", null, Ic.wave, md) { m.tab(Route.Explore) } }
                 add { md -> Quick("Most played", lib.mostPlayed.firstOrNull(), Ic.chart, md) { m.go(Route.Smart("top")) } }
-                add { md -> Quick("Recently added", lib.recentlyAdded.firstOrNull(), Ic.plus, md) { m.go(Route.Smart("recent")) } }
-                add { md -> Quick("Never played", null, Ic.star, md) { m.go(Route.Smart("never")) } }
                 if (djShow) add { md -> Quick("DJ mode", null, Ic.dj, md) { m.openDj(null, 0) } }
-                else add { md -> Quick("Your stats", null, Ic.chart, md) { m.go(Route.Stats) } }
-            }
+                add { md -> Quick("Your stats", null, Ic.chart, md) { m.go(Route.Stats) } }
+            }.take(6)
             Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (pair in quick.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { it(Modifier.weight(1f)) }
@@ -140,6 +137,7 @@ fun HomeScreen(m: AppModel) {
                 if (lib.favorites.size > 1) add(Triple("Favorites mix", Ic.shuffle) { m.go(Route.Smart("favmix")) })
                 if (lib.topRated.isNotEmpty()) add(Triple("Best rated · ${lib.topRated.size}", Ic.star) { m.go(Route.Smart("rated")) })
                 if (lib.forgotten.isNotEmpty()) add(Triple("Forgotten gems · ${lib.forgotten.size}", Ic.heart) { m.go(Route.Smart("forgotten")) })
+                if (lib.neverPlayed.isNotEmpty()) add(Triple("Never played · ${lib.neverPlayed.size}", Ic.note) { m.go(Route.Smart("never")) })
                 if (lib.addedThisMonth.isNotEmpty()) add(Triple("Added this month · ${lib.addedThisMonth.size}", Ic.plus) { m.go(Route.Smart("month")) })
             }
             if (chips.isNotEmpty()) {
@@ -179,11 +177,13 @@ fun HomeScreen(m: AppModel) {
                 }
             }
         }
-        if (show("playlists") && lists.isNotEmpty()) {
-            item(key = "listsHead") { Section("Your playlists", more = { m.tab(Route.Playlists) }) }
+        // The daily mixes have their own row above.
+        val own = lists.filter { !com.musicflow.play.online.DailyMix.isDaily(it.row.source) }
+        if (show("playlists") && own.isNotEmpty()) {
+            item(key = "listsHead") { Section("Your playlists", more = { Td.prefs.libraryTab.value = "all"; m.tab(Route.Library) }) }
             item(key = "lists") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(lists, key = { it.id }) { p ->
+                    items(own, key = { it.id }) { p ->
                         Card(p.name, plural(p.entries.size, "song"), p.songs.firstOrNull(), { m.go(Route.Playlist(p.id)) }, { Td.player.play(if (com.musicflow.play.online.Online.supported) p.entries.map { it.song } else p.songs) }, icon = Ic.list,
                             mosaic = p.songs.take(4), url = p.shownCover(p.dynamic))
                     }
@@ -240,10 +240,7 @@ fun ToolsSheet(m: AppModel) {
         MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
         MenuItem(Ic.check, "Library check-up") { close(); m.go(Route.Health) }
         MenuItem(Ic.album, if (lib.duplicates.isEmpty()) "Duplicates" else "Duplicates · ${lib.duplicates.size}") { close(); m.go(Route.Duplicates) }
-        // All the songs into one folder (Settings → Storage).
-        MenuItem(Ic.folder, "One folder") { close(); m.go(Route.Settings("storage")) }
         MenuItem(Ic.timer, "Sleep timer") { close(); m.go(Route.Settings("playback")) }
-        MenuItem(Ic.gear, "Settings") { close(); m.go(Route.Settings()) }
     }
 }
 

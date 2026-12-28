@@ -190,18 +190,6 @@ fun Overlays(m: AppModel) {
             if (Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Load in the DJ mode", fileInk, onFile { close(); m.openDj(live, 0) })
             MenuItem(Ic.edit, "Edit song info, cover and lyrics", fileInk, onFile { close(); m.editSong = live })
             if (live.album.isNotBlank()) MenuItem(Ic.search, "Fix the album online", fileInk, onFile { close(); m.fixAlbum = Td.repo.library.value.album(live.albumKey)?.songs ?: listOf(live) })
-            if (live.uri == Td.player.state.value.uri) {
-                MenuItem(Ic.mic, if (Td.player.karaoke.value) "Karaoke off" else "Karaoke (lower the voice)") { close(); Td.player.setKaraoke(!Td.player.karaoke.value) }
-                // AI karaoke (3.0): the voice really removed (or kept alone), on the phone.
-                val vs = com.musicflow.play.audio.VoiceSplit
-                if (vs.supported) {
-                    val aiMode = vs.mode.value
-                    if (aiMode != vs.NO_VOICE) MenuItem(Ic.mic, "AI karaoke: remove the voice") { close(); aiKaraoke(m, vs.NO_VOICE) }
-                    if (aiMode != vs.VOICE_ONLY) MenuItem(Ic.mic, "AI: the voice alone") { close(); aiKaraoke(m, vs.VOICE_ONLY) }
-                    if (aiMode != vs.OFF) MenuItem(Ic.mic, "AI karaoke off") { close(); vs.setMode(vs.OFF) }
-                }
-                MenuItem(Ic.car, "Car mode") { close(); m.carMode = true }
-            }
             MenuItem(Ic.info, "Song details") { close(); m.infoSong = live }
             MenuItem(Ic.bolt, "Set as ringtone", fileInk, onFile { close(); m.ringSong = live })
             MenuItem(Ic.close, "Hide this song", fileInk, onFile {
@@ -346,8 +334,10 @@ fun Overlays(m: AppModel) {
             Art(p.songs.firstOrNull(), 52.dp, icon = if (p.isSmart) Ic.star else Ic.list, url = p.shownCover(web))
             Column(Modifier.weight(1f)) { Txt(p.name, Type.t1); Txt(plural(all.size, "song"), Type.t2, look.muted) }
         }
-        MenuItem(Ic.list, "Open") { close(); m.go(Route.Playlist(p.id)) }
-        if (all.isNotEmpty()) {
+        // On the playlist's own page (its ⋮ button), Open, Play and Shuffle are already there.
+        val here = m.route == Route.Playlist(p.id)
+        if (!here) MenuItem(Ic.list, "Open") { close(); m.go(Route.Playlist(p.id)) }
+        if (!here && all.isNotEmpty()) {
             MenuItem(Ic.play, "Play") { close(); Td.player.play(all) }
             MenuItem(Ic.shuffle, "Shuffle") { close(); Td.player.play(all, 0, true) }
         }
@@ -359,6 +349,16 @@ fun Overlays(m: AppModel) {
         if (rules != null) MenuItem(Ic.edit, "Edit the rules") { close(); m.smartEdit = SmartEdit(p.id, p.name, rules) }
         else MenuItem(Ic.edit, "Rename") { close(); m.prompt = Prompt("Rename the playlist", p.name, "Rename", "Name") { Td.repo.renamePlaylist(p.id, it) } }
         MenuItem(Ic.album, "Change the cover") { close(); m.playlistCover = p.id }
+        // These two happen on the playlist's page: it opens first when the menu comes from a list.
+        fun onPage(act: String) { close(); m.listAct = p.id to act; m.go(Route.Playlist(p.id)) }
+        if (rules == null && all.size > 1) MenuItem(Ic.reorder, "Change the order") { onPage("order") }
+        if (all.isNotEmpty()) {
+            MenuItem(Ic.send, if (com.musicflow.play.online.Online.supported) "Send to a friend, Spotify or YouTube" else "Send to a friend") { onPage("send") }
+            MenuItem(Ic.plus, "Add its songs to a playlist") { close(); m.addTo = all }
+        }
+        if (all.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) MenuItem(Ic.dj, "Open in the DJ mode") {
+            close(); m.openDj(all.firstOrNull { !com.musicflow.play.online.Remote.isRemote(it.uri) }, 0)
+        }
         if (web) MenuItem(Ic.refresh, "Sync now") {
             close(); m.say("Syncing “${p.name}”…")
             m.scope.launch {
@@ -373,7 +373,10 @@ fun Overlays(m: AppModel) {
         }
         MenuItem(Ic.trash, "Delete", look.p.err) {
             close()
-            m.confirm = Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) } }
+            m.confirm = Confirm("Delete “${p.name}”?", "The songs stay on the phone.", "Delete", true) {
+                Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” deleted", u) }
+                if (m.route == Route.Playlist(p.id)) m.back()
+            }
         }
     }
 

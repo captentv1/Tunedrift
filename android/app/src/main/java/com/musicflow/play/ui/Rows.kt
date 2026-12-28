@@ -270,23 +270,3 @@ fun Card(
     }
 }
 
-/** Home screen tile: icon or cover, title and line; [big] tiles use the theme's gradient. */
-@Composable
-fun Tile(title: String, sub: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, big: Boolean = false, song: Song? = null) {
-    val look = LocalTd.current
-    val shape = RoundedCornerShape(look.radius - 6.dp)
-    Row(
-        modifier.heightIn(min = 68.dp).then(if (big) Modifier.clip(shape).background(look.accentBrush).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .5f), Color.Transparent)), shape) else Modifier.glass(look, shape))
-            .press(onClick, scaleTo = .97f).padding(if (big) 14.dp else 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (song != null && !big) Art(song, 48.dp, shape = RoundedCornerShape(12.dp))
-        else Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (big) Color.White.copy(alpha = .22f) else look.t2), contentAlignment = Alignment.Center) {
-            Ico(icon, if (big) Color.White else look.accent, 22.dp)
-        }
-        Column(Modifier.weight(1f)) {
-            Txt(title, Type.t1.copy(fontWeight = FontWeight.Bold), if (big) Color.White else look.ink)
-            Txt(sub, Type.t2, if (big) Color.White.copy(alpha = .82f) else look.muted, Modifier.padding(top = 2.dp))
-        }
-    }
-}

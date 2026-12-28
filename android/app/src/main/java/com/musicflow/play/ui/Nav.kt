@@ -91,6 +91,8 @@ class AppModel(val scope: CoroutineScope) {
     var playlistCover by mutableStateOf<Long?>(null)
     /** A playlist's menu (long press on it): open, play, rename, cover, sync, delete. */
     var playlistMenu by mutableStateOf<Long?>(null)
+    /** What a playlist's page does as soon as it shows, asked from the menu: its id, then "order" or "send". */
+    var listAct by mutableStateOf<Pair<Long, String>?>(null)
     var carMode by mutableStateOf(false)
     /** A smart playlist being made or changed (its rules). */
     var smartEdit by mutableStateOf<SmartEdit?>(null)
@@ -101,7 +103,7 @@ class AppModel(val scope: CoroutineScope) {
     var sharedLink by mutableStateOf<String?>(null)
     /** Opens Spotify's sign-in from outside the Import screen (the "spotify-login" route). */
     var spotifyLogin by mutableStateOf(false)
-    /** Opens YouTube's sign-in from outside the Import screen (Library › Playlists). */
+    /** Opens YouTube's sign-in from outside the Import screen (Library › YouTube). */
     var youtubeLogin by mutableStateOf(false)
     /** Songs being sent to a friend (QR code over Wi-Fi), with the name of the list. */
     var sendSongs by mutableStateOf<Pair<String, List<Song>>?>(null)
@@ -111,7 +113,7 @@ class AppModel(val scope: CoroutineScope) {
     var castOpen by mutableStateOf(false)
     /** The music video of the song playing (Video button of the player). */
     var videoOpen by mutableStateOf(false)
-    /** The tools of the home screen (stats, party, check-up, duplicates, one folder, DJ, car mode). */
+    /** The tools of the home screen (stats, party, check-up, duplicates, DJ, car mode, sleep timer). */
     var toolsOpen by mutableStateOf(false)
     /** The ⋮ of the player: mute, music video, full-screen lyrics, then the song's own menu. */
     var playerMore by mutableStateOf(false)
