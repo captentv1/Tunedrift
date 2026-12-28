@@ -385,7 +385,7 @@ private val PRESETS = linkedMapOf(
 
 @Composable
 private fun SoundSection(m: AppModel) {
-    Panel(title = "Volume") { SameVolume(); MuteRow() }
+    Panel(title = "Volume") { SameVolume() }
     Panel(title = "Equalizer") { Equalizer(m) }
 }
 
@@ -395,7 +395,6 @@ fun SoundSheet(m: AppModel) {
     Column(Modifier.fillMaxWidth().padding(6.dp)) {
         Txt("Sound", Type.h2)
         Spacer(Modifier.height(8.dp))
-        MuteRow()
         SameVolume()
         Spacer(Modifier.height(10.dp))
         Kicker("Speed and tone")
@@ -419,12 +418,6 @@ fun SoundSheet(m: AppModel) {
         Spacer(Modifier.height(6.dp))
         SleepChip()
     }
-}
-
-@Composable
-private fun MuteRow() {
-    val muted by Td.player.muted.collectAsStateWithLifecycle()
-    ToggleRow("Mute", "The song goes on without sound. Also on the player (speaker button).", muted, if (muted) Ic.mute else Ic.vol) { Td.player.setMuted(it) }
 }
 
 @Composable
@@ -573,6 +566,13 @@ private fun LibrarySection(m: AppModel) {
         if (scan.error.isNotEmpty()) Txt(scan.error, Type.t2, look.p.err, maxLines = 3)
         Spacer(Modifier.height(10.dp))
         Btn("Read my music again", { Td.repo.scanNow(); m.say("Reading your music…") }, icon = Ic.refresh)
+    }
+    // Looked for twice a day, even with the app closed.
+    Panel(title = "Artists you follow") {
+        val alerts by p.releaseAlerts.state.collectAsStateWithLifecycle()
+        val auto by p.releaseDownload.state.collectAsStateWithLifecycle()
+        ToggleRow("Tell me about their new releases", "A notification for each new song or album; its songs go in the “New releases” playlist.", alerts, Ic.bolt) { p.releaseAlerts.value = it }
+        if (com.musicflow.play.online.Online.supported) ToggleRow("Download them by itself", "The new songs download the next time you open Tunedrift.", auto, Ic.download) { p.releaseDownload.value = it }
     }
     Panel(title = "Covers and song info") {
         val fix by com.musicflow.play.media.LibraryFix.state.collectAsStateWithLifecycle()
@@ -884,7 +884,6 @@ private fun DownloadsSection(m: AppModel) {
         Spacer(Modifier.height(6.dp))
         SettingRow("Playlists at the same time", if (lists == 1) "One playlist after the other." else "$lists playlists share the downloads.", Ic.list)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in 1..3) Chip("$n", lists == n, { p.dlPlaylistsAtOnce.value = n }) }
-        SettingRow("Pause all", "In Import → Downloads: the pause button stops every download, play goes on from where they were.", Ic.pause)
     }
 
     ShrinkPanel(m)
@@ -1226,15 +1225,14 @@ private fun StorageSection(m: AppModel) {
             }
         }
     }
-    // By hand: the person checks and chooses (as in the first versions). Automatic: a setting apart, below.
-    Panel(title = "Duplicates: check them yourself") {
+    // By hand: the person checks and chooses. Automatic, below: only the exact copies.
+    Panel(title = "Duplicates") {
         Txt(if (lib.duplicates.isEmpty()) "No song is there more than once." else "${plural(lib.duplicates.size, "song")} found more than once (other formats, folders or copies).", Type.t2, look.muted, maxLines = 2)
         Spacer(Modifier.height(10.dp))
         Btn("Check for duplicates", { Td.repo.scanNow(); m.go(com.musicflow.play.ui.Route.Duplicates) }, icon = Ic.search, kind = BtnKind.Primary)
         Spacer(Modifier.height(6.dp))
         Txt("You see each song found more than once, choose the copy to keep, and delete the others.", Type.t2, look.muted, maxLines = 3)
-    }
-    Panel(title = "Duplicates: automatic") {
+        Spacer(Modifier.height(10.dp))
         val exact = remember(lib) { com.musicflow.play.media.Dedupe.count(lib.songs) }
         val auto by Td.prefs.dedupeAuto.state.collectAsStateWithLifecycle()
         ToggleRow("Delete copies of the same file by themselves", "Only exact copies: same name, same type, same length (like “Song.m4a” and “Song (1).m4a”). The other duplicates are only deleted by you.", auto, Ic.trash) { Td.prefs.dedupeAuto.value = it }

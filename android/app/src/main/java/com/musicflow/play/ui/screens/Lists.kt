@@ -34,13 +34,11 @@ import com.musicflow.play.data.Song
 import com.musicflow.play.ui.AppModel
 import com.musicflow.play.ui.Art
 import com.musicflow.play.ui.Card
-import com.musicflow.play.ui.Confirm
 import com.musicflow.play.ui.Empty
 import com.musicflow.play.ui.Head
 import com.musicflow.play.ui.Ic
 import com.musicflow.play.ui.IconBtn
 import com.musicflow.play.ui.MenuContext
-import com.musicflow.play.ui.Prompt
 import com.musicflow.play.ui.Route
 import com.musicflow.play.ui.Section
 import com.musicflow.play.ui.SongRow
@@ -144,6 +142,14 @@ fun ListScreen(m: AppModel, r: Route) {
         "added" -> head.songs.asReversed()
         else -> head.songs
     }.let { if (inFlip) it.asReversed() else it } }
+    // Asked from the playlist's menu (⋮): change the order, or send it.
+    androidx.compose.runtime.LaunchedEffect(m.listAct, playlistId) {
+        val act = m.listAct ?: return@LaunchedEffect
+        if (playlistId == null || act.first != playlistId) return@LaunchedEffect
+        m.listAct = null
+        if (act.second == "send") sendOpen = !sendOpen
+        else if (smart == null) { order.clear(); order.addAll(songs.map { it.uri }); ordering = true }
+    }
     // Search in the list (title, artist, album): only the songs shown change, the list itself stays as it is.
     var find by remember(r) { mutableStateOf("") }
     val shown = remember(songs, find, ordering) {
@@ -185,7 +191,7 @@ fun ListScreen(m: AppModel, r: Route) {
                 val pid = playlistId
                 val pl = playlist
                 if (pid != null && pl != null && com.musicflow.play.online.Online.supported) {
-                    // Imported playlist: sync it with its source, download what is not on the phone.
+                    // Imported playlist: sync it with its source ("Download the rest" is just below).
                     if (pl.dynamic) IconBtn(Ic.refresh, {
                         if (pid in syncing) return@IconBtn
                         m.say("Syncing “$title”…")
@@ -196,39 +202,33 @@ fun ListScreen(m: AppModel, r: Route) {
                             } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
                         }
                     }, on = pid in syncing)
-                    if (pl.remoteCount > 0) IconBtn(Ic.download, {
-                        m.scope.launch {
-                            val n = com.musicflow.play.online.Dynamic.downloadMissing(pid)
-                            m.say(if (n == 0) "Already downloading" else "Downloading ${plural(n, "song")} of “$title”")
-                        }
-                    })
                 }
-                // Send the playlist to an account: Spotify or YouTube (a new private playlist with the songs found there).
-                // Send it: to a friend (QR code, Wi-Fi), or to an account (Spotify, YouTube).
-                if (pid != null && pl != null && songs.isNotEmpty()) IconBtn(Ic.send, { sendOpen = !sendOpen }, on = sendOpen)
-                // The playlist's cover: a picture, a link, or a playlist's cover found on Spotify, YouTube, Deezer.
-                if (pid != null) IconBtn(Ic.album, { m.playlistCover = pid })
-                val rules = smart
-                if (pid != null && rules != null) {
-                    IconBtn(Ic.edit, { m.smartEdit = com.musicflow.play.ui.SmartEdit(pid, title, rules) })
-                    IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid) { u -> m.sayUndo("“$title” deleted", u) }; m.back() } })
-                    if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
-                } else if (pid != null) {
-                    IconBtn(Ic.edit, { m.prompt = Prompt("Rename the playlist", title, "Rename", "Name") { Td.repo.renamePlaylist(pid, it) } })
-                    if (songs.size > 1) IconBtn(Ic.reorder, { if (ordering) { ordering = false; m.say("Order saved") } else { order.clear(); order.addAll(songs.map { it.uri }); ordering = true } }, on = ordering)
-                    IconBtn(Ic.trash, { m.confirm = Confirm("Delete “$title”?", "The songs stay on the phone.", "Delete", true) { Td.repo.deletePlaylist(pid) { u -> m.sayUndo("“$title” deleted", u) }; m.back() } })
-                } else if (songs.isNotEmpty()) IconBtn(Ic.plus, { m.addTo = songs })
-                // Album and artist pages: edit the info of all their songs, or fix the album with what is found online.
-                if (songs.size > 1 && (r is Route.Album || r is Route.Artist)) IconBtn(Ic.edit, { m.editMany = songs })
-                if (r is Route.Album && songs.isNotEmpty()) IconBtn(Ic.search, { m.fixAlbum = songs })
-                // The artist online: photo, popular songs, all the albums, similar artists, follow.
-                if (r is Route.Artist && title.isNotEmpty()) IconBtn(Ic.wave, {
-                    m.scope.launch {
-                        val a = com.musicflow.play.online.Deezer.artistByName(title)
-                        if (a != null) m.go(Route.WebArtist(a.id, a.name)) else m.say("“$title” was not found online.")
+                // Reordering: the button that ends it stays in sight.
+                if (ordering) IconBtn(Ic.check, { ordering = false; m.say("Order saved") }, on = true)
+                // Everything else in one button: a playlist's own menu (the same as a long press on it)…
+                if (pid != null) IconBtn(Ic.more, { m.playlistMenu = pid })
+                // …or the actions of an artist, an album, a genre or a mix.
+                else if (songs.isNotEmpty() || r is Route.Artist) androidx.compose.foundation.layout.Box {
+                    var more by remember(r) { mutableStateOf(false) }
+                    val dj by Td.prefs.djShow.state.collectAsStateWithLifecycle()
+                    IconBtn(Ic.more, { more = true })
+                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        @Composable fun way(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, go: () -> Unit) =
+                            androidx.compose.material3.DropdownMenuItem(text = { Txt(text, Type.t1) }, leadingIcon = { com.musicflow.play.ui.Ico(icon, look.accent, 18.dp) }, onClick = { more = false; go() })
+                        if (songs.isNotEmpty()) way("Add to a playlist", Ic.plus) { m.addTo = songs }
+                        // Album and artist pages: edit the info of all their songs, or fix the album with what is found online.
+                        if (songs.size > 1 && (r is Route.Album || r is Route.Artist)) way("Edit the info of these songs", Ic.edit) { m.editMany = songs }
+                        if (r is Route.Album && songs.isNotEmpty()) way("Fix the album online", Ic.search) { m.fixAlbum = songs }
+                        // The artist online: photo, popular songs, all the albums, similar artists, follow.
+                        if (r is Route.Artist && title.isNotEmpty()) way("See the artist online", Ic.wave) {
+                            m.scope.launch {
+                                val a = com.musicflow.play.online.Deezer.artistByName(title)
+                                if (a != null) m.go(Route.WebArtist(a.id, a.name)) else m.say("“$title” was not found online.")
+                            }
+                        }
+                        if (songs.isNotEmpty() && dj) way("Open in the DJ mode", Ic.dj) { m.openDj(songs.firstOrNull { !com.musicflow.play.online.Remote.isRemote(it.uri) }, 0) }
                     }
-                })
-                if (songs.isNotEmpty() && Td.prefs.djShow.state.collectAsStateWithLifecycle().value) IconBtn(Ic.dj, { m.openDj(songs.firstOrNull { !com.musicflow.play.online.Remote.isRemote(it.uri) }, 0) })
+                }
             }
         }
         if (sortable && !ordering && songs.size > 1) item {

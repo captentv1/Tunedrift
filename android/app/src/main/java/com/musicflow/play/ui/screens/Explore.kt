@@ -275,13 +275,6 @@ fun ExploreScreen(m: AppModel) {
                     items(followed.distinctBy { it.id }, key = { it.id }) { a -> Card(a.name, "Followed", null, { m.go(Route.WebArtist(a.id, a.name)) }, null, round = true, icon = Ic.person, width = 110.dp, url = a.picture) }
                 }
             }
-            // Their new releases, even with the app closed (looked for twice a day).
-            item {
-                val alerts by Td.prefs.releaseAlerts.state.collectAsStateWithLifecycle()
-                val auto by Td.prefs.releaseDownload.state.collectAsStateWithLifecycle()
-                com.musicflow.play.ui.ToggleRow("Tell me about their new releases", "A notification for each new song or album; its songs go in the “New releases” playlist.", alerts, Ic.bolt) { Td.prefs.releaseAlerts.value = it }
-                if (Online.supported) com.musicflow.play.ui.ToggleRow("Download them by itself", "The new songs download the next time you open Tunedrift.", auto, Ic.download) { Td.prefs.releaseDownload.value = it }
-            }
         }
         if (q.isBlank() && fresh.isNotEmpty()) {
             item { Section("New from the artists you follow") }

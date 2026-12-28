@@ -73,12 +73,9 @@ fun ImportScreen(m: AppModel) {
     var filter by remember { mutableStateOf("all") }
 
     var spConnected by remember { mutableStateOf(SpotifyAccount.connected()) }
-    var spLists by remember { mutableStateOf(if (SpotifyAccount.connected()) SpotifyAccount.cached() else null) }
     var radioQ by remember { mutableStateOf("") }
     var radioArtist by remember { mutableStateOf(false) }
     val lists by Td.repo.playlists.collectAsStateWithLifecycle()
-    val syncing by com.musicflow.play.online.Dynamic.syncing.collectAsStateWithLifecycle()
-    var spBusy by remember { mutableStateOf(false) }
     var spError by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf(false) }
     var spWaiting by remember { mutableStateOf(false) }
@@ -137,14 +134,6 @@ fun ImportScreen(m: AppModel) {
         } else open { Importer.preview(input) }
     }
 
-    fun spRead() {
-        spBusy = true; spError = null
-        scope.launch {
-            try { spLists = SpotifyAccount.playlists() } catch (e: Exception) { spError = e.message ?: "Spotify did not answer." }
-            spBusy = false
-        }
-    }
-
     fun pcRead() {
         if (pcLink.isBlank()) return
         pcBusy = true; pcError = null
@@ -182,9 +171,6 @@ fun ImportScreen(m: AppModel) {
         .primaryClip?.getItemAt(0)?.text?.toString().orEmpty() } catch (e: Exception) { "" } }
     val clipLink = remember(clip) { Regex("""https?://\S*(spotify|deezer|youtu|music\.apple|soundcloud)\S*""").find(clip)?.value }
 
-    // The account's playlists show at once (kept from last time) and are read again in the background.
-    androidx.compose.runtime.LaunchedEffect(Unit) { if (spConnected && spLists != null) spRead() }
-
     if (!Online.supported) {
         Column(Modifier.fillMaxSize().padding(contentPadding())) {
             Head("Import", "Not in this version", "Downloads are only in the GitHub version of Tunedrift.")
@@ -193,7 +179,9 @@ fun ImportScreen(m: AppModel) {
     }
 
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding()) {
+    val page = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(preview != null) { if (preview != null) page.animateScrollToItem(1) }
+    LazyColumn(Modifier.fillMaxSize(), state = page, contentPadding = contentPadding()) {
         item {
             Head("Import", "Bring your playlists", "Spotify (playlists, radios, artists), Deezer, YouTube channels and playlists, m3u / csv / txt files")
             Panel {
@@ -229,176 +217,7 @@ fun ImportScreen(m: AppModel) {
             }
         }
 
-        item {
-            Section("Radio")
-            Panel {
-                Txt("About 50 songs like a song or an artist: Spotify's own radio when your account is connected, otherwise Deezer's. Also in the menu (⋮) of every song.",
-                    Type.t2, look.muted, maxLines = 3)
-                Spacer(Modifier.height(10.dp))
-                Field(radioQ, { radioQ = it }, if (radioArtist) "An artist" else "A song (Artist - Title)", icon = Ic.wave,
-                    onDone = { if (radioQ.isNotBlank()) open { radioOf(radioQ, radioArtist) } })
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Chip("Song", !radioArtist, { radioArtist = false })
-                    Chip("Artist", radioArtist, { radioArtist = true })
-                    Spacer(Modifier.weight(1f))
-                    Btn("Make the radio", { open { radioOf(radioQ, radioArtist) } }, icon = Ic.wave, kind = BtnKind.Primary, enabled = !busy && radioQ.isNotBlank())
-                }
-            }
-        }
-
-        // The imported playlists: open, sync with their source, forget.
-        val imported = lists.filter { it.dynamic }
-        if (imported.isNotEmpty()) item {
-            Section("Your imported playlists")
-            Panel {
-                // Sync: all at once now, and how often they follow their source by themselves.
-                val every by Td.prefs.syncEveryHours.state.collectAsStateWithLifecycle()
-                val summary by com.musicflow.play.online.Dynamic.lastSummary.collectAsStateWithLifecycle()
-                var allBusy by remember { mutableStateOf(false) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Btn(if (allBusy) "Syncing…" else "Sync all now", {
-                        if (allBusy) return@Btn
-                        allBusy = true
-                        scope.launch {
-                            val r = try { com.musicflow.play.online.Dynamic.syncAll(force = true) } catch (e: Exception) { e.message ?: "The sync did not work." }
-                            allBusy = false
-                            m.say(r.ifEmpty { "Up to date" })
-                        }
-                    }, icon = Ic.refresh, kind = BtnKind.Primary, enabled = !allBusy)
-                }
-                Spacer(Modifier.height(8.dp))
-                Txt("By themselves:", Type.t2, look.muted)
-                Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((h, label) in listOf(6 to "6 h", 12 to "12 h", 24 to "Day", 0 to "By hand")) Chip(label, every == h, { Td.prefs.syncEveryHours.value = h })
-                }
-                if (summary.isNotEmpty()) Txt("Last: $summary", Type.t2, look.muted, maxLines = 2)
-                Spacer(Modifier.height(6.dp))
-                imported.forEach { p ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { m.go(Route.Playlist(p.id)) }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Art(p.songs.firstOrNull(), 44.dp, icon = Ic.list, url = p.customCover.ifEmpty { p.coverUrl })
-                        Column(Modifier.weight(1f)) {
-                            Txt(p.name, Type.t1)
-                            Txt(listOf(plural(p.entries.size, "song"), "${p.songs.size} on the phone",
-                                if (p.id in syncing) "syncing…" else com.musicflow.play.online.Dynamic.lastError(p.id).let { err -> if (com.musicflow.play.online.Dynamic.sourceGone(p.id)) "source gone, kept" else if (err.isNotEmpty()) "last sync failed" else "" }
-                                    .ifEmpty { com.musicflow.play.online.Dynamic.syncedAt(p.id).let { if (it > 0) "synced " + agoText(it) else "" } })
-                                .filter { it.isNotBlank() }.joinToString(" · "), Type.t2, look.muted)
-                        }
-                        IconBtn(Ic.refresh, {
-                            scope.launch {
-                                try {
-                                    val r = com.musicflow.play.online.Dynamic.sync(p.id)
-                                    m.say("“${p.name}”: ${r.added} new, ${r.removed} removed")
-                                } catch (e: Exception) { m.say(e.message ?: "The sync did not work.") }
-                            }
-                        }, size = 36.dp, plain = true, on = p.id in syncing)
-                        IconBtn(Ic.close, {
-                            m.confirm = com.musicflow.play.ui.Confirm("Forget “${p.name}”?", "The playlist goes; the downloaded songs stay on the phone.", "Forget", true) { Td.repo.deletePlaylist(p.id) { u -> m.sayUndo("“${p.name}” forgotten", u) } }
-                        }, size = 36.dp, plain = true)
-                    }
-                }
-            }
-        }
-
-        item {
-            Section("Your Spotify account")
-            Panel {
-                if (!spConnected) {
-                    Txt("Sign in once to import your own playlists and Liked Songs, private ones included. They also show in Library › Playlists.", Type.t2, look.muted, maxLines = 3)
-                    Spacer(Modifier.height(10.dp))
-                    Btn("Connect Spotify", { spJob?.cancel(); spWaiting = false; login = true }, icon = Ic.person, kind = BtnKind.Primary)
-                    Spacer(Modifier.height(8.dp))
-                    // The other way: Spotify's page in the phone's browser (Chrome), which the app gets the answer from by
-                    // itself. Useful when the page inside the app refuses (Google sign-in, for example).
-                    Btn(if (spWaiting) "Waiting for Spotify…" else "Sign in with Chrome instead", {
-                        spWaiting = true; spError = null
-                        spJob = scope.launch {
-                            val err = try { SpotifyAccount.browserLogin(ctx) } catch (e: Exception) { e.message ?: "Spotify did not answer" }
-                            spWaiting = false
-                            if (err == null) { spConnected = true; SpotifyAccount.signedIn(); m.say("Spotify is connected"); spRead() }
-                            else if (err != "Sign-in cancelled.") spError = err
-                        }
-                    }, icon = Ic.refresh, enabled = !spWaiting)
-                    if (spWaiting) {
-                        Spacer(Modifier.height(8.dp))
-                        Txt("Sign in on Spotify's page in your browser. Tunedrift comes back by itself.", Type.t2, look.muted, maxLines = 3)
-                        Spacer(Modifier.height(6.dp))
-                        Btn("Cancel", { spJob?.cancel(); spWaiting = false }, icon = Ic.close)
-                    }
-                    if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Btn(if (spBusy) "Reading…" else if (spLists == null) "Show my playlists" else "Refresh", { spRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !spBusy)
-                        Btn("Sign out", { SpotifyAccount.logout(); spConnected = false; spLists = null }, icon = Ic.close)
-                    }
-                    if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
-                    spLists?.forEach { l ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { SpotifyAccount.preview(l.id) } }.padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Art(null, 40.dp, url = l.image, icon = if (l.id == "liked") Ic.heart else Ic.list)
-                            Column(Modifier.weight(1f)) {
-                                Txt(l.name, Type.t1)
-                                if (l.count >= 0) Txt(plural(l.count, "song"), Type.t2, look.muted)
-                            }
-                            Ico(Ic.download, look.muted, 18.dp)
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Section("Your YouTube account")
-            Panel {
-                Txt(if (ytConnected) "Connected: your YouTube playlists show in Library › Playlists, and a playlist's send button (in the playlist) can make it a playlist of your YouTube and YouTube Music."
-                    else "Sign in once to send your playlists to YouTube and YouTube Music.", Type.t2, look.muted, maxLines = 3)
-                Spacer(Modifier.height(10.dp))
-                if (!ytConnected) Btn("Connect YouTube", { ytLogin = true }, icon = Ic.person, kind = BtnKind.Primary)
-                else Btn("Sign out", { com.musicflow.play.online.YouTubeAccount.logout(); ytConnected = false }, icon = Ic.close)
-            }
-        }
-
-        item {
-            Section("From your computer")
-            Panel {
-                Txt("On the computer, open Tunedrift › Your phone › Show the QR code, and scan it with this phone's camera (same Wi-Fi). Or paste here the link it shows.", Type.t2, look.muted, maxLines = 4)
-                Spacer(Modifier.height(10.dp))
-                Field(pcLink, { pcLink = it }, "http://192.168.…:5091/?t=…", icon = Ic.storage, onDone = { pcRead() })
-                Spacer(Modifier.height(10.dp))
-                Btn(if (pcBusy) "Connecting…" else "Show its playlists", { pcRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !pcBusy && pcLink.isNotBlank())
-                if (pcError != null) Txt(pcError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
-                // Phone ↔ computer: favorites, stars and playlists on both sides (also each time the app opens).
-                if (Td.prefs.pcLink.value.isNotBlank()) {
-                    val paired by Td.prefs.pcPaired.state.collectAsStateWithLifecycle()
-                    val paused by Td.prefs.pcPaused.state.collectAsStateWithLifecycle()
-                    val withSongs by Td.prefs.pcSongs.state.collectAsStateWithLifecycle()
-                    val status by Td.prefs.pcStatus.state.collectAsStateWithLifecycle()
-                    val synced by Td.prefs.pcSynced.state.collectAsStateWithLifecycle()
-                    Spacer(Modifier.height(8.dp))
-                    Btn(if (pcBusy) "Syncing…" else "Sync now", {
-                        pcBusy = true
-                        scope.launch { try { PcLink.syncAll() } catch (e: Exception) { }; pcBusy = false }
-                    }, icon = Ic.refresh, enabled = !pcBusy)
-                    Txt((if (synced > 0) "Last sync: " + android.text.format.DateUtils.getRelativeTimeSpanString(synced) + ". " else "") + status.ifEmpty {
-                        if (paired) "Playlists, favorites, stars and songs, both ways." else "Favorites, stars and playlists, both ways." },
-                        Type.t2, if (status.startsWith("Error")) look.p.err else look.muted, Modifier.padding(top = 6.dp), maxLines = 4)
-                    if (paired) ToggleRow("Songs too", "The computer's songs are copied here, this phone's songs are sent there. Nothing is deleted.", withSongs) { Td.prefs.pcSongs.value = it }
-                    ToggleRow("By itself", "Every 15 minutes on Wi-Fi (when the battery is not low), and each time the app opens.", !paused) {
-                        Td.prefs.pcPaused.value = !it; com.musicflow.play.online.PcSync.schedule(ctx)
-                    }
-                }
-                pcLists?.forEach { l ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { PcLink.preview(pcLink, l.id) } }.padding(vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Ico(if (l.id == "favorites") Ic.heart else Ic.list, look.accent, 22.dp)
-                        Column(Modifier.weight(1f)) { Txt(l.name, Type.t1); Txt(plural(l.count, "song"), Type.t2, look.muted) }
-                        Ico(Ic.download, look.muted, 18.dp)
-                    }
-                }
-            }
-        }
-
+        // What was just read: right under the box, the page goes up to it by itself.
         preview?.let { p ->
             item {
                 Section("Preview")
@@ -451,6 +270,144 @@ fun ImportScreen(m: AppModel) {
         }
 
         item {
+            Section("Radio")
+            Panel {
+                Txt("About 50 songs like a song or an artist: Spotify's own radio when your account is connected, otherwise Deezer's. Also in the menu (⋮) of every song.",
+                    Type.t2, look.muted, maxLines = 3)
+                Spacer(Modifier.height(10.dp))
+                Field(radioQ, { radioQ = it }, if (radioArtist) "An artist" else "A song (Artist - Title)", icon = Ic.wave,
+                    onDone = { if (radioQ.isNotBlank()) open { radioOf(radioQ, radioArtist) } })
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Chip("Song", !radioArtist, { radioArtist = false })
+                    Chip("Artist", radioArtist, { radioArtist = true })
+                    Spacer(Modifier.weight(1f))
+                    Btn("Make the radio", { open { radioOf(radioQ, radioArtist) } }, icon = Ic.wave, kind = BtnKind.Primary, enabled = !busy && radioQ.isNotBlank())
+                }
+            }
+        }
+
+        // The imported playlists: their sync. To open, sync or delete one of them: the Library (tap, or its ⋮ menu).
+        val imported = lists.filter { it.dynamic }
+        if (imported.isNotEmpty()) item {
+            Section("Sync of your playlists")
+            Panel {
+                // Sync: all at once now, and how often they follow their source by themselves.
+                val every by Td.prefs.syncEveryHours.state.collectAsStateWithLifecycle()
+                val summary by com.musicflow.play.online.Dynamic.lastSummary.collectAsStateWithLifecycle()
+                var allBusy by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Btn(if (allBusy) "Syncing…" else "Sync all now", {
+                        if (allBusy) return@Btn
+                        allBusy = true
+                        scope.launch {
+                            val r = try { com.musicflow.play.online.Dynamic.syncAll(force = true) } catch (e: Exception) { e.message ?: "The sync did not work." }
+                            allBusy = false
+                            m.say(r.ifEmpty { "Up to date" })
+                        }
+                    }, icon = Ic.refresh, kind = BtnKind.Primary, enabled = !allBusy)
+                }
+                Spacer(Modifier.height(8.dp))
+                Txt("By themselves:", Type.t2, look.muted)
+                Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((h, label) in listOf(6 to "6 h", 12 to "12 h", 24 to "Day", 0 to "By hand")) Chip(label, every == h, { Td.prefs.syncEveryHours.value = h })
+                }
+                if (summary.isNotEmpty()) Txt("Last: $summary", Type.t2, look.muted, maxLines = 2)
+                Txt("${plural(imported.size, "playlist")} from Spotify, YouTube or a link. To open, sync or delete one: Library, then its ⋮ menu.", Type.t2, look.muted, Modifier.padding(top = 6.dp), maxLines = 3)
+            }
+        }
+
+        item {
+            Section("Your Spotify account")
+            Panel {
+                if (!spConnected) {
+                    Txt("Sign in once to import your own playlists and Liked Songs, private ones included. They show in Library › Spotify.", Type.t2, look.muted, maxLines = 3)
+                    Spacer(Modifier.height(10.dp))
+                    Btn("Connect Spotify", { spJob?.cancel(); spWaiting = false; login = true }, icon = Ic.person, kind = BtnKind.Primary)
+                    Spacer(Modifier.height(8.dp))
+                    // The other way: Spotify's page in the phone's browser (Chrome), which the app gets the answer from by
+                    // itself. Useful when the page inside the app refuses (Google sign-in, for example).
+                    Btn(if (spWaiting) "Waiting for Spotify…" else "Sign in with Chrome instead", {
+                        spWaiting = true; spError = null
+                        spJob = scope.launch {
+                            val err = try { SpotifyAccount.browserLogin(ctx) } catch (e: Exception) { e.message ?: "Spotify did not answer" }
+                            spWaiting = false
+                            if (err == null) { spConnected = true; SpotifyAccount.signedIn(); m.say("Spotify is connected") }
+                            else if (err != "Sign-in cancelled.") spError = err
+                        }
+                    }, icon = Ic.refresh, enabled = !spWaiting)
+                    if (spWaiting) {
+                        Spacer(Modifier.height(8.dp))
+                        Txt("Sign in on Spotify's page in your browser. Tunedrift comes back by itself.", Type.t2, look.muted, maxLines = 3)
+                        Spacer(Modifier.height(6.dp))
+                        Btn("Cancel", { spJob?.cancel(); spWaiting = false }, icon = Ic.close)
+                    }
+                    if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Btn("See my playlists", { Td.prefs.libraryTab.value = "spotify"; m.tab(Route.Library) }, icon = Ic.list, kind = BtnKind.Primary)
+                        Btn("Sign out", { SpotifyAccount.logout(); spConnected = false }, icon = Ic.close)
+                    }
+                    if (spError != null) Txt(spError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
+                }
+            }
+        }
+
+        item {
+            Section("Your YouTube account")
+            Panel {
+                Txt(if (ytConnected) "Connected: your YouTube playlists show in Library › YouTube, and the ⋮ menu of a playlist can make it a playlist of your YouTube and YouTube Music."
+                    else "Sign in once to send your playlists to YouTube and YouTube Music.", Type.t2, look.muted, maxLines = 3)
+                Spacer(Modifier.height(10.dp))
+                if (!ytConnected) Btn("Connect YouTube", { ytLogin = true }, icon = Ic.person, kind = BtnKind.Primary)
+                else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Btn("See my playlists", { Td.prefs.libraryTab.value = "youtube"; m.tab(Route.Library) }, icon = Ic.list, kind = BtnKind.Primary)
+                    Btn("Sign out", { com.musicflow.play.online.YouTubeAccount.logout(); ytConnected = false }, icon = Ic.close)
+                }
+            }
+        }
+
+        item {
+            Section("From your computer")
+            Panel {
+                Txt("On the computer, open Tunedrift › Your phone › Show the QR code, and scan it with this phone's camera (same Wi-Fi). Or paste here the link it shows.", Type.t2, look.muted, maxLines = 4)
+                Spacer(Modifier.height(10.dp))
+                Field(pcLink, { pcLink = it }, "http://192.168.…:5091/?t=…", icon = Ic.storage, onDone = { pcRead() })
+                Spacer(Modifier.height(10.dp))
+                Btn(if (pcBusy) "Connecting…" else "Show its playlists", { pcRead() }, icon = Ic.list, kind = BtnKind.Primary, enabled = !pcBusy && pcLink.isNotBlank())
+                if (pcError != null) Txt(pcError!!, Type.t2, look.p.err, Modifier.padding(top = 8.dp), maxLines = 3)
+                // Phone ↔ computer: favorites, stars and playlists on both sides (also each time the app opens).
+                if (Td.prefs.pcLink.value.isNotBlank()) {
+                    val paired by Td.prefs.pcPaired.state.collectAsStateWithLifecycle()
+                    val paused by Td.prefs.pcPaused.state.collectAsStateWithLifecycle()
+                    val withSongs by Td.prefs.pcSongs.state.collectAsStateWithLifecycle()
+                    val status by Td.prefs.pcStatus.state.collectAsStateWithLifecycle()
+                    val synced by Td.prefs.pcSynced.state.collectAsStateWithLifecycle()
+                    Spacer(Modifier.height(8.dp))
+                    Btn(if (pcBusy) "Syncing…" else "Sync now", {
+                        pcBusy = true
+                        scope.launch { try { PcLink.syncAll() } catch (e: Exception) { }; pcBusy = false }
+                    }, icon = Ic.refresh, enabled = !pcBusy)
+                    Txt((if (synced > 0) "Last sync: " + android.text.format.DateUtils.getRelativeTimeSpanString(synced) + ". " else "") + status.ifEmpty {
+                        if (paired) "Playlists, favorites, stars and songs, both ways." else "Favorites, stars and playlists, both ways." },
+                        Type.t2, if (status.startsWith("Error")) look.p.err else look.muted, Modifier.padding(top = 6.dp), maxLines = 4)
+                    if (paired) ToggleRow("Songs too", "The computer's songs are copied here, this phone's songs are sent there. Nothing is deleted.", withSongs) { Td.prefs.pcSongs.value = it }
+                    ToggleRow("By itself", "Every 15 minutes on Wi-Fi (when the battery is not low), and each time the app opens.", !paused) {
+                        Td.prefs.pcPaused.value = !it; com.musicflow.play.online.PcSync.schedule(ctx)
+                    }
+                }
+                pcLists?.forEach { l ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy) { open { PcLink.preview(pcLink, l.id) } }.padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Ico(if (l.id == "favorites") Ic.heart else Ic.list, look.accent, 22.dp)
+                        Column(Modifier.weight(1f)) { Txt(l.name, Type.t1); Txt(plural(l.count, "song"), Type.t2, look.muted) }
+                        Ico(Ic.download, look.muted, 18.dp)
+                    }
+                }
+            }
+        }
+
+        item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Section("Downloads", Modifier.weight(1f))
                 val paused by Online.paused.collectAsStateWithLifecycle()
@@ -488,7 +445,7 @@ fun ImportScreen(m: AppModel) {
         onDone = { ok -> ytLogin = false; ytConnected = com.musicflow.play.online.YouTubeAccount.connected(); if (ok) m.say("YouTube is connected") })
     if (login) SpotifyLogin(onDone = { ok ->
         login = false
-        if (ok) { spConnected = true; spRead() }
+        if (ok) spConnected = true
     })
     }
 }
@@ -546,11 +503,6 @@ private suspend fun radioOf(q: String, ofArtist: Boolean): ImportPreview {
     return if (ofArtist) Importer.radio("", t, true)
     else if (" - " in t) Importer.radio(t.substringAfter(" - ").trim(), t.substringBefore(" - ").trim(), false)
     else Importer.radio(t, "", false)
-}
-
-private fun agoText(t: Long): String {
-    val min = ((System.currentTimeMillis() - t) / 60_000).coerceAtLeast(0)
-    return when { min < 1 -> "just now"; min < 60 -> "$min min ago"; min < 48 * 60 -> "${min / 60} h ago"; else -> "${min / 1440} days ago" }
 }
 
 /** A site's own sign-in page over the screen (YouTube / Google, Spotify); closes by itself once [done] says so. */

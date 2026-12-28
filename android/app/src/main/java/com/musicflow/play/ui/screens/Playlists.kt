@@ -47,7 +47,6 @@ import com.musicflow.play.ui.Prompt
 import com.musicflow.play.ui.Route
 import com.musicflow.play.ui.Section
 import com.musicflow.play.ui.SongRow
-import com.musicflow.play.ui.Tile
 import com.musicflow.play.ui.Txt
 import com.musicflow.play.ui.contentPadding
 import com.musicflow.play.ui.fmtTime
@@ -59,9 +58,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun PlaylistsScreen(m: AppModel) {
-    val lists by Td.repo.playlists.collectAsStateWithLifecycle()
+    val every by Td.repo.playlists.collectAsStateWithLifecycle()
+    // The ones of Spotify and YouTube have their own tabs, just above: they are not repeated here.
+    val lists = remember(every) { if (Td.isPlay) every else every.filter { !it.row.source.startsWith("spotify:") && !it.row.source.startsWith("youtube:") } }
     val lib by Td.repo.library.collectAsStateWithLifecycle()
-    val webFavs by Td.repo.webFavorites.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     // Search in the playlists, by their name.
     var find by remember { mutableStateOf("") }
@@ -84,21 +84,15 @@ fun PlaylistsScreen(m: AppModel) {
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                Head("Your music", "Playlists", plural(lists.size, "playlist"))
+                Head("Library", "My playlists", plural(lists.size, "playlist"))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Btn("New playlist", {
                         m.prompt = Prompt("New playlist", "", "Create", "Name") { name -> scope.launch { val id = Td.repo.createPlaylist(name); Td.repo.ready(id); m.go(Route.Playlist(id)) } }
                     }, icon = Ic.plus, kind = BtnKind.Primary, big = true)
                     Btn("Smart", { m.smartEdit = com.musicflow.play.ui.SmartEdit(null, "", com.musicflow.play.data.SmartRules()) }, icon = Ic.star)
-                    if (!Td.isPlay) Btn("Import", { m.tab(Route.Import) }, icon = Ic.download)
                 }
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tile("Favorites", plural(lib.favorites.size + webFavs.size, "song"), Ic.heartFilled, { m.go(Route.Smart("favorites")) }, Modifier.weight(1f), song = lib.favorites.firstOrNull())
-                    Tile("Most played", "Top songs", Ic.chart, { m.go(Route.Smart("top")) }, Modifier.weight(1f), song = lib.mostPlayed.firstOrNull())
-                }
-                // The automatic mixes (as in 1.x): only those with songs.
-                val mixes = remember(lib) { com.musicflow.play.data.Library.MIXES.filter { it.kind != "top" && it.kind != "played" }.map { it to it.songs(lib) }.filter { it.second.isNotEmpty() } }
+                // The automatic mixes: only those with songs. The favorites have their own tab.
+                val mixes = remember(lib) { com.musicflow.play.data.Library.MIXES.filter { it.kind != "played" }.map { it to it.songs(lib) }.filter { it.second.isNotEmpty() } }
                 if (mixes.isNotEmpty()) {
                     Section("Mixes")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -108,8 +102,6 @@ fun PlaylistsScreen(m: AppModel) {
                         }
                     }
                 }
-                // The playlists of the Spotify and YouTube accounts (GitHub version: the Play version has no import).
-                if (!Td.isPlay) AccountPlaylists(m, lists)
                 Section("Your playlists")
                 if (lists.size >= 4) Field(find, { find = it }, "Search in your playlists", Modifier.padding(bottom = 4.dp), icon = Ic.search)
                 if (lists.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
