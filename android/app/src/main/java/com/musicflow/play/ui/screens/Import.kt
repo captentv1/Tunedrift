@@ -385,6 +385,12 @@ fun ImportScreen(m: AppModel) {
                     val synced by Td.prefs.pcSynced.state.collectAsStateWithLifecycle()
                     Spacer(Modifier.height(8.dp))
                     val syncing by PcLink.progress.collectAsStateWithLifecycle()
+                    // The screen stays on while the songs are sent: asleep, the phone cuts its Wi-Fi.
+                    val view = androidx.compose.ui.platform.LocalView.current
+                    androidx.compose.runtime.DisposableEffect(syncing != null) {
+                        view.keepScreenOn = syncing != null
+                        onDispose { view.keepScreenOn = false }
+                    }
                     Btn(if (syncing != null) "Syncing…" else "Sync now", {
                         scope.launch { try { PcLink.syncAll() } catch (e: Exception) { } }
                     }, icon = Ic.refresh, enabled = syncing == null)

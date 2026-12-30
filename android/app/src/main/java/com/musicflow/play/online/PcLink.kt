@@ -93,7 +93,7 @@ object PcLink {
      * favorites, the stars and the playlists. Nothing is deleted on either side. A backup is written before the first one.
      * The result (or the error) is kept for the Import screen.
      */
-    suspend fun syncAll(link: String = com.musicflow.play.Td.prefs.pcLink.value, songs: Boolean = com.musicflow.play.Td.prefs.pcSongs.value && com.musicflow.play.Td.prefs.pcPaired.value, atMost: Int = Int.MAX_VALUE): String =
+    suspend fun syncAll(link: String = com.musicflow.play.Td.prefs.pcLink.value, songs: Boolean = com.musicflow.play.Td.prefs.pcSongs.value && com.musicflow.play.Td.prefs.pcPaired.value, until: Long = Long.MAX_VALUE): String =
         scope.async {
             val p = com.musicflow.play.Td.prefs
             if (link.isBlank()) throw Exception("Scan the QR code of the computer first (Tunedrift on the computer › Your phone).")
@@ -102,7 +102,7 @@ object PcLink {
             try {
                 if (p.pcSynced.value == 0L) try { com.musicflow.play.data.Backup.autoSave(com.musicflow.play.Td.app, 0L) } catch (e: Exception) { }
                 val parts = ArrayList<String>()
-                if (songs) moveSongs(link, atMost).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+                if (songs) moveSongs(link, until).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
                 progress.value = "Playlists, favorites and stars…"
                 val meta = try { sync(link) } catch (e: Exception) { if (parts.isEmpty()) throw e else "" }
                 if (meta.isNotEmpty() && !meta.startsWith("Already")) parts.add(meta.removeSuffix(" synced."))
@@ -116,11 +116,11 @@ object PcLink {
             } finally { progress.value = null; running.unlock() }
         }.await()
 
-    /** At most this many songs sent by the automatic sync in the background, which Android stops after 10 minutes (the
-     *  next one goes on). With the app open, they are all sent. */
-    const val SEND_AT_ONCE = 60
+    /** The automatic sync in the background sends songs for this long (Android stops it after 10 minutes), and the next
+     *  one goes on. With the app open, they are all sent. */
+    const val BACKGROUND_MS = 8 * 60_000L
 
-    private suspend fun moveSongs(link: String, atMost: Int): String {
+    private suspend fun moveSongs(link: String, until: Long): String {
         val pc = parse(link)
         val hello = try { get(pc, "/api/sync/hello") } catch (e: Exception) { null }
         val lib = com.musicflow.play.Td.repo.library.value
@@ -172,7 +172,7 @@ object PcLink {
                 pcIndex.find(s.title, s.artist, (s.durationMs / 1000).toInt()) == null }.distinctBy { key(it.title, it.artist) }
             var failed = 0; var inRow = 0
             for ((n, s) in todo.withIndex()) {
-                if (sent >= atMost) break
+                if (System.currentTimeMillis() > until) break
                 progress.value = "Sending song ${n + 1} of ${todo.size} to the computer…"
                 val f = java.io.File(s.path)
                 val size = if (f.canRead()) f.length() else s.size
@@ -198,13 +198,15 @@ object PcLink {
                 } else {
                     failed++
                     // The computer does not answer any more, refuses, or is full: said, instead of trying all the others.
-                    if (code == 403 || code == 507 || ++inRow >= 3) {
+                    // A few songs that cannot be read or are not taken must not block the ones after them: the computer
+                    // is asked whether it is still there.
+                    val there = code != 0 || ++inRow < 3 || try { get(pc, "/api/sync/hello"); inRow = 0; true } catch (e: Exception) { false }
+                    if (code == 403 || code == 507 || !there) {
                         prefs.pcBoth.value = JSONObject().put("k", org.json.JSONArray(both.toList())).toString()
                         throw Exception("$sent of ${todo.size} songs sent, then " + when (code) {
                             403 -> "the computer refused (new code?). Scan its QR code again."
                             507 -> "the computer had no more space."
-                            0 -> "the computer stopped answering. " + unreachable()
-                            else -> "the computer could not keep them (error $code)."
+                            else -> "the computer stopped answering. " + unreachable()
                         })
                     }
                 }

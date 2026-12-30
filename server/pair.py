@@ -140,6 +140,9 @@ def qr_svg(text: str) -> str:
 
 
 def free_bytes(folder: Path) -> int:
+    folder = Path(folder)
+    while not folder.exists() and folder.parent != folder:  # not made yet: its disk (it was said to be full)
+        folder = folder.parent
     try:
         return shutil.disk_usage(folder).free
     except OSError:

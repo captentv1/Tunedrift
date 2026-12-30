@@ -35,7 +35,7 @@ class PcSync(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, para
         if (Td.prefs.pcLink.value.isBlank() || Td.prefs.pcPaused.value) return Result.success()
         // The library must be read before comparing (the app may not be open).
         kotlinx.coroutines.withTimeoutOrNull(60_000) { Td.repo.library.first { it.songs.isNotEmpty() } } ?: return Result.success()
-        try { PcLink.syncAll(atMost = PcLink.SEND_AT_ONCE) } catch (e: Exception) { }
+        try { PcLink.syncAll(until = System.currentTimeMillis() + PcLink.BACKGROUND_MS) } catch (e: Exception) { }
         return Result.success()
     }
 }

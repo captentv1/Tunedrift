@@ -60,3 +60,7 @@ def test_qr_code_can_be_resized_without_being_cut():
     svg = pair.qr_svg("http://192.168.1.103:5092/?t=" + "x" * 24)
     tag = re.match(r"<svg [^>]*>", svg).group(0)
     assert re.search(r'viewBox="0 0 \d+ \d+"', tag) and " width=" not in tag and " height=" not in tag
+
+
+def test_free_space_of_a_folder_not_made_yet(tmp_path):
+    assert pair.free_bytes(tmp_path / "Music" / "Downloads") > 0

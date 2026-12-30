@@ -5,7 +5,8 @@
 - **Synchronisation réparée** : les morceaux, favoris et playlists envoyés par le téléphone s'affichent tout de suite sur le
   PC. Avant, il fallait fermer et rouvrir Tunedrift pour les voir.
 - **Tous les morceaux d'un coup** : le téléphone s'arrêtait à 60 morceaux par synchronisation. Il les envoie maintenant tous
-  tant que l'application est ouverte, même si tu changes de page. En arrière-plan, il continue par groupes de 60.
+  tant que l'application est ouverte, même si tu changes de page. En arrière-plan, il continue
+  par étapes. Un morceau illisible ne bloque plus les suivants, et l'écran reste allumé pendant l'envoi.
 - **Avancement visible** : « Sending song 12 of 340… » sur le téléphone, et le nombre de morceaux reçus sur le PC.
 - **Messages clairs** : si le Wi-Fi du téléphone est coupé, si le PC ne répond plus ou s'il n'a plus de place, c'est écrit.
 - **Téléphone couché** : la pochette ne cache plus le titre ni les boutons, et ne passe plus sur les paroles.
