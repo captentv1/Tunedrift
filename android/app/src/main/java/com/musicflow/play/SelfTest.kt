@@ -45,7 +45,7 @@ object SelfTest {
      * the address no longer answers, and the time from the tap to the sound is told. Then a real one (told only:
      * YouTube often refuses the test machines).
      */
-    suspend fun stream(player: androidx.media3.common.Player) {
+    suspend fun stream(player: androidx.media3.common.Player, alsoReal: Boolean = true) {
         suspend fun play(t: com.musicflow.play.online.RemoteTrack): Long {
             val t0 = android.os.SystemClock.elapsedRealtime()
             player.setMediaItem(com.musicflow.play.player.Items.of(t.asSong())); player.prepare(); player.play()
@@ -73,6 +73,7 @@ object SelfTest {
         Log.i("TdStream", (if (first >= 0) "OK " else "FAIL ") + "first=${first}ms")
         Log.i("TdStream", (if (again >= 0 && far) "OK " else "FAIL ") + "again=${again}ms seek=$far")
         player.stop()
+        if (!alsoReal) { Log.i("TdStream", "result=end"); return }
         val real = com.musicflow.play.online.RemoteTrack("Around the World", "Daft Punk")
         val a = play(real); player.stop(); delay(500)
         val b = if (a >= 0) play(real) else -1

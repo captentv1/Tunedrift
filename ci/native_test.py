@@ -162,6 +162,34 @@ if not (s2 == 3 and p2 > p1):
     why()
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
 
+# TEMPORARY: the steps that fail now and then, many times, to find out why.
+def command(c):
+    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", c, check=False)
+
+
+for n in range(9):
+    adb("logcat", "-c", check=False)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
+    if n % 3 == 0:
+        command("autotest")
+        for _ in range(30):
+            time.sleep(2)
+            if "result=" in adb("logcat", "-d", "-s", "TdAuto:I", check=False):
+                break
+    command("shuffleall")
+    time.sleep(4)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME", check=False)
+    time.sleep(2)
+    adb("shell", "am", "kill", PACKAGE, check=False)
+    time.sleep(3)
+    a, pa = session()
+    time.sleep(3)
+    b, pb = session()
+    good = b == 3 and pb > pa
+    print("STRESS background", n, a, pa, b, pb, "good" if good else "BAD", flush=True)
+    if not good:
+        why()
+
 # 6. A real song downloads (YouTube Music: outside our control, reported only).
 adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "pause", check=False)
 adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow", check=False)
@@ -258,6 +286,23 @@ print(stream)
 if "FAIL" in stream:
     why()
 check(stream.count("OK ") == 2 and "FAIL" not in stream, "a song of the internet plays, and plays again from the cache")
+
+for n in range(6):
+    adb("logcat", "-c", check=False)
+    if n % 2:
+        command("shuffleall")
+        time.sleep(2)
+    command("streamlocal")
+    out = ""
+    for _ in range(50):
+        time.sleep(3)
+        out = adb("logcat", "-d", "-s", "TdStream:I", check=False)
+        if "result=" in out:
+            break
+    good = out.count("OK ") == 2
+    print("STRESS stream", n, "good" if good else "BAD\n" + out, flush=True)
+    if not good:
+        why()
 
 # The cover swiped in the player: the next song's cover is seen beside it.
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "now", check=False)

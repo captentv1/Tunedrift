@@ -1178,6 +1178,7 @@ class PlaybackService : MediaLibraryService() {
                 android.util.Log.i("TdConvert", "done")
             }
             "streamtest" -> scope.launch { SelfTest.stream(player) }
+            "streamlocal" -> scope.launch { SelfTest.stream(player, alsoReal = false) }
             "sametest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.sameSong() }
             "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
             "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }
