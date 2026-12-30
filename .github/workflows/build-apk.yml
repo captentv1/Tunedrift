@@ -248,6 +248,13 @@ jobs:
           python ci/update_test.py dist\Tunedrift-Setup.exe
 
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshot
+          path: window.png
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
         with:
           name: Tunedrift-Setup
           path: dist/Tunedrift-Setup.exe

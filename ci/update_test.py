@@ -64,6 +64,27 @@ def kept() -> None:
     assert (data / "collections.json").read_text(encoding="utf-8").count("Ma playlist") == 1, "playlists lost"
 
 
+def own_window(since: int) -> None:
+    """The log since `since`: Tunedrift opened in its own window, not in the browser, and its page was loaded there."""
+    end = time.time() + 30
+    while time.time() < end:
+        text = log.read_text(encoding="utf-8", errors="replace")[since:]
+        assert "no window" not in text and "could not start" not in text, text
+        if "window after" in text and "/api/tracks" in text:
+            return
+        time.sleep(0.5)
+    raise SystemExit("Tunedrift's window did not show the player:\n" + text)
+
+
+def log_size() -> int:
+    return len(log.read_text(encoding="utf-8", errors="replace")) if log.exists() else 0
+
+
+def screenshot(name: str) -> None:
+    from PIL import ImageGrab
+    ImageGrab.grab().save(name)
+
+
 def make_ready(name: str) -> None:
     (data / "update").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(setup, data / "update" / name)
@@ -112,10 +133,12 @@ try:
 
     # 2. How fast, and only one window however many clicks.
     for n in (1, 2):
-        t = time.time()
+        t, at = time.time(), log_size()
         subprocess.Popen([str(app)])
         tok = token(60)
         print(f"TIME installed, start {n}: {time.time() - t:.1f} s", flush=True)
+        own_window(at)
+        print(f"TIME installed, start {n}, player shown in the window: {time.time() - t:.1f} s", flush=True)
         if n == 1:
             close()
     time.sleep(2)
@@ -125,13 +148,16 @@ try:
     assert running() == 1, f"{running()} Tunedrift running"
     assert token(5) == tok, "Tunedrift was started again"
     print("one Tunedrift after 4 clicks", flush=True)
+    screenshot("window.png")
 
     # 3. The installed version updates itself.
     shutil.rmtree(data / "update", ignore_errors=True)
     make_ready("Tunedrift-Setup.exe")
     (app.parent / "_internal" / "left-over.txt").write_text("from the old version")
+    at = log_size()
     call("/api/update", tok, {"do": "restart"})
     token(180, tok)
+    own_window(at)
     assert not (app.parent / "_internal" / "left-over.txt").exists(), "the files were not replaced"
     kept()
     print("updated, opened again, files kept", flush=True)

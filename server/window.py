@@ -35,7 +35,7 @@ def check() -> int:
 SPLASH = """<!doctype html><meta charset="utf-8"><title>Tunedrift</title><style>
 html,body{height:100%;margin:0;background:#101014;color:#eee;font:16px "Segoe UI",sans-serif}
 body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
-b{font-size:30px}p{margin:0;color:#9a9aa8;max-width:560px;text-align:center}</style><b>Tunedrift</b><p>%s</p>"""
+b{font-size:30px}p{margin:0;color:#9a9aa8;max-width:560px;text-align:center}</style><b>Tunedrift</b><p>TEXT</p>"""
 
 
 def open_app(boot, data_dir: Path, on_show, started: float) -> bool:
@@ -47,7 +47,7 @@ def open_app(boot, data_dir: Path, on_show, started: float) -> bool:
         import webview
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-        w = webview.create_window("Tunedrift", html=SPLASH % "Opening…", width=1280, height=820, min_size=(900, 600),
+        w = webview.create_window("Tunedrift", html=SPLASH.replace("TEXT", "Opening…"), width=1280, height=820, min_size=(900, 600),
                                   background_color="#101014", text_select=True)
         w.events.shown += lambda: print(f"Tunedrift: window after {time.time() - started:.1f} s")
 
@@ -62,7 +62,7 @@ def open_app(boot, data_dir: Path, on_show, started: float) -> bool:
             except BaseException as e:  # also sys.exit() while loading
                 print(f"Tunedrift: could not start: {e!r}")
                 w.events.loaded.wait(20)
-                w.load_html(SPLASH % ("Tunedrift could not start: " + html.escape(str(e) or type(e).__name__)))
+                w.load_html(SPLASH.replace("TEXT", "Tunedrift could not start: " + html.escape(str(e) or type(e).__name__)))
                 return
             w.events.loaded.wait(20)  # its first page, or the two would cross
             w.load_url(url)
