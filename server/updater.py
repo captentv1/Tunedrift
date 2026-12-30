@@ -1,10 +1,13 @@
-"""Tunedrift on Windows updates itself (Tunedrift.exe, a single file).
+"""Tunedrift on Windows updates itself, with its installer (Tunedrift-Setup.exe).
 
-1. The new Tunedrift.exe of the latest confirmed release is downloaded in the background, into the data folder, and
-   checked with the SHA-256 that GitHub gives for it. The version in use is not touched.
-2. When the window is closed (or with "Restart now"), the downloaded exe is started with --apply-update: it waits for
-   the old one to end, copies itself in its place (same folder, same name: shortcuts keep working), then opens it
-   again if asked. The new version must therefore start to replace the old one: if it can't, the old one stays.
+1. The installer of the latest confirmed release is downloaded in the background, into the data folder, and checked
+   with the SHA-256 that GitHub gives for it. The version in use is not touched.
+2. When the window is closed (or with "Restart now"), the installer runs without asking anything: it puts the new
+   version in place of the old one, in the same folder, and opens it again if asked.
+
+Up to 3.9.3, Tunedrift was a single file that replaced itself: it downloads "Tunedrift.exe" of the release and starts
+it with --apply-update. The release therefore also has the installer under that name, and the installer knows this
+option (installer/tunedrift.iss): the old versions move to the installed one by themselves.
 
 The library, playlists and settings are in the data folder and are never touched. The page never gives an address:
 the file only comes from the releases of Tunedrift on GitHub.
@@ -28,7 +31,7 @@ import paths
 
 LATEST = "https://api.github.com/repos/captentv1/Tunedrift/releases/latest"
 FILES = "https://github.com/captentv1/"
-ASSET = "Tunedrift.exe"
+ASSET = "Tunedrift-Setup.exe"
 
 # state: idle, checking, downloading, ready, error
 STATE = {"state": "idle", "version": "", "percent": 0, "notes": "", "error": ""}
@@ -73,7 +76,7 @@ def _open(url: str, timeout: int):
 
 
 def latest() -> dict | None:
-    """The latest confirmed release: its version, notes and Tunedrift.exe. None when it has no exe for Windows."""
+    """The latest confirmed release: its version, notes and installer. None when it has none for Windows."""
     with _open(LATEST, 20) as r:
         d = json.load(r)
     version = str(d.get("tag_name") or "").lstrip("v")
@@ -182,44 +185,17 @@ def on_exit(current: str) -> None:
         if _sha256(_exe()) != json.loads(_info().read_text(encoding="utf-8"))["sha256"]:
             _info().unlink(missing_ok=True)
             return
-        _start(_exe(), ["--apply-update", sys.executable] + (["--reopen"] if _restart else []))
+        # "Restart now" shows the progress; when Tunedrift is just closed, nothing is shown.
+        _start(_exe(), ["/SILENT" if _restart else "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE",
+                        f"/DIR={Path(sys.executable).parent}"] + (["/REOPEN"] if _restart else []))
     except Exception as e:
         print(f"update: {e!r}")
 
 
 def _start(exe: Path, args: list) -> None:
-    # A new app of its own, not a part of this one: it unpacks itself again and outlives us.
+    # A new app of its own, not a part of this one: it outlives us.
     env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
     subprocess.Popen([str(exe), *args], env=env, cwd=str(Path(exe).parent), close_fds=True)
-
-
-def apply(target: str, reopen: bool, wait: float = 90) -> int:
-    """Run by the downloaded exe: takes the place of the old one as soon as it is closed. 0 when done."""
-    dest, tmp = Path(target), Path(target + ".new")
-    code, end = 1, time.monotonic() + wait
-    try:
-        if dest.is_file():
-            shutil.copyfile(sys.executable, tmp)
-            while True:
-                try:
-                    os.replace(tmp, dest)  # whole file at once: never a half-written Tunedrift.exe
-                    code = 0
-                    break
-                except OSError as e:  # still open
-                    if time.monotonic() > end:
-                        print(f"update: could not replace {dest.name}: {e!r}")
-                        break
-                    time.sleep(0.5)
-    except OSError as e:
-        print(f"update: {e!r}")
-    finally:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-    if reopen and dest.is_file():
-        _start(dest, [])
-    return code
 
 
 def clean(current: str) -> None:

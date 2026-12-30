@@ -18,15 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths
 
-# The Windows app has no console window (3.0): what would be printed goes to a log file instead of failing.
-if sys.stdout is None or sys.stderr is None:
-    try:
-        _log = open(paths.data_dir() / "tunedrift.log", "a", encoding="utf-8", buffering=1)
-    except OSError:
-        _log = open(os.devnull, "w")
-    sys.stdout = sys.stdout or _log
-    sys.stderr = sys.stderr or _log
-
+paths.log_to_file()
 paths.use_core()
 
 from flask import Flask, jsonify, redirect, request, send_file
@@ -45,7 +37,7 @@ from library_index import LibraryIndex, cover_bytes, file_lyrics, plain_from_syn
 
 PORT = 5091
 RELEASES = "https://github.com/captentv1/tunedrift/releases"
-VERSION = "3.9.3.0"
+VERSION = "3.9.4.0"
 DATA_DIR = paths.data_dir()
 DEFAULT_FOLDERS = [f for f in os.environ.get("MFP_DEFAULT_FOLDERS", "").split(os.pathsep) if f] or [str(Path.home() / "Music")]
 BROWSE_ROOTS = [f for f in os.environ.get("MFP_BROWSE_ROOTS", "").split(os.pathsep) if f]
@@ -223,7 +215,7 @@ def api_latest_version():
     if not re.fullmatch(r"v?\d+(\.\d+)*", tag):
         return jsonify({"error": "No release found."}), 502
     return jsonify({"tag_name": tag, "body": "", "assets": [
-        {"name": n, "url": f"{releases}/download/{tag}/{n}"} for n in ("Tunedrift.apk", "Tunedrift.exe", "MusicFlowPlay.apk", "MusicFlowPlay.exe")]})
+        {"name": n, "url": f"{releases}/download/{tag}/{n}"} for n in ("Tunedrift.apk", "Tunedrift-Setup.exe", "Tunedrift.exe", "MusicFlowPlay.apk", "MusicFlowPlay.exe")]})
 
 
 @app.route("/api/update", methods=["GET", "POST"])
@@ -988,13 +980,13 @@ def _lan_address() -> str:
         return socket.gethostbyname(socket.gethostname())
 
 
-def start_musicflow(dest: str = "", config_path: str = "") -> None:
+def start_musicflow(dest: str = "", config_path: str = "", delay: float = 0) -> None:
     """Loads MusicFlow's code (search and download) in the background, then starts the download queue: what was
     not finished last time goes on."""
-    mf_bridge.start(dest, config_path)
+    mf_bridge.start(dest, config_path, delay)
 
     def later():
-        if mf_bridge.wait(120):
+        if mf_bridge.wait(120, hurry=False):
             d = mf_bridge.default_dest()
             if d and not (settings.data.get("dl") or {}).get("root"):
                 use_folder(d)
@@ -1018,6 +1010,32 @@ def _inside(path: Path, folder: Path) -> bool:
         return False
 
 
+def open_server() -> str:
+    """For launch.py: starts the player behind its window. The address of the page."""
+    url = f"http://127.0.0.1:{PORT}"
+    with socket.socket() as s:
+        if s.connect_ex(("127.0.0.1", PORT)) == 0:
+            return url  # already running (from source, or an older Tunedrift): one more window on it
+    from werkzeug.serving import make_server
+    server = make_server("127.0.0.1", PORT, app, threaded=True)
+    server.socket.set_inheritable(False)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # The page first; MusicFlow (yt-dlp, selenium…) loads a little later, or as soon as something asks for it.
+    start_musicflow(delay=5)
+    _scan_async()
+    PAIRING.start_if_on()
+    updater.clean(VERSION)
+    print(f"Tunedrift {VERSION} on {url}")
+    return url
+
+
+def quit_app() -> None:
+    """The window is closed: Tunedrift ends, and leaves nothing running behind it."""
+    mf_bridge.stop()
+    updater.on_exit(VERSION)
+    os._exit(0)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Tunedrift")
     parser.add_argument("--lan", action="store_true", help="let phones on the same Wi-Fi open the player")
@@ -1025,11 +1043,7 @@ def main(argv=None):
     parser.add_argument("--browser", action="store_true", help="open the player in the browser instead of its own window")
     parser.add_argument("--no-musicflow", action="store_true", help="don't start MusicFlow (search and download)")
     parser.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--apply-update", metavar="EXE", help=argparse.SUPPRESS)
-    parser.add_argument("--reopen", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if args.apply_update:
-        sys.exit(updater.apply(args.apply_update, args.reopen))
     if args.check_window:
         sys.exit(window.check())
     url = f"http://127.0.0.1:{PORT}"
@@ -1065,8 +1079,7 @@ def main(argv=None):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         if window.open_window(url, paths.data_dir()):
             server.shutdown()
-            updater.on_exit(VERSION)
-            os._exit(0)
+            quit_app()
         import webbrowser
         webbrowser.open(url)
         while True:

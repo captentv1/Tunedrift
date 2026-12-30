@@ -18,9 +18,9 @@ def up(tmp_path, monkeypatch):
     return updater
 
 
-def _github(up, monkeypatch, digest=None, url="https://github.com/captentv1/Tunedrift/releases/download/v9.0.0.0/Tunedrift.exe"):
+def _github(up, monkeypatch, digest=None, url="https://github.com/captentv1/Tunedrift/releases/download/v9.0.0.0/Tunedrift-Setup.exe"):
     rel = {"tag_name": "v9.0.0.0", "body": "- New\n\n---\nAndroid: …", "assets": [
-        {"name": "Tunedrift.exe", "browser_download_url": url, "size": len(NEW),
+        {"name": "Tunedrift-Setup.exe", "browser_download_url": url, "size": len(NEW),
          "digest": digest or "sha256:" + hashlib.sha256(NEW).hexdigest()}]}
     monkeypatch.setattr(up, "_open", lambda u, t: io.BytesIO(json.dumps(rel).encode() if u == up.LATEST else NEW))
 
@@ -47,25 +47,16 @@ def test_refuses_a_file_it_cannot_trust(up, monkeypatch, bad):
     assert up.STATE["state"] == "error" and not up.ready("3.6.4.0") and not up._exe().exists()
 
 
-def test_takes_the_place_of_the_old_exe(up, monkeypatch, tmp_path):
-    new, old = tmp_path / "new.exe", tmp_path / "Tunedrift.exe"
-    new.write_bytes(NEW)
-    old.write_bytes(b"old")
-    monkeypatch.setattr(sys, "executable", str(new))
+def test_installs_when_closed_only_a_checked_file(up, monkeypatch):
+    _github(up, monkeypatch)
+    up._run("3.6.4.0")
+    monkeypatch.setattr(up, "usable", lambda: True)
     started = []
     monkeypatch.setattr(up, "_start", lambda exe, args: started.append((exe, args)))
-    assert up.apply(str(old), True) == 0
-    assert old.read_bytes() == NEW and started == [(old, [])] and not (tmp_path / "Tunedrift.exe.new").exists()
-
-
-def test_keeps_the_old_exe_when_it_cannot_be_replaced(up, monkeypatch, tmp_path):
-    new, old = tmp_path / "new.exe", tmp_path / "Tunedrift.exe"
-    new.write_bytes(NEW)
-    old.write_bytes(b"old")
-    monkeypatch.setattr(sys, "executable", str(new))
-
-    def locked(a, b):
-        raise PermissionError("in use")
-    monkeypatch.setattr(up.os, "replace", locked)
-    assert up.apply(str(old), False, wait=0.1) == 1
-    assert old.read_bytes() == b"old" and not (tmp_path / "Tunedrift.exe.new").exists()
+    up.on_exit("9.0.0.0")
+    assert not started  # nothing newer
+    up.on_exit("3.6.4.0")
+    assert started[0][0] == up._exe() and "/VERYSILENT" in started[0][1] and "/REOPEN" not in started[0][1]
+    up._exe().write_bytes(b"x" * len(NEW))  # changed since it was checked
+    up.on_exit("3.6.4.0")
+    assert len(started) == 1 and not up.ready("3.6.4.0")

@@ -22,6 +22,18 @@ def data_dir() -> Path:
     return d
 
 
+def log_to_file() -> None:
+    """The Windows app has no console window (3.0): what would be printed goes to a log file instead of failing."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        log = open(data_dir() / "tunedrift.log", "a", encoding="utf-8", buffering=1)
+    except OSError:
+        log = open(os.devnull, "w")
+    sys.stdout = sys.stdout or log
+    sys.stderr = sys.stderr or log
+
+
 def use_core() -> None:
     if (CORE_DIR / "library.py").is_file():
         if str(CORE_DIR) not in sys.path:

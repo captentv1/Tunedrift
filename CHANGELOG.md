@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.9.4.0 — 2026-12 (Windows)
+
+- **Ouverture beaucoup plus rapide sur PC** : avant, Tunedrift se décompressait en entier à chaque lancement. Maintenant il
+  est installé une fois pour toutes. La fenêtre s'affiche tout de suite, le reste se charge derrière.
+- **Un vrai installeur** : Tunedrift-Setup.exe, avec une icône sur le bureau et dans le menu Démarrer. Pas besoin d'être
+  administrateur. Pour l'enlever : Paramètres de Windows › Applications (ta musique, tes playlists et tes réglages restent).
+- **Une seule fenêtre** : cliquer plusieurs fois sur l'icône ramène la fenêtre déjà ouverte, au lieu d'en ouvrir d'autres.
+- **Moins de travail pour le PC** : Tunedrift n'ouvre plus un navigateur Edge caché à chaque démarrage, et n'en laisse plus
+  tourner après la fermeture.
+- **Petits PC** (4 cœurs ou moins, ou 4 Go de mémoire ou moins) : les effets de flou sont coupés par défaut. Pour les
+  remettre : Settings, décoche **Battery saver**.
+- La version d'avant passe toute seule à la version installée. L'ancien fichier Tunedrift.exe est remplacé par un raccourci
+  du même nom, au même endroit.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+  Rien ne change sur Android.
+
 ## 3.9.3.0 — 2026-12 (Android Auto)
 
 - **iRadio dans la voiture** : un onglet à part, avec tes radios, les plus écoutées de ton pays et du monde, les styles et

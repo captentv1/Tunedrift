@@ -1,6 +1,6 @@
-# Builds the Android app (APK) and the Windows app (exe). On main, both are published as a GitHub release
+# Builds the Android app (APK) and the Windows app (installer). On main, both are published as a GitHub release
 # (tag = VERSION in server/mfp_server.py), so the latest ones are always at
-# https://github.com/<owner>/<repo>/releases/latest/download/Tunedrift.apk (and Tunedrift.exe)
+# https://github.com/<owner>/<repo>/releases/latest/download/Tunedrift.apk (and Tunedrift-Setup.exe)
 name: Build APK
 
 on:
@@ -186,31 +186,35 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Build MusicFlowPlay.exe (MusicFlow's search and download inside)
+      - name: Build Tunedrift for Windows (MusicFlow's search and download inside)
         run: |
-          python -m pip install -q -r requirements.txt -r musicflow/desktop/requirements.txt truststore certifi pyinstaller pywebview
-          # MusicFlow's code (desktop/app.py, core/, yt-dlp, ffmpeg) is in the exe: nothing to install, no second page.
+          python -m pip install -q -r requirements.txt -r musicflow/desktop/requirements.txt truststore certifi pyinstaller pywebview Pillow
+          mkdir build -Force | Out-Null
+          python -c "from PIL import Image; Image.open('docs/icon.png').convert('RGBA').save('build/tunedrift.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          # MusicFlow's code (desktop/app.py, core/, yt-dlp, ffmpeg) is inside: nothing else to install, no second page.
           $std = python ci/stdlib_args.py
+          # --onedir (3.9.4): a single file (--onefile) unpacked everything again, and had it scanned by the antivirus,
+          # at every start: minutes on a busy computer. The installer puts the folder in place once.
           # 3.0: its own window (pywebview + WebView2), no console window.
-          python -m PyInstaller --noconfirm --onefile --windowed --name MusicFlowPlay --icon NONE --distpath dist --workpath build --specpath build `
-            --collect-all webview --collect-all clr_loader --collect-all pythonnet --hidden-import clr --hidden-import window `
+          python -m PyInstaller --noconfirm --onedir --windowed --name Tunedrift --icon "$PWD\build\tunedrift.ico" --distpath dist --workpath build --specpath build `
+            --collect-all webview --collect-all clr_loader --collect-all pythonnet --hidden-import clr --hidden-import window --hidden-import mfp_server `
             --paths server --paths musicflow/core --paths musicflow/desktop --add-data "$PWD\web\*;web" --add-data "$PWD\CHANGELOG.md;web" `
             --collect-submodules mutagen --collect-submodules flask --collect-submodules werkzeug --collect-submodules certifi `
             --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all imageio_ffmpeg --collect-submodules selenium `
             --hidden-import truststore --hidden-import library --hidden-import app --hidden-import spotify_scan `
-            --hidden-import downloads --hidden-import pair --hidden-import segno --hidden-import importer --hidden-import mf_bridge --hidden-import updater @std server/mfp_server.py
+            --hidden-import downloads --hidden-import pair --hidden-import segno --hidden-import importer --hidden-import mf_bridge --hidden-import updater @std server/launch.py
 
       - name: The exe can open its own window (pywebview and WebView2 load)
         shell: pwsh
         run: |
-          $p = Start-Process dist\MusicFlowPlay.exe -ArgumentList "--check-window" -PassThru -Wait
+          $p = Start-Process dist\Tunedrift\Tunedrift.exe -ArgumentList "--check-window" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "the window part of the exe does not load (exit $($p.ExitCode))" }
 
       - name: Start the exe and load the page
         shell: pwsh
         run: |
           $env:MFP_DATA_DIR = "$PWD\exe-data"
-          $p = Start-Process dist\MusicFlowPlay.exe -ArgumentList "--no-browser" -PassThru
+          $p = Start-Process dist\Tunedrift\Tunedrift.exe -ArgumentList "--no-browser" -PassThru
           $ok = $false; $tok = ""
           for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
             Start-Sleep 2
@@ -227,17 +231,26 @@ jobs:
           if (-not $ok) { throw "the exe did not serve the player page" }
           if ($mf -ne "ready") { throw "MusicFlow's search and download did not load in the exe ($mf)" }
 
-      # The real path of an update: an older Tunedrift.exe is running with a new version ready; the new one waits for
-      # it to close, takes its place, opens again, and the data folder keeps its files.
-      - name: The exe replaces an older one and opens again
+      - name: Build the installer
         shell: pwsh
         run: |
-          python ci/update_test.py dist\MusicFlowPlay.exe
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $v = (Select-String -Path server\mfp_server.py -Pattern '^VERSION = "(.*)"').Matches[0].Groups[1].Value
+          & $iscc /Qp "/DVersion=$v" installer\tunedrift.iss
+          if ($LASTEXITCODE -ne 0) { throw "the installer was not built" }
+          Get-Item dist\Tunedrift-Setup.exe | Select-Object Name, Length
+
+      # The real path of a user: 3.9.3 moves to the installed version, one window only, update, removal; files kept.
+      - name: Install over the old version, update, remove
+        shell: pwsh
+        run: |
+          python ci/update_test.py dist\Tunedrift-Setup.exe
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MusicFlowPlay-exe
-          path: dist/MusicFlowPlay.exe
+          name: Tunedrift-Setup
+          path: dist/Tunedrift-Setup.exe
 
   release:
     # The APK is published as soon as it builds (Dorra: no waiting on tests); the emulator check still reports.
@@ -253,7 +266,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: MusicFlowPlay-exe
+          name: Tunedrift-Setup
 
       - uses: actions/download-artifact@v4
         with:
@@ -273,14 +286,15 @@ jobs:
           cp MusicFlowPlay.apk Tunedrift.apk
           FILES="Tunedrift.apk Tunedrift-play.aab"
           # x.y.z.0 is a full release; x.y.z.N (N > 0) is a test build.
-          if [ "$(echo "${TAG#v}" | tr -cd . | wc -c)" -lt 3 ] || [ "${TAG##*.}" = "0" ]; then cp MusicFlowPlay.exe Tunedrift.exe; FILES="$FILES Tunedrift.exe"; fi
+          if [ "$(echo "${TAG#v}" | tr -cd . | wc -c)" -lt 3 ] || [ "${TAG##*.}" = "0" ]; then cp Tunedrift-Setup.exe Tunedrift.exe; FILES="$FILES Tunedrift-Setup.exe Tunedrift.exe"; fi
+          # Tunedrift.exe is the same installer: Tunedrift 3.9.1 to 3.9.3 look for that name to update themselves.
           # Every new version is first a test version (pre-release): only phones in beta test (7 taps on the version
           # in Settings → About) update to it. It goes to everyone when it is confirmed (Actions › Confirm a test
           # version, or the "Confirm" button of the beta test in the app).
           PRE="--prerelease"
           # The notes: what is new in this version (its part of CHANGELOG.md), then how to install.
           awk -v v="${TAG#v}" '/^## /{on = index($0, "## " v " ") == 1; next} on' src/CHANGELOG.md > notes.md
-          printf '\n---\nAndroid: download Tunedrift.apk below, open it and allow installing from this source. Windows: download Tunedrift.exe and double-click it (if Windows warns: More info, Run anyway).\n' >> notes.md
+          printf '\n---\nAndroid: download Tunedrift.apk below, open it and allow installing from this source. Windows: download Tunedrift-Setup.exe and double-click it (if Windows warns: More info, Run anyway).\n' >> notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY"
             # Made a draft by "Hide old releases" (it used to hide pre-releases too): public again.
