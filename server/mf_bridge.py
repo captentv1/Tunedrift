@@ -17,6 +17,7 @@ from paths import ROOT, data_dir
 STATE = {"state": "off", "error": ""}  # off, starting, ready, error
 _MF = {"module": None, "dest": ""}
 _LOCK = threading.Lock()
+_WANTED = threading.Event()  # something needs MusicFlow now: no more waiting before loading it
 _ALLOWED = ("search", "resolve-link", "resolve-track", "candidates", "artist/search", "artist/albums", "discover/",
             "artist/", "track-covers", "covers-by-name", "connection", "spotify-radio")
 
@@ -45,16 +46,19 @@ def _paths() -> None:
             sys.path.insert(0, str(d))
 
 
-def start(dest: str = "", config_path: str = "") -> None:
-    """Loads MusicFlow in the background (it takes a few seconds on a phone); the page waits for `ready`."""
+def start(dest: str = "", config_path: str = "", delay: float = 0) -> None:
+    """Loads MusicFlow in the background (it takes a few seconds on a phone); the page waits for `ready`.
+    `delay`: seconds left to the page to open first (less if something asks for MusicFlow before)."""
     with _LOCK:
         if STATE["state"] in ("starting", "ready"):
             return
         STATE.update(state="starting", error="")
-    threading.Thread(target=_load, args=(dest, config_path), daemon=True).start()
+    threading.Thread(target=_load, args=(dest, config_path, delay), daemon=True).start()
 
 
-def _load(dest: str, config_path: str) -> None:
+def _load(dest: str, config_path: str, delay: float = 0) -> None:
+    if delay:
+        _WANTED.wait(delay)
     try:
         if _android():
             import mobile_app as mf  # MusicFlow's Android server code (packed in the app)
@@ -65,9 +69,8 @@ def _load(dest: str, config_path: str) -> None:
             import app as mf  # MusicFlow's PC server code (desktop/app.py)
         _MF["module"] = mf
         _MF["dest"] = str(getattr(mf, "DEFAULT_DEST", "") or dest or "")
-        prewarm = getattr(mf, "_prewarm_search", None)
-        if prewarm:
-            threading.Thread(target=prewarm, daemon=True).start()
+        # Not MusicFlow's _prewarm_search(): it opened a hidden Edge at each start (slow, and left running after
+        # closing) for a search that is only used when Deezer finds nothing; that search opens it when needed.
         STATE.update(state="ready", error="")
     except Exception as exc:  # missing packages (source without MusicFlow's requirements)
         STATE.update(state="error", error=f"{type(exc).__name__}: {exc}")
@@ -78,8 +81,18 @@ def ready() -> bool:
     return STATE["state"] == "ready"
 
 
-def wait(seconds: float = 60) -> bool:
-    import time
+def stop() -> None:
+    """Closes the hidden Edge that some searches open: it stayed open after Tunedrift was closed."""
+    scan = sys.modules.get("spotify_scan")
+    if scan is not None and getattr(scan, "_search_driver", None) is not None:
+        t = threading.Thread(target=scan.close_search, daemon=True)
+        t.start()
+        t.join(8)
+
+
+def wait(seconds: float = 60, hurry: bool = True) -> bool:
+    if hurry:
+        _WANTED.set()
     end = time.time() + seconds
     while STATE["state"] == "starting" and time.time() < end:
         time.sleep(0.2)

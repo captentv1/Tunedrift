@@ -560,7 +560,8 @@ if (window.MFPNative) document.documentElement.classList.add('native');
 // Applied before the page is drawn, so it never flashes the default theme.
 try { const n = +(localStorage.getItem('mfp.boots') || 0); if (n >= 2) { localStorage.setItem('mfp.theme', 'glass'); localStorage.setItem('mfp.lite', '1'); localStorage.removeItem('mfp.textsize'); localStorage.setItem('mfp.safe', '1'); localStorage.setItem('mfp.boots', '0'); } else localStorage.setItem('mfp.boots', String(n + 1)); } catch (e) {}
 try { const th = localStorage.getItem('mfp.theme') ?? 'glass'; const real = th === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'glass-light' : 'glass') : th; if (real) document.documentElement.setAttribute('data-theme', real); const z = localStorage.getItem('mfp.textsize'); if (z) document.documentElement.style.zoom = z; } catch (e) {}
-try { if ((localStorage.getItem('mfp.lite') ?? (window.MFPNative ? '1' : '0')) === '1') document.documentElement.classList.add('lite'); } catch (e) {}
+// No blur nor moving effects by default on a phone and on a small computer (few cores or little memory): they made it slow.
+try { const small = window.MFPNative || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4; if ((localStorage.getItem('mfp.lite') ?? (small ? '1' : '0')) === '1') document.documentElement.classList.add('lite'); } catch (e) {}
 </script>
 </head>
 <body>
@@ -2963,7 +2964,7 @@ const Upd = {
         try { localStorage.setItem("mfp.updCache", JSON.stringify({t: Date.now(), d})); } catch {}
       }
       const v = String(d.tag_name || "").replace(/^v/, ""), cur = Upd.version || "";
-      const ext = NATIVE ? ".apk" : ".exe", file = (d.assets || []).find(a => a.name === "Tunedrift" + ext) || (d.assets || []).find(a => a.name === "MusicFlowPlay" + ext);
+      const ext = NATIVE ? ".apk" : ".exe", file = (!NATIVE && (d.assets || []).find(a => a.name === "Tunedrift-Setup.exe")) || (d.assets || []).find(a => a.name === "Tunedrift" + ext) || (d.assets || []).find(a => a.name === "MusicFlowPlay" + ext);
       if (!v || !file || !cur || !this.newer(v, cur)) { this.info = null; this.button("Check for updates"); this.state(`Up to date (${cur})`); return; }
       this.info = {v, url: file.url, notes: String(d.body || "").slice(0, 800)};
       this.button(`Update to ${v}`); this.state(`Version ${v} is available (you have ${cur}).`);
@@ -3020,7 +3021,7 @@ const Upd = {
       this.state("Downloading the update…"); toast(`Downloading Tunedrift ${this.info.v}…`);
       try { NATIVE.installUpdate(this.info.url); } catch (e) { this.state(`Update failed: ${e.message || e}`); toast(`Update failed: ${e.message || e}`); }
     }
-    else { window.open(this.info.url, "_blank"); this.state("The new Tunedrift.exe is downloading: close this one, then open the new one."); }
+    else { window.open(this.info.url, "_blank"); this.state("The installer is downloading: close Tunedrift, then open it."); }
   },
 };
 window.MFP_updateProgress = p => (p === 100 || p === -2) && !$("#u-state") ? toast(p === 100 ? "Opening the installer…" : "Allow Tunedrift to install apps") : Upd.state(p === -2 ? "Allow Tunedrift to install apps, then come back: the installation continues."
