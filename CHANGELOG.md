@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.9.5.0 — 2026-12 (Windows)
+
+- **QR code réparé** : sur la page **Your phone** du PC, le QR code était coupé à droite et en bas, donc aucun téléphone ne
+  pouvait le lire. Il s'affiche maintenant en entier, et un peu plus grand.
+- **Clé moins visible** : le lien secret n'est plus écrit à côté du code. Si l'appareil photo ne lit pas le code, il est dans
+  « The camera can't read it? ».
+- **Page plus claire** : l'écoute des morceaux du téléphone sans synchroniser est dans une partie à ouvrir, pour ne plus la
+  confondre avec la synchronisation. Un conseil dit quoi faire si le téléphone ne trouve pas le PC.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+  Rien ne change sur Android.
+
 ## 3.9.4.0 — 2026-12 (Windows)
 
 - **Ouverture beaucoup plus rapide sur PC** : avant, Tunedrift se décompressait en entier à chaque lancement. Maintenant il

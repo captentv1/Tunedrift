@@ -1,12 +1,13 @@
 """On Windows, the real path of a user, with their files kept at every step:
 
-1. Tunedrift 3.9.3 (the published single file) runs from a folder with a space and an accent; the new version is ready
-   and it is told to restart: the installer takes over, the old file becomes a shortcut, Tunedrift opens again.
+1. A single-file Tunedrift.exe (up to 3.9.3) in a folder with a space and an accent, still closing, starts the new
+   version as 3.9.3 does (--apply-update): the installer takes over, the old file becomes a shortcut, Tunedrift opens.
+   The old file is a stand-in: the published ones are hidden after each release. The real 3.9.3 was tested with 3.9.4.
 2. Three clicks in a row open a single Tunedrift.
 3. The installed version updates itself with the installer and opens again.
 4. Removing Tunedrift keeps the user's files.
 
-It also prints how long each version takes to open.
+It also prints how long Tunedrift takes to open.
 """
 import hashlib
 import json
@@ -21,7 +22,6 @@ import urllib.request
 from pathlib import Path
 
 URL = "http://127.0.0.1:5091"
-OLD = "https://github.com/captentv1/Tunedrift/releases/download/v3.9.3.0/Tunedrift.exe"
 
 
 def sha(p: Path) -> str:
@@ -99,7 +99,7 @@ data = tmp / "data"
 data.mkdir()
 old = tmp / "Mes téléchargements" / "Tunedrift.exe"
 old.parent.mkdir()
-urllib.request.urlretrieve(OLD, old)
+shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE", old)
 (data / "settings.json").write_text(json.dumps({"folders": [str(tmp)], "lan_token": "", "mine": "kept"}), encoding="utf-8")
 (data / "collections.json").write_text(json.dumps({"favorites": [], "playlists": [
     {"id": "p1", "name": "Ma playlist", "tracks": []}]}), encoding="utf-8")
@@ -107,19 +107,12 @@ os.environ["MFP_DATA_DIR"] = str(data)
 log = data / "tunedrift.log"
 close()
 try:
-    # 1. From the single file to the installed version. (Its first start also has the antivirus: timed twice.)
-    for n in (1, 2):
-        t = time.time()
-        subprocess.Popen([str(old)])
-        first = token(120)
-        print(f"TIME single file 3.9.3, start {n}: {time.time() - t:.1f} s", flush=True)
-        if n == 1:
-            close()
+    # 1. From the single file to the installed version, with what 3.9.3 runs when it closes ("Restart now").
+    subprocess.Popen([str(old), "-n", "12", "127.0.0.1"], stdout=subprocess.DEVNULL)  # in use: can't be replaced yet
     make_ready("Tunedrift.exe")
-    state = json.loads(call("/api/update", first))
-    assert state["usable"] and state["ready"] == "999.0.0.0", state
-    call("/api/update", first, {"do": "restart"})
-    token(180, first)
+    new = data / "update" / "Tunedrift.exe"
+    subprocess.Popen([str(new), "--apply-update", str(old), "--reopen"], cwd=str(new.parent))
+    token(180)
     assert app.is_file(), "not installed"
     link = old.with_suffix(".lnk")
     for _ in range(60):
