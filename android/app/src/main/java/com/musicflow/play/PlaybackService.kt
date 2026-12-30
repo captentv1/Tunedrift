@@ -349,7 +349,8 @@ class PlaybackService : MediaLibraryService() {
                 failing = fresh; stage = 0
             } catch (e: Exception) {
                 lastProblem.value = "$title: ${e.message ?: "can't be played now"}"
-                player.pause()
+                // Another song was chosen meanwhile: that one goes on.
+                if (player.currentMediaItem?.mediaId == id) player.pause()
             } finally { refreshing = "" }
         }
         return true
@@ -558,8 +559,16 @@ class PlaybackService : MediaLibraryService() {
 
         /** The last song ended by itself: "stop at the end of the song" is done (it stayed on for the next time). */
         override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_IDLE) android.util.Log.i("TdWhy", "idle at ${player.currentPosition} on ${player.currentMediaItem?.mediaId?.take(60)}, error=${player.playerError?.errorCodeName}")
             if (state == Player.STATE_ENDED && sleepAt.value == -1L) sleepAt.value = 0L
         }
+
+        /** Why the music started or stopped (1 asked, 2 another app, 3 headphones out, 4 another device, 5 end): told in the log. */
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            android.util.Log.i("TdWhy", "play=$playWhenReady reason=$reason state=${player.playbackState} on ${player.currentMediaItem?.mediaId?.take(60)}")
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) { android.util.Log.i("TdWhy", "suppressed=$reason") }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             Td.prefs.shuffle.value = shuffleModeEnabled

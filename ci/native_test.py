@@ -54,6 +54,13 @@ def session():
     return int(m.group(1)), int(m.group(2))
 
 
+def why():
+    """What the player, the sound and the services of Android say when the music stopped."""
+    print("\n".join(adb("logcat", "-d", "-s", "TdWhy:*", "Tunedrift:*", "ExoPlayerImplInternal:*", "MediaCodecAudioRenderer:*",
+                        "AudioTrack:W", "MediaFocusControl:*", "AudioSink:*", "AndroidRuntime:E", "MSessionService:*",
+                        "MediaSessionService:*", "ActivityManager:W", "ForegroundServiceTypeLoggerModule:W", check=False).splitlines()[-150:]))
+
+
 def check(ok, what):
     print(("OK   " if ok else "FAIL ") + what)
     if not ok:
@@ -151,6 +158,8 @@ s, p1 = session()
 time.sleep(4)
 s2, p2 = session()
 print("background session", s, p1, "→", s2, p2)
+if not (s2 == 3 and p2 > p1):
+    why()
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
 
 # 6. A real song downloads (YouTube Music: outside our control, reported only).
@@ -247,8 +256,7 @@ for _ in range(80):
         break
 print(stream)
 if "FAIL" in stream:
-    print("\n".join(adb("logcat", "-d", "-s", "Tunedrift:*", "ExoPlayerImplInternal:*", "MediaCodecAudioRenderer:*", "AudioTrack:W",
-                        "MediaFocusControl:*", "AudioSink:*", check=False).splitlines()[-120:]))
+    why()
 check(stream.count("OK ") == 2 and "FAIL" not in stream, "a song of the internet plays, and plays again from the cache")
 
 # The cover swiped in the player: the next song's cover is seen beside it.
