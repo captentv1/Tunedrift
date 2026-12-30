@@ -2847,9 +2847,10 @@ async function drawPair(box) {
   let p; try { p = await api("pair"); } catch (e) { box.innerHTML = ""; return; }
   box.innerHTML = `<div class="set"><h3>Sync with your phone</h3>
     <p>Scan this code once with the phone's camera. Then, as soon as the phone and this computer are on the same Wi-Fi, it all syncs by itself, both ways, every 15 minutes and each time you open the app on the phone: playlists, favorites, ratings and songs. A song downloaded on one side shows on the other.</p>
-    ${p.on ? `<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><div style="width:190px;background:#fff;border-radius:14px;padding:6px">${p.qr || ""}</div>
-      <div style="flex:1;min-width:220px"><p class="muted" style="font-size:13px">${p.qr ? "" : "No QR code here: type this link on the phone, in Import › From your computer. "}<code>${esc(p.link)}</code></p>
-      <p class="muted" style="font-size:13px">If Windows asks whether Tunedrift may use the network, allow it on private networks: that is how the phone reaches this computer.</p>
+    ${p.on ? `<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">${p.qr ? `<div id="pair-qr" style="width:230px;background:#fff;border-radius:14px;padding:4px">${p.qr}</div>` : ""}
+      <div style="flex:1;min-width:220px"><p class="muted" style="font-size:13px">Keep this code to yourself: whoever has it, on your Wi-Fi, can reach your music.</p>
+      <p class="muted" style="font-size:13px">If Windows asks whether Tunedrift may use the network, allow it on private networks: that is how the phone reaches this computer. If the phone still can't reach it, set your home network to “Private” in Windows Settings › Network.</p>
+      <details${p.qr ? "" : " open"} style="margin:0 0 12px;font-size:13px"><summary class="muted" style="cursor:pointer">The camera can't read it? Use a link</summary><p class="muted" style="font-size:13px;margin:6px 0 0">On the phone, in Import › From your computer, type: <code>${esc(p.link)}</code></p></details>
       <div class="actions" style="margin:0;flex-wrap:wrap"><button class="btn" id="pair-new">New code (forget the phone)</button><button class="btn" id="pair-off">Stop the sync</button></div></div></div>`
     : `${p.error ? `<div class="note">${ico("close")}<span>${esc(p.error)}</span></div>` : ""}<div class="actions" style="margin:0"><button class="btn primary" id="pair-on">Show the QR code</button></div>`}</div>`;
   const set = async body => { try { await api("pair", body); } catch (e) { toast(e.message); } drawPair(box); };
@@ -2873,9 +2874,9 @@ async function phoneView(main) {
       ${NATIVE ? "" : `<div id="rc-box"></div><div id="pair-box"></div>`}
       ${d.connected && !d.error ? `<div class="actions" style="flex-wrap:wrap"><button class="btn primary" id="ph-play">${ico("play")} Play</button><button class="btn" id="ph-shuf">${ico("shuffle")} Shuffle</button>
         <button class="btn" id="ph-copy">${ico("download")} Copy to this computer</button><button class="btn" id="ph-off">${ico("close")} Disconnect</button></div><div id="list"></div>`
-      : `<p>On the phone, open Tunedrift › <b>Tools</b> › <b>Play on your computer</b>, then paste here the link it shows (the phone and this computer on the same Wi-Fi). Keep that window open on the phone while you listen.</p>
+      : `<details class="set"${d.error || NATIVE ? " open" : ""}><summary style="cursor:pointer"><b>Only listen to the phone's songs, without syncing</b></summary><p>On the phone, open Tunedrift › <b>Tools</b> › <b>Play on your computer</b>, then paste here the link it shows (the phone and this computer on the same Wi-Fi). Keep that window open on the phone while you listen.</p>
         ${d.error ? `<div class="note">${ico("close")}<span>${esc(d.error)}</span></div>` : ""}
-        <div class="addrow"><input class="text" id="ph-addr" placeholder="http://192.168.1.20:…/?t=…" inputmode="url" value="${esc(d.address || "")}"><button class="btn primary" id="ph-go">Connect</button></div>`}`;
+        <div class="addrow"><input class="text" id="ph-addr" placeholder="http://192.168.1.20:…/?t=…" inputmode="url" value="${esc(d.address || "")}"><button class="btn primary" id="ph-go">Connect</button></div></details>`}`;
     drawPair($("#pair-box")); drawRemote();
     if (d.connected && !d.error) {
       const ids = tracks.map(t => t.id);

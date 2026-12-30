@@ -52,3 +52,11 @@ def test_stream_orders_keep_only_song_addresses():
     assert r.order("phone", {"a": "stream", "i": 1, "items": [{"url": "http://192.168.1.5:5092/api/audio/x?t=k", "title": "A", "evil": 1}]})
     o = r.beat("phone", {})["orders"][0]
     assert o["i"] == 1 and o["items"][0]["title"] == "A" and "evil" not in o["items"][0]
+
+
+def test_qr_code_can_be_resized_without_being_cut():
+    """The page gives the picture its own size: without a viewBox, only its top left corner was shown."""
+    import re
+    svg = pair.qr_svg("http://192.168.1.103:5092/?t=" + "x" * 24)
+    tag = re.match(r"<svg [^>]*>", svg).group(0)
+    assert re.search(r'viewBox="0 0 \d+ \d+"', tag) and " width=" not in tag and " height=" not in tag

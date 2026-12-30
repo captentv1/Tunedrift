@@ -133,7 +133,9 @@ def qr_svg(text: str) -> str:
     except ImportError:
         return ""
     buf = io.BytesIO()
-    segno.make(text, error="m").save(buf, kind="svg", scale=6, border=2, dark="#000", light="#fff", xmldecl=False, svgns=True)
+    # omitsize: a viewBox instead of a fixed size, so the page can resize it. With a fixed size, the page cut its right and
+    # bottom parts off, and no phone could read it (3.2 to 3.9.4). border=4: the margin that cameras need.
+    segno.make(text, error="m").save(buf, kind="svg", omitsize=True, border=4, dark="#000", light="#fff", xmldecl=False, svgns=True)
     return buf.getvalue().decode()
 
 
