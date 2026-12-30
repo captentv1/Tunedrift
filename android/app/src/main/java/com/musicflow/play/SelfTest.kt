@@ -50,6 +50,10 @@ object SelfTest {
             val t0 = android.os.SystemClock.elapsedRealtime()
             player.setMediaItem(com.musicflow.play.player.Items.of(t.asSong())); player.prepare(); player.play()
             while (android.os.SystemClock.elapsedRealtime() - t0 < 60_000) { if (player.isPlaying && player.currentPosition > 0) return android.os.SystemClock.elapsedRealtime() - t0; delay(20) }
+            // Why it stayed silent (it happens now and then on the test machines): the state of the player.
+            Log.i("TdStream", "silent: state=${player.playbackState} playWhenReady=${player.playWhenReady} suppressed=${player.playbackSuppressionReason} " +
+                "at=${player.currentPosition} buffered=${player.bufferedPosition} of=${player.duration} items=${player.mediaItemCount} " +
+                "item=${player.currentMediaItem?.mediaId?.take(60)} error=${player.playerError?.errorCodeName}")
             return -1
         }
         val t = com.musicflow.play.online.RemoteTrack("Selftest Stream", "Tester", durationSec = 90)

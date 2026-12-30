@@ -246,6 +246,9 @@ for _ in range(80):
     if "result=" in stream:
         break
 print(stream)
+if "FAIL" in stream:
+    print("\n".join(adb("logcat", "-d", "-s", "Tunedrift:*", "ExoPlayerImplInternal:*", "MediaCodecAudioRenderer:*", "AudioTrack:W",
+                        "MediaFocusControl:*", "AudioSink:*", check=False).splitlines()[-120:]))
 check(stream.count("OK ") == 2 and "FAIL" not in stream, "a song of the internet plays, and plays again from the cache")
 
 # The cover swiped in the player: the next song's cover is seen beside it.
