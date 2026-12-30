@@ -418,3 +418,31 @@ def test_play_a_song_online(client, monkeypatch):
     r = client.get("/api/online/stream?url=https://www.youtube.com/watch?v=zzz", headers=client.h)
     assert r.status_code == 302 and calls[-1] == ("stream-url", {"url": "https://www.youtube.com/watch?v=zzz"})
     assert client.get("/api/online/stream", headers=client.h).status_code == 400
+
+
+def test_songs_of_the_phone_show_on_the_page(client, tmp_path):
+    """The page is told that songs arrived (it stayed empty until Tunedrift was opened again)."""
+    beat = lambda: client.post("/api/remote/pc", json={}, headers=client.h).get_json()["sync"]
+    before = beat()
+    song = tmp_path / "Phone Artist - Phone Song.mp3"
+    _song(song)
+    r = client.put("/api/sync/upload?name=Phone%20Artist%20-%20Phone%20Song.mp3", data=song.read_bytes(),
+                   environ_overrides={"td.pair": True})
+    assert r.status_code == 200 and r.get_json()["id"] in {t["id"] for t in _tracks(client).values()}
+    after = beat()
+    assert after["songs"] == before["songs"] + 1 and after["changes"] > before["changes"]
+    assert beat() == after
+
+
+def test_song_received_while_the_folders_are_read_is_kept(client, tmp_path):
+    index, music = client.mod.index, tmp_path / "Music"
+    files = index._files
+
+    def slow(folders):
+        yield from list(files(folders))
+        late = music / "Late Artist - Late Song.mp3"
+        _song(late)
+        index.add_file(late)
+    index._files = slow
+    index.scan([str(music)])
+    assert "Late Artist - Late Song.mp3" in {Path(t["path"]).name for t in index.all()}

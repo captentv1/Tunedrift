@@ -2,6 +2,7 @@ package com.musicflow.play.online
 
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -37,6 +38,18 @@ object PcLink {
     /** The link of the computer's QR code (its sync port), not run_lan.bat's. */
     fun isPairLink(link: String): Boolean = try { Uri.parse(parse(link).base).port == 5092 } catch (e: Exception) { false }
 
+    /** Why the computer does not answer. Said only after a try: a phone sharing its own connection has no Wi-Fi either. */
+    private fun unreachable(): String {
+        val wifi = try {
+            val cm = com.musicflow.play.Td.app.getSystemService(android.net.ConnectivityManager::class.java)
+            @Suppress("DEPRECATION")
+            cm.allNetworks.any { n -> cm.getNetworkCapabilities(n)?.let {
+                it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) } == true }
+        } catch (e: Exception) { true }
+        return if (!wifi) "This phone is not on Wi-Fi. Turn Wi-Fi on, on the same network as the computer, then try again."
+            else "Cannot reach the computer. Same Wi-Fi? Is Tunedrift open on it? If its address changed, scan its QR code again."
+    }
+
     private fun get(pc: Pc, path: String): JSONObject {
         val url = pc.base + path + (if ("?" in path) "&" else "?") + "t=" + Uri.encode(pc.token)
         try {
@@ -46,7 +59,7 @@ object PcLink {
                 return JSONObject(r.body!!.string())
             }
         } catch (e: java.io.IOException) {
-            throw Exception("Cannot reach the computer. Same Wi-Fi? Is Tunedrift open on it? If its address changed, scan its QR code again.")
+            throw Exception(unreachable())
         }
     }
 
@@ -63,6 +76,11 @@ object PcLink {
      */
     private val running = kotlinx.coroutines.sync.Mutex()
 
+    /** What the sync does now ("Sending song 12 of 340…"), or null when none runs. */
+    val progress = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** The sync goes on when the screen that asked for it is left. */
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     /** The same song on both sides: its title and main artist, without accents, spaces or signs. */
     private fun key(title: String, artist: String): String {
         val fold = com.musicflow.play.data.Library.Companion::fold
@@ -75,15 +93,17 @@ object PcLink {
      * favorites, the stars and the playlists. Nothing is deleted on either side. A backup is written before the first one.
      * The result (or the error) is kept for the Import screen.
      */
-    suspend fun syncAll(link: String = com.musicflow.play.Td.prefs.pcLink.value, songs: Boolean = com.musicflow.play.Td.prefs.pcSongs.value && com.musicflow.play.Td.prefs.pcPaired.value): String =
-        withContext(Dispatchers.IO) {
+    suspend fun syncAll(link: String = com.musicflow.play.Td.prefs.pcLink.value, songs: Boolean = com.musicflow.play.Td.prefs.pcSongs.value && com.musicflow.play.Td.prefs.pcPaired.value, until: Long = Long.MAX_VALUE): String =
+        scope.async {
             val p = com.musicflow.play.Td.prefs
             if (link.isBlank()) throw Exception("Scan the QR code of the computer first (Tunedrift on the computer › Your phone).")
-            if (!running.tryLock()) return@withContext "A sync is already running."
+            if (!running.tryLock()) return@async "A sync is already running."
+            progress.value = "Looking for what is new…"
             try {
                 if (p.pcSynced.value == 0L) try { com.musicflow.play.data.Backup.autoSave(com.musicflow.play.Td.app, 0L) } catch (e: Exception) { }
                 val parts = ArrayList<String>()
-                if (songs) moveSongs(link).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+                if (songs) moveSongs(link, until).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+                progress.value = "Playlists, favorites and stars…"
                 val meta = try { sync(link) } catch (e: Exception) { if (parts.isEmpty()) throw e else "" }
                 if (meta.isNotEmpty() && !meta.startsWith("Already")) parts.add(meta.removeSuffix(" synced."))
                 p.pcSynced.value = System.currentTimeMillis()
@@ -93,13 +113,14 @@ object PcLink {
             } catch (e: Exception) {
                 p.pcStatus.value = "Error: " + (e.message ?: "the computer did not answer.")
                 throw e
-            } finally { running.unlock() }
-        }
+            } finally { progress.value = null; running.unlock() }
+        }.await()
 
-    /** At most this many songs sent to the computer in one sync (the next sync goes on). */
-    private const val SEND_AT_ONCE = 60
+    /** The automatic sync in the background sends songs for this long (Android stops it after 10 minutes), and the next
+     *  one goes on. With the app open, they are all sent. */
+    const val BACKGROUND_MS = 8 * 60_000L
 
-    private suspend fun moveSongs(link: String): String {
+    private suspend fun moveSongs(link: String, until: Long): String {
         val pc = parse(link)
         val hello = try { get(pc, "/api/sync/hello") } catch (e: Exception) { null }
         val lib = com.musicflow.play.Td.repo.library.value
@@ -129,7 +150,7 @@ object PcLink {
         // The songs one side deleted stay remembered while the other side has them: forgotten after one sync, they came
         // back at the next one.
         val both = (pcKeys.filter { it in phoneKeys } + lastBoth.filter { it in pcKeys || it in phoneKeys }).toHashSet()
-        var got = 0; var sent = 0; var full = 0
+        var got = 0; var sent = 0; var full = 0; var missed = 0
         // The computer's songs → the phone (the files as they are), as many as fit with 1 GB kept free.
         if (Online.supported && pcOnly.isNotEmpty()) {
             var room = try { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes - 1024L * 1024 * 1024 } catch (e: Exception) { 0L }
@@ -146,12 +167,13 @@ object PcLink {
         // The phone's songs → the computer (only a computer paired with the QR code takes them).
         if (hello != null) {
             var free = hello.optLong("free", Long.MAX_VALUE) - 500L * 1024 * 1024
-            for (s in lib.songs) {
-                if (sent >= SEND_AT_ONCE) break
-                if (Remote.isRemote(s.uri) || s.path.isEmpty() || key(s.title, s.artist) in pcKeys || key(s.title, s.artist) in lastBoth) continue
-                if (pcIndex.find(s.title, s.artist, (s.durationMs / 1000).toInt()) != null) continue
-                // A broken song (0:00) or one whose file is gone is not sent.
-                if (s.durationMs <= 0) continue
+            // A broken song (0:00) or one whose file is gone is not sent.
+            val todo = lib.songs.filter { s -> !Remote.isRemote(s.uri) && s.path.isNotEmpty() && s.durationMs > 0 && key(s.title, s.artist).let { it !in pcKeys && it !in lastBoth } &&
+                pcIndex.find(s.title, s.artist, (s.durationMs / 1000).toInt()) == null }.distinctBy { key(it.title, it.artist) }
+            var failed = 0; var inRow = 0
+            for ((n, s) in todo.withIndex()) {
+                if (System.currentTimeMillis() > until) break
+                progress.value = "Sending song ${n + 1} of ${todo.size} to the computer…"
                 val f = java.io.File(s.path)
                 val size = if (f.canRead()) f.length() else s.size
                 if (size <= 0 || size > free) continue
@@ -164,15 +186,36 @@ object PcLink {
                     }
                 }
                 val url = pc.base + "/api/sync/upload?t=" + Uri.encode(pc.token) + "&name=" + Uri.encode(f.name.ifEmpty { "${s.artist} - ${s.title}.${s.ext}" })
+                var code = 0
                 val ok = try {
                     Online.http.newBuilder().writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
-                        .newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").put(body).build()).execute().use { it.isSuccessful }
+                        .newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Tunedrift").put(body).build()).execute().use { code = it.code; it.isSuccessful }
                 } catch (e: Exception) { false }
-                if (ok) { sent++; free -= size; pcKeys.add(key(s.title, s.artist)); both.add(key(s.title, s.artist)) }
+                if (ok) {
+                    sent++; inRow = 0; free -= size; pcKeys.add(key(s.title, s.artist)); both.add(key(s.title, s.artist))
+                    // Kept as it goes: a sync cut in the middle goes on from there.
+                    if (sent % 20 == 0) prefs.pcBoth.value = JSONObject().put("k", org.json.JSONArray(both.toList())).toString()
+                } else {
+                    failed++
+                    // The computer does not answer any more, refuses, or is full: said, instead of trying all the others.
+                    // A few songs that cannot be read or are not taken must not block the ones after them: the computer
+                    // is asked whether it is still there.
+                    val there = code != 0 || ++inRow < 3 || try { get(pc, "/api/sync/hello"); inRow = 0; true } catch (e: Exception) { false }
+                    if (code == 403 || code == 507 || !there) {
+                        prefs.pcBoth.value = JSONObject().put("k", org.json.JSONArray(both.toList())).toString()
+                        throw Exception("$sent of ${todo.size} songs sent, then " + when (code) {
+                            403 -> "the computer refused (new code?). Scan its QR code again."
+                            507 -> "the computer had no more space."
+                            else -> "the computer stopped answering. " + unreachable()
+                        })
+                    }
+                }
             }
+            if (failed > 0) missed = failed
         }
         prefs.pcBoth.value = JSONObject().put("k", org.json.JSONArray(both.toList())).toString()
         return listOfNotNull(if (got > 0) "$got songs coming from the computer" else null, if (sent > 0) "$sent songs sent to the computer" else null,
+            if (missed > 0) "$missed songs could not be sent" else null,
             if (full > 0) "$full songs wait: not enough space on the phone" else null).joinToString(" · ")
     }
 

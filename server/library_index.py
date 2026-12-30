@@ -58,6 +58,7 @@ class LibraryIndex:
         self.tracks: dict[str, dict] = {}
         self.status = {"running": False, "read_count": 0, "found": 0, "error": ""}
         self._cache: dict[str, dict] = {}
+        self._new: dict[str, dict] = {}  # added while the folders are read: kept when the reading ends
         try:
             raw = json.loads(self.cache_path.read_text(encoding="utf-8"))
             if raw.get("version") == _CACHE_VERSION:
@@ -86,6 +87,7 @@ class LibraryIndex:
         with self.lock:
             if self.status["running"]:
                 return
+            self._new = {}
             self.status = {"running": True, "read_count": 0, "found": 0, "error": ""}
         fresh: dict[str, dict] = {}
         try:
@@ -109,6 +111,8 @@ class LibraryIndex:
         except Exception as exc:
             self.status["error"] = str(exc)
         with self.lock:
+            # A song received or downloaded meanwhile may be in a folder already passed: it must not disappear.
+            fresh.update(self._new)
             self._cache = fresh
             self.tracks = {t["id"]: t for t in fresh.values()}
             self.status["running"] = False
@@ -149,6 +153,7 @@ class LibraryIndex:
             return None
         with self.lock:
             self._cache[str(f)] = fresh
+            self._new[str(f)] = fresh
             self.tracks[fresh["id"]] = fresh
         self._save()
         return fresh
@@ -158,6 +163,7 @@ class LibraryIndex:
             t = self.tracks.pop(tid, None)
             if t:
                 self._cache.pop(str(Path(t["path"])), None)
+                self._new.pop(str(Path(t["path"])), None)
         self._save()
 
     def all(self) -> list[dict]:

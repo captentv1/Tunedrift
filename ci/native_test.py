@@ -54,6 +54,13 @@ def session():
     return int(m.group(1)), int(m.group(2))
 
 
+def why():
+    """What the player, the sound and the services of Android say when the music stopped."""
+    print("\n".join(adb("logcat", "-d", "-s", "TdWhy:*", "Tunedrift:*", "ExoPlayerImplInternal:*", "MediaCodecAudioRenderer:*",
+                        "AudioTrack:W", "MediaFocusControl:*", "AudioSink:*", "AndroidRuntime:E", "MSessionService:*",
+                        "MediaSessionService:*", "ActivityManager:W", "ForegroundServiceTypeLoggerModule:W", check=False).splitlines()[-150:]))
+
+
 def check(ok, what):
     print(("OK   " if ok else "FAIL ") + what)
     if not ok:
@@ -151,7 +158,28 @@ s, p1 = session()
 time.sleep(4)
 s2, p2 = session()
 print("background session", s, p1, "→", s2, p2)
+if not (s2 == 3 and p2 > p1):
+    why()
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
+
+# The button of a widget, pressed again and again while the music plays: Android's media controls sometimes answered with
+# a "stop" that silenced the song just started.
+adb("logcat", "-c", check=False)
+stopped = 0
+for n in range(20):
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
+    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "shuffleall", check=False)
+    time.sleep(2.5)
+    state = session()[0]
+    if state != 3:
+        stopped += 1
+        print("press", n, "state", state)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME", check=False)
+    time.sleep(1)
+print("\n".join(l for l in adb("logcat", "-d", "-s", "TdWhy:I", check=False).splitlines() if "stop asked" in l))
+if stopped:
+    why()
+check(stopped == 0, "the music goes on when a widget's button is pressed again and again")
 
 # 6. A real song downloads (YouTube Music: outside our control, reported only).
 adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "pause", check=False)
@@ -246,6 +274,8 @@ for _ in range(80):
     if "result=" in stream:
         break
 print(stream)
+if "FAIL" in stream:
+    why()
 check(stream.count("OK ") == 2 and "FAIL" not in stream, "a song of the internet plays, and plays again from the cache")
 
 # The cover swiped in the player: the next song's cover is seen beside it.

@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -160,13 +161,15 @@ fun NowPlaying(m: AppModel) {
                 IconBtn(Ic.more, { m.playerMore = true })
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val room = maxHeight
                 val landscape = maxWidth > maxHeight && maxWidth > 600.dp
                 if (landscape && !radio) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                        Column(Modifier.weight(.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                        // Clipped: the cover of the next song, while it slides in, must not pass over the lyrics.
+                        Column(Modifier.weight(.9f).fillMaxHeight().clipToBounds(), verticalArrangement = Arrangement.Center) {
                             CoverArt(m, song, ps.playing, Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally), ps.uri)
-                            Spacer(Modifier.height(10.dp))
-                            Controls(m, song, ps)
+                            Spacer(Modifier.height(8.dp))
+                            Controls(m, song, ps, compact = room < 480.dp)
                         }
                         Column(Modifier.weight(1.1f).fillMaxHeight()) {
                             PaneTabs(m)
@@ -245,7 +248,9 @@ private fun CoverArt(m: AppModel, song: Song?, playing: Boolean, modifier: Modif
         if (look.glassy) Box(Modifier.fillMaxSize().clip(shape).glass(look, shape, fill = Color.Transparent))
     }
     Box(
-        modifier.fillMaxWidth().aspectRatio(1f)
+        // The largest square that fits, in width and in height (with a forced width, it covered the title and the buttons
+        // on a phone held sideways).
+        modifier.aspectRatio(1f)
             .graphicsLayer { val s = scale * (1f + pulse.kick * .015f); scaleX = s; scaleY = s }
             .offset { IntOffset(slide.value.roundToInt(), down.coerceAtLeast(0f).roundToInt()) }
             .pointerInput(radio) {
@@ -302,7 +307,7 @@ private suspend fun turn(slide: androidx.compose.animation.core.Animatable<Float
 }
 
 @Composable
-private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.PlayerState, radio: Boolean = false) {
+private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.PlayerState, radio: Boolean = false, compact: Boolean = false) {
     val look = LocalTd.current
     val dur = ps.durationMs.takeIf { it > 0 } ?: song?.durationMs ?: 0L
     Column {
@@ -310,7 +315,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
         val web = if (song == null && !radio) remember(ps.uri) { streamSong(ps.uri) } else null
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { "Nothing playing" }, Type.h2.copy(fontSize = 23.sp), maxLines = 2)
+                Txt(song?.title ?: com.musicflow.play.PlaybackService.title.ifEmpty { "Nothing playing" }, Type.h2.copy(fontSize = if (compact) 19.sp else 23.sp), maxLines = if (compact) 1 else 2)
                 // Each artist opens its own page (up to 3: "A feat. B & C"), and the album its own page. A song
                 // played from the internet shows its album too (found online when its address has none).
                 val shown = song ?: web
@@ -379,16 +384,16 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
             }
         } else {
         AiKaraokeLine(ps.uri)
-        Spacer(Modifier.height(7.dp))
-        TimeBar(ps.uri, ps.playing, dur)
+        Spacer(Modifier.height(if (compact) 0.dp else 7.dp))
+        TimeBar(ps.uri, ps.playing, dur, if (compact) 28.dp else 40.dp)
         LoopRail(ps.uri, dur)
         LoopStrip(m, ps.uri)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (compact) 0.dp else 10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Ic.shuffle, { Td.player.setShuffle(!ps.shuffle) }, plain = true, tint = if (ps.shuffle) look.accent else look.muted)
             IconBtn(Ic.prev, { Td.player.previous() }, plain = true, size = 52.dp)
             Box(
-                Modifier.size(72.dp).loadingRing(ps.buffering && ps.playing, look.accent, 6.dp, 3.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
+                Modifier.size(if (compact) 54.dp else 72.dp).loadingRing(ps.buffering && ps.playing, look.accent, 6.dp, 3.dp).shadow(18.dp, CircleShape, ambientColor = look.accent, spotColor = look.accent).clip(CircleShape).background(look.accentBrush).press({ Td.player.toggle() }),
                 contentAlignment = Alignment.Center,
             ) { Ico(if (ps.playing) Ic.pause else Ic.play, look.onAccent, 32.dp) }
             IconBtn(Ic.next, { Td.player.next() }, plain = true, size = 52.dp)
@@ -406,7 +411,7 @@ private fun Controls(m: AppModel, song: Song?, ps: com.musicflow.play.player.Pla
  * player, title and buttons included, was rebuilt 5 times a second).
  */
 @Composable
-private fun TimeBar(uri: String, playing: Boolean, dur: Long) {
+private fun TimeBar(uri: String, playing: Boolean, dur: Long, height: androidx.compose.ui.unit.Dp = 40.dp) {
     val look = LocalTd.current
     var pos by remember { mutableLongStateOf(0L) }
     var seeking by remember { mutableStateOf<Float?>(null) }
@@ -416,7 +421,7 @@ private fun TimeBar(uri: String, playing: Boolean, dur: Long) {
     Slide(v, { seeking = it }, onEnd = {
         if (dur > 0) { pos = (it * dur).toLong(); Td.player.seekTo(pos) }
         seeking = null
-    }, height = 40.dp)
+    }, height = height)
     Row(Modifier.fillMaxWidth()) {
         Txt(fmtTime(at), Type.t2.copy(fontSize = 12.sp), look.muted)
         Spacer(Modifier.weight(1f))

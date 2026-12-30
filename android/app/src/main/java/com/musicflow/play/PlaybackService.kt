@@ -349,7 +349,8 @@ class PlaybackService : MediaLibraryService() {
                 failing = fresh; stage = 0
             } catch (e: Exception) {
                 lastProblem.value = "$title: ${e.message ?: "can't be played now"}"
-                player.pause()
+                // Another song was chosen meanwhile: that one goes on.
+                if (player.currentMediaItem?.mediaId == id) player.pause()
             } finally { refreshing = "" }
         }
         return true
@@ -558,8 +559,19 @@ class PlaybackService : MediaLibraryService() {
 
         /** The last song ended by itself: "stop at the end of the song" is done (it stayed on for the next time). */
         override fun onPlaybackStateChanged(state: Int) {
+            // Stopped without an error: the log tells who asked for it.
+            if (state == Player.STATE_IDLE) android.util.Log.i("TdWhy", "idle at ${player.currentPosition} on ${player.currentMediaItem?.mediaId?.take(60)}, error=${player.playerError?.errorCodeName}",
+                if (player.playerError == null) Throwable("stopped by") else null)
             if (state == Player.STATE_ENDED && sleepAt.value == -1L) sleepAt.value = 0L
         }
+
+        /** Why the music started or stopped (1 asked, 2 another app, 3 headphones out, 4 another device, 5 end): told in the log. */
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) askedAt = android.os.SystemClock.elapsedRealtime()
+            android.util.Log.i("TdWhy", "play=$playWhenReady reason=$reason state=${player.playbackState} on ${player.currentMediaItem?.mediaId?.take(60)}")
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) { android.util.Log.i("TdWhy", "suppressed=$reason") }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             Td.prefs.shuffle.value = shuffleModeEnabled
@@ -816,6 +828,22 @@ class PlaybackService : MediaLibraryService() {
                 .build()
             if (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)) main.post { carConnected() }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(cmds).build()
+        }
+
+        /**
+         * The simple notification of a widget's command takes the place of the player's for a moment (see
+         * holdForeground): Android's media controls believe that the player was closed and tell it to stop, just when the
+         * song starts (now and then, the music stopped by itself). That "stop" is not for the song just asked for. It comes
+         * in the app's own name (through its notification), and the app itself never uses "stop" (it pauses).
+         */
+        override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+            if (playerCommand == Player.COMMAND_STOP) {
+                val late = android.os.SystemClock.elapsedRealtime() - askedAt
+                val stray = late < 3_000
+                android.util.Log.i("TdWhy", "stop asked by ${controller.packageName} $late ms after the last command" + if (stray) ": ignored" else "")
+                if (stray) return SessionResult.RESULT_ERROR_INVALID_STATE
+            }
+            return super.onPlayerCommandRequest(session, controller, playerCommand)
         }
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
@@ -1080,7 +1108,11 @@ class PlaybackService : MediaLibraryService() {
         try { stopForeground(if (player.mediaItemCount > 0) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE) } catch (e: Exception) { }
     }
 
+    /** When a widget or "play" last asked for something (see onPlayerCommandRequest). */
+    private var askedAt = 0L
+
     private fun holdForeground() {
+        askedAt = android.os.SystemClock.elapsedRealtime()
         try {
             val nm = getSystemService(android.app.NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(HOLD_CHANNEL) == null)

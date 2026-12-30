@@ -384,11 +384,18 @@ fun ImportScreen(m: AppModel) {
                     val status by Td.prefs.pcStatus.state.collectAsStateWithLifecycle()
                     val synced by Td.prefs.pcSynced.state.collectAsStateWithLifecycle()
                     Spacer(Modifier.height(8.dp))
-                    Btn(if (pcBusy) "Syncing…" else "Sync now", {
-                        pcBusy = true
-                        scope.launch { try { PcLink.syncAll() } catch (e: Exception) { }; pcBusy = false }
-                    }, icon = Ic.refresh, enabled = !pcBusy)
-                    Txt((if (synced > 0) "Last sync: " + android.text.format.DateUtils.getRelativeTimeSpanString(synced) + ". " else "") + status.ifEmpty {
+                    val syncing by PcLink.progress.collectAsStateWithLifecycle()
+                    // The screen stays on while the songs are sent: asleep, the phone cuts its Wi-Fi.
+                    val view = androidx.compose.ui.platform.LocalView.current
+                    androidx.compose.runtime.DisposableEffect(syncing != null) {
+                        view.keepScreenOn = syncing != null
+                        onDispose { view.keepScreenOn = false }
+                    }
+                    Btn(if (syncing != null) "Syncing…" else "Sync now", {
+                        scope.launch { try { PcLink.syncAll() } catch (e: Exception) { } }
+                    }, icon = Ic.refresh, enabled = syncing == null)
+                    if (syncing != null) Txt("$syncing Keep Tunedrift open until it is done.", Type.t2, look.ink, Modifier.padding(top = 6.dp), maxLines = 3)
+                    else Txt((if (synced > 0) "Last sync: " + android.text.format.DateUtils.getRelativeTimeSpanString(synced) + ". " else "") + status.ifEmpty {
                         if (paired) "Playlists, favorites, stars and songs, both ways." else "Favorites, stars and playlists, both ways." },
                         Type.t2, if (status.startsWith("Error")) look.p.err else look.muted, Modifier.padding(top = 6.dp), maxLines = 4)
                     if (paired) ToggleRow("Songs too", "The computer's songs are copied here, this phone's songs are sent there. Nothing is deleted.", withSongs) { Td.prefs.pcSongs.value = it }

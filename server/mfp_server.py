@@ -37,7 +37,7 @@ from library_index import LibraryIndex, cover_bytes, file_lyrics, plain_from_syn
 
 PORT = 5091
 RELEASES = "https://github.com/captentv1/tunedrift/releases"
-VERSION = "3.9.5.0"
+VERSION = "3.9.6.0"
 DATA_DIR = paths.data_dir()
 DEFAULT_FOLDERS = [f for f in os.environ.get("MFP_DEFAULT_FOLDERS", "").split(os.pathsep) if f] or [str(Path.home() / "Music")]
 BROWSE_ROOTS = [f for f in os.environ.get("MFP_BROWSE_ROOTS", "").split(os.pathsep) if f]
@@ -58,6 +58,8 @@ app.register_blueprint(importer.bp)
 
 PAIRING = None  # set below, once _lan_address exists
 CONFIG = {"lan": False, "token": secrets.token_urlsafe(32), "token_in_page": True}
+# What the phone's sync changed here since the start: the page looks at it every few seconds and shows what is new.
+FROM_PHONE = {"changes": 0, "songs": 0}
 _LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 
@@ -81,6 +83,10 @@ def _protect_api():
 
 @app.after_request
 def _security_headers(resp):
+    if (request.environ.get("td.pair") and request.method != "GET" and resp.status_code < 400
+            and not request.path.startswith("/api/remote/")):
+        FROM_PHONE["changes"] += 1
+        FROM_PHONE["songs"] += request.path == "/api/sync/upload"
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -929,7 +935,8 @@ def api_remote(side):
     """A device tells what it plays and gets the orders left for it, and what the other device plays."""
     if side not in pair.Remote.SIDES:
         return jsonify({"error": "Unknown device."}), 404
-    return jsonify(REMOTE.beat(side, request.get_json(silent=True) or {}))
+    answer = REMOTE.beat(side, request.get_json(silent=True) or {})
+    return jsonify(dict(answer, sync=dict(FROM_PHONE)) if side == "pc" else answer)
 
 
 @app.route("/api/remote/<side>/order", methods=["POST"])
