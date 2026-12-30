@@ -410,6 +410,8 @@
   .np-switch{display:none;justify-content:center;gap:6px}
   @media (min-width:761px){#app{padding-top:var(--sa-t);box-sizing:border-box}}
   @media (min-width:761px) and (max-width:1100px){#bar{grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr) auto;gap:8px}#bar .right>*{flex:0 0 auto}#vol{display:none}}
+  /* A low window (small laptop, taskbar): the cover gets smaller, the buttons stay on the screen. */
+  @media (min-width:761px) and (max-height:800px){#np .left .art{width:min(100%,calc(100dvh - var(--sa-t) - 320px));align-self:center}}
   @media (orientation:landscape) and (max-height:600px){#np .body{grid-template-columns:minmax(220px,42vw) minmax(0,1fr);gap:24px;padding:4px 24px 10px}
     #np .left{gap:8px}#np .left .art{width:auto;height:max(110px,calc(100dvh - var(--sa-t) - 250px));align-self:center}#lyr{font-size:18px;line-height:1.35}#np.lyrfull #lyr{font-size:clamp(20px,4vw,30px);padding-top:12vh}}
   @media (prefers-reduced-motion:reduce){#np{transition:none}body.is-playing .row.playing .eq{animation:none}}
@@ -1518,7 +1520,7 @@ async function loadLyrics(t) {
   const box = $("#lyr");
   Ly.id = t ? t.id : null; Ly.lines = []; Ly.cur = -1; Ly.data = null;
   box.className = ""; box.innerHTML = `<div class="note">Loading lyrics…</div>`;
-  if (!t) { box.innerHTML = `<div class="note">Nothing playing</div>`; return; }
+  if (!t) { box.innerHTML = `<div class="note">Nothing playing. Pick a song in your library: its lyrics show here.</div>`; return; }
   if (t.online) { box.innerHTML = `<div class="note">${(t.online.phone || t.online.stream) ? "Playing from your phone. Copy the song to this computer to get its lyrics." : "Playing online. Download the song to get its lyrics."}</div>`; return; }
   try {
     const d = await api("lyrics/" + t.id);
@@ -2767,7 +2769,7 @@ const IMP = {
 const PHONE = {d: null};
 // Control the other device (as with Spotify Connect): this page tells the computer's server what it plays every few
 // seconds and does the orders the phone left (play, pause, next, a song…); it sees what the phone plays and sends orders.
-const RC = {other: null, timer: 0};
+const RC = {other: null, timer: 0, seen: 0, songs: 0, at: 0, told: 0};
 async function remoteBeat() {
   clearTimeout(RC.timer);
   if (!TOKEN || NATIVE) return;
@@ -2787,6 +2789,12 @@ async function remoteBeat() {
       else if (o.a === "stream") playFromPhone(o.items || [], o.i || 0, o.ms || 0);
       else if (o.a === "song") { const have = localMatch({title: o.title, uploader: o.artist}); if (have) Player.playList([have.id], 0, false); else toast(`“${o.title}” is not on this computer yet`); }
     }
+    // Songs, playlists or favorites arrived from the phone: shown here at once (before, only after opening Tunedrift again).
+    const s = d.sync || {changes: 0, songs: 0};
+    if (!RC.at) { RC.at = 1; RC.songs = RC.told = s.songs; }
+    if (L.loaded && s.changes !== RC.seen && Date.now() - RC.at > 8000) { RC.seen = s.changes; RC.at = Date.now(); loadLibrary(true); }
+    if (s.songs !== RC.songs) { RC.songs = s.songs; RC.receiving = true; drawRemote(); }
+    else if (RC.receiving && Date.now() - RC.at > 8000 && s.changes === RC.seen) { RC.receiving = false; toast(`${plural(s.songs - RC.told, "song")} received from your phone`); RC.told = s.songs; drawRemote(); }
     const was = JSON.stringify(RC.other); RC.other = d.other;
     if (was !== JSON.stringify(RC.other)) drawRemote();
   }
@@ -2831,8 +2839,9 @@ function drawRemote() {
   if (n) n.classList.toggle("live", !!(RC.other && RC.other.playing));
   const box = $("#rc-box"); if (!box) return;
   const o = RC.other;
-  if (!o) { box.innerHTML = ""; return; }
-  box.innerHTML = `<div class="set"><h3>On your phone now</h3>
+  const got = RC.songs ? `<div class="set"><h3>${RC.receiving ? "Receiving songs from your phone…" : "Received from your phone"}</h3><p class="muted" style="margin:0">${plural(RC.songs, "song")} since Tunedrift was opened${RC.receiving ? ". Keep Tunedrift open on both sides." : "."}</p></div>` : "";
+  if (!o) { box.innerHTML = got; return; }
+  box.innerHTML = got + `<div class="set"><h3>On your phone now</h3>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${esc(o.title || "Nothing playing")}</b><div class="muted">${esc(o.artist || "")}${o.dur ? " · " + fmt(o.pos / 1000) + " / " + fmt(o.dur / 1000) : ""}</div></div>
     <div class="actions" style="margin:0"><button class="iconbtn" data-rc="prev" title="Previous">${ico("prev")}</button><button class="iconbtn" data-rc="toggle" title="Play or pause">${ico(o.playing ? "pause" : "play")}</button><button class="iconbtn" data-rc="next" title="Next">${ico("next")}</button>
       <button class="btn" id="rc-move" title="What plays here goes on on the phone">${ico("play")} Play here on the phone</button></div></div>

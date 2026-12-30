@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.9.6.0 — 2026-12 (Android et Windows)
+
+- **Synchronisation réparée** : les morceaux, favoris et playlists envoyés par le téléphone s'affichent tout de suite sur le
+  PC. Avant, il fallait fermer et rouvrir Tunedrift pour les voir.
+- **Tous les morceaux d'un coup** : le téléphone s'arrêtait à 60 morceaux par synchronisation. Il les envoie maintenant tous
+  tant que l'application est ouverte, même si tu changes de page. En arrière-plan, il continue par groupes de 60.
+- **Avancement visible** : « Sending song 12 of 340… » sur le téléphone, et le nombre de morceaux reçus sur le PC.
+- **Messages clairs** : si le Wi-Fi du téléphone est coupé, si le PC ne répond plus ou s'il n'a plus de place, c'est écrit.
+- **Téléphone couché** : la pochette ne cache plus le titre ni les boutons, et ne passe plus sur les paroles.
+- **Lecteur du PC** : les boutons restent visibles sur les petits écrans.
+- Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
+
 ## 3.9.5.0 — 2026-12 (Windows)
 
 - **QR code réparé** : sur la page **Your phone** du PC, le QR code était coupé à droite et en bas, donc aucun téléphone ne
