@@ -59,6 +59,7 @@ def why():
     print("\n".join(adb("logcat", "-d", "-s", "TdWhy:*", "Tunedrift:*", "ExoPlayerImplInternal:*", "MediaCodecAudioRenderer:*",
                         "AudioTrack:W", "MediaFocusControl:*", "AudioSink:*", "AndroidRuntime:E", "MSessionService:*",
                         "MediaSessionService:*", "ActivityManager:W", "ForegroundServiceTypeLoggerModule:W", check=False).splitlines()[-150:]))
+    print("WHY", adb("logcat", "-d", "-s", "TdWhy:*", check=False)[:12000])
 
 
 def check(ok, what):
@@ -170,7 +171,10 @@ def command(c):
 for n in range(9):
     adb("logcat", "-c", check=False)
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
-    if n % 3 == 0:
+    if n % 2 == 0:
+        adb("shell", "am", "force-stop", PACKAGE, check=False)
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
+        time.sleep(6)
         command("autotest")
         for _ in range(30):
             time.sleep(2)
@@ -287,11 +291,18 @@ if "FAIL" in stream:
     why()
 check(stream.count("OK ") == 2 and "FAIL" not in stream, "a song of the internet plays, and plays again from the cache")
 
-for n in range(6):
+for n in range(12):
+    adb("shell", "am", "force-stop", PACKAGE, check=False)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
+    time.sleep(6)
+    if n % 3 != 2:
+        adb("logcat", "-c", check=False)
+        command("sametest")
+        for _ in range(20):
+            time.sleep(1.5)
+            if "result=" in adb("logcat", "-d", "-s", "TdSame:I", check=False):
+                break
     adb("logcat", "-c", check=False)
-    if n % 2:
-        command("shuffleall")
-        time.sleep(2)
     command("streamlocal")
     out = ""
     for _ in range(50):

@@ -559,7 +559,9 @@ class PlaybackService : MediaLibraryService() {
 
         /** The last song ended by itself: "stop at the end of the song" is done (it stayed on for the next time). */
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_IDLE) android.util.Log.i("TdWhy", "idle at ${player.currentPosition} on ${player.currentMediaItem?.mediaId?.take(60)}, error=${player.playerError?.errorCodeName}")
+            // Stopped without an error: the log tells who asked for it.
+            if (state == Player.STATE_IDLE) android.util.Log.i("TdWhy", "idle at ${player.currentPosition} on ${player.currentMediaItem?.mediaId?.take(60)}, error=${player.playerError?.errorCodeName}",
+                if (player.playerError == null) Throwable("stopped by") else null)
             if (state == Player.STATE_ENDED && sleepAt.value == -1L) sleepAt.value = 0L
         }
 
