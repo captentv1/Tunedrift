@@ -59,7 +59,6 @@ def why():
     print("\n".join(adb("logcat", "-d", "-s", "TdWhy:*", "Tunedrift:*", "ExoPlayerImplInternal:*", "MediaCodecAudioRenderer:*",
                         "AudioTrack:W", "MediaFocusControl:*", "AudioSink:*", "AndroidRuntime:E", "MSessionService:*",
                         "MediaSessionService:*", "ActivityManager:W", "ForegroundServiceTypeLoggerModule:W", check=False).splitlines()[-150:]))
-    print("WHY", adb("logcat", "-d", "-s", "TdWhy:*", check=False)[:12000])
 
 
 def check(ok, what):
@@ -163,36 +162,24 @@ if not (s2 == 3 and p2 > p1):
     why()
 check(s2 == 3 and p2 > p1, "the music goes on in the background")
 
-# TEMPORARY: the steps that fail now and then, many times, to find out why.
-def command(c):
-    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", c, check=False)
-
-
-for n in range(9):
-    adb("logcat", "-c", check=False)
+# The button of a widget, pressed again and again while the music plays: Android's media controls sometimes answered with
+# a "stop" that silenced the song just started.
+adb("logcat", "-c", check=False)
+stopped = 0
+for n in range(20):
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
-    if n % 2 == 0:
-        adb("shell", "am", "force-stop", PACKAGE, check=False)
-        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
-        time.sleep(6)
-        command("autotest")
-        for _ in range(30):
-            time.sleep(2)
-            if "result=" in adb("logcat", "-d", "-s", "TdAuto:I", check=False):
-                break
-    command("shuffleall")
-    time.sleep(4)
+    adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "shuffleall", check=False)
+    time.sleep(2.5)
+    state = session()[0]
+    if state != 3:
+        stopped += 1
+        print("press", n, "state", state)
     adb("shell", "input", "keyevent", "KEYCODE_HOME", check=False)
-    time.sleep(2)
-    adb("shell", "am", "kill", PACKAGE, check=False)
-    time.sleep(3)
-    a, pa = session()
-    time.sleep(3)
-    b, pb = session()
-    good = b == 3 and pb > pa
-    print("STRESS background", n, a, pa, b, pb, "good" if good else "BAD", flush=True)
-    if not good:
-        why()
+    time.sleep(1)
+print("\n".join(l for l in adb("logcat", "-d", "-s", "TdWhy:I", check=False).splitlines() if "stop asked" in l))
+if stopped:
+    why()
+check(stopped == 0, "the music goes on when a widget's button is pressed again and again")
 
 # 6. A real song downloads (YouTube Music: outside our control, reported only).
 adb("shell", "am", "startservice", "-n", f"{PACKAGE}/.PlaybackService", "-a", "com.musicflow.play.COMMAND", "--es", "command", "pause", check=False)
@@ -290,30 +277,6 @@ print(stream)
 if "FAIL" in stream:
     why()
 check(stream.count("OK ") == 2 and "FAIL" not in stream, "a song of the internet plays, and plays again from the cache")
-
-for n in range(12):
-    adb("shell", "am", "force-stop", PACKAGE, check=False)
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", check=False)
-    time.sleep(6)
-    if n % 3 != 2:
-        adb("logcat", "-c", check=False)
-        command("sametest")
-        for _ in range(20):
-            time.sleep(1.5)
-            if "result=" in adb("logcat", "-d", "-s", "TdSame:I", check=False):
-                break
-    adb("logcat", "-c", check=False)
-    command("streamlocal")
-    out = ""
-    for _ in range(50):
-        time.sleep(3)
-        out = adb("logcat", "-d", "-s", "TdStream:I", check=False)
-        if "result=" in out:
-            break
-    good = out.count("OK ") == 2
-    print("STRESS stream", n, "good" if good else "BAD\n" + out, flush=True)
-    if not good:
-        why()
 
 # The cover swiped in the player: the next song's cover is seen beside it.
 adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity", "--es", "route", "now", check=False)

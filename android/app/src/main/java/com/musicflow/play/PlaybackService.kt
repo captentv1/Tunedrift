@@ -567,6 +567,7 @@ class PlaybackService : MediaLibraryService() {
 
         /** Why the music started or stopped (1 asked, 2 another app, 3 headphones out, 4 another device, 5 end): told in the log. */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) askedAt = android.os.SystemClock.elapsedRealtime()
             android.util.Log.i("TdWhy", "play=$playWhenReady reason=$reason state=${player.playbackState} on ${player.currentMediaItem?.mediaId?.take(60)}")
         }
 
@@ -827,6 +828,21 @@ class PlaybackService : MediaLibraryService() {
                 .build()
             if (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)) main.post { carConnected() }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(cmds).build()
+        }
+
+        /**
+         * The simple notification of a widget's command takes the place of the player's for a moment (see
+         * holdForeground): Android's media controls believe that the player was closed and tell it to stop, just when the
+         * song starts (now and then, the music stopped by itself). That "stop" is not for the song just asked for.
+         */
+        override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+            if (playerCommand == Player.COMMAND_STOP) {
+                val late = android.os.SystemClock.elapsedRealtime() - askedAt
+                val stray = controller.packageName != packageName && late < 3_000
+                android.util.Log.i("TdWhy", "stop asked by ${controller.packageName} $late ms after the last command" + if (stray) ": ignored" else "")
+                if (stray) return SessionResult.RESULT_ERROR_INVALID_STATE
+            }
+            return super.onPlayerCommandRequest(session, controller, playerCommand)
         }
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
@@ -1091,7 +1107,11 @@ class PlaybackService : MediaLibraryService() {
         try { stopForeground(if (player.mediaItemCount > 0) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE) } catch (e: Exception) { }
     }
 
+    /** When a widget or "play" last asked for something (see onPlayerCommandRequest). */
+    private var askedAt = 0L
+
     private fun holdForeground() {
+        askedAt = android.os.SystemClock.elapsedRealtime()
         try {
             val nm = getSystemService(android.app.NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(HOLD_CHANNEL) == null)
@@ -1180,7 +1200,6 @@ class PlaybackService : MediaLibraryService() {
                 android.util.Log.i("TdConvert", "done")
             }
             "streamtest" -> scope.launch { SelfTest.stream(player) }
-            "streamlocal" -> scope.launch { SelfTest.stream(player, alsoReal = false) }
             "sametest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.sameSong() }
             "dltest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.download(this@PlaybackService) }
             "updtest" -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { SelfTest.update(this@PlaybackService) }

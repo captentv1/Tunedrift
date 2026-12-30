@@ -10,6 +10,8 @@
 - **Avancement visible** : « Sending song 12 of 340… » sur le téléphone, et le nombre de morceaux reçus sur le PC.
 - **Messages clairs** : si le Wi-Fi du téléphone est coupé, si le PC ne répond plus ou s'il n'a plus de place, c'est écrit.
 - **Téléphone couché** : la pochette ne cache plus le titre ni les boutons, et ne passe plus sur les paroles.
+- **La musique ne s'arrête plus toute seule sur le téléphone** : après un appui sur un bouton du widget, Android pouvait
+  arrêter le morceau qui venait de commencer.
 - **Lecteur du PC** : les boutons restent visibles sur les petits écrans.
 - Aucune fonction n'a été retirée. Ta bibliothèque, tes playlists, tes favoris et tes réglages restent comme avant.
 
