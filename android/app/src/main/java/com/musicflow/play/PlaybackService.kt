@@ -833,12 +833,13 @@ class PlaybackService : MediaLibraryService() {
         /**
          * The simple notification of a widget's command takes the place of the player's for a moment (see
          * holdForeground): Android's media controls believe that the player was closed and tell it to stop, just when the
-         * song starts (now and then, the music stopped by itself). That "stop" is not for the song just asked for.
+         * song starts (now and then, the music stopped by itself). That "stop" is not for the song just asked for. It comes
+         * in the app's own name (through its notification), and the app itself never uses "stop" (it pauses).
          */
         override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
             if (playerCommand == Player.COMMAND_STOP) {
                 val late = android.os.SystemClock.elapsedRealtime() - askedAt
-                val stray = controller.packageName != packageName && late < 3_000
+                val stray = late < 3_000
                 android.util.Log.i("TdWhy", "stop asked by ${controller.packageName} $late ms after the last command" + if (stray) ": ignored" else "")
                 if (stray) return SessionResult.RESULT_ERROR_INVALID_STATE
             }
